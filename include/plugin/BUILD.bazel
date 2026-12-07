@@ -1,0 +1,112 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bazel:build_defs.bzl", "congelado_cc_binary", "congelado_cc_test", "congelado_cxx26_copts", "congelado_module_library")
+
+# Pure C plugin ABI header, usable without pulling the C++ authoring layer.
+
+filegroup(
+    name = "abi_headers",
+    srcs = ["include/congelado/c_plugin.h"],
+    visibility = ["//visibility:public"],
+)
+
+# Plugin base classes and CONGELADO_CAP_* helpers, used by every plugin backend.
+
+congelado_module_library(
+    name = "plugin_loader",
+    primary_interface = "loader.cppm",
+    hdrs = ["include/congelado/c_plugin.h"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
+    deps = ["//third_party/dylib:dylib"],
+
+    visibility = ["//visibility:public"],
+)
+
+# Header-only on purpose: compiled into each plugin .so so dlopen() needs no
+# C++ symbols from the host.
+cc_library(
+    name = "plugin_cpp",
+    hdrs = [
+        "include/congelado/c_plugin.h",
+        "include/congelado/cpp_plugin.hpp",
+    ],
+    includes = ["include/plugin"],
+    visibility = ["//visibility:public"],
+)
+
+congelado_module_library(
+    name = "plugin_host_services",
+    primary_interface = "host_services.cppm",
+    hdrs = ["include/congelado/c_plugin.h"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
+    visibility = ["//visibility:public"],
+)
+
+
+congelado_module_library(
+    name = "plugin_runtime",
+    primary_interface = "runtime.cppm",
+    hdrs = ["include/congelado/c_plugin.h"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
+    deps = [
+        ":plugin_host_services",
+        ":plugin_loader",
+        "//include/core/config:core_config",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+congelado_module_library(
+    name = "plugin_server_runtime",
+    primary_interface = "server_runtime.cppm",
+    hdrs = ["include/congelado/c_plugin.h"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
+    deps = [
+        ":plugin_host_services",
+        ":plugin_runtime",
+        "//include/core/config:core_config",
+        "//include/core/contracts:core_contract",
+        "//include/core/events:core_events",
+        "//include/core/logger:core_logger",
+        "//include/core/otel:core_otel",
+        "//router:core_router",
+        "//include/core/serde:core_serde",
+        "//include/interfaces:interfaces",
+        "//io/base/leverage:io_base_leverage",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+congelado_cc_test(
+    name = "plugin_abi",
+    srcs = ["abi_test.cc"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
+    deps = [
+        ":plugin_cpp",
+        ":plugin_host_services",
+    ],
+)
+
+congelado_cc_binary(
+    name = "example_server",
+    srcs = ["example_server.cc"],
+    deps = [
+        ":plugin_server_runtime",
+        "//include/core/contracts:core_contract",
+        "//include/core/events:core_events",
+        "//include/core/logger:core_logger",
+        "//router:core_router",
+        "//io/base/engine:io_base_engine",
+        "//io/base/leverage:io_base_leverage",
+        "//io/layer/http2:io_layer_http2",
+        "//include/shared:shared",
+        "//include/utils:utils_errno_translator",
+        "//io/buffering:io_buffering",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+    linkopts = ["-rdynamic"],
+    visibility = ["//visibility:public"],
+)
+
+
+

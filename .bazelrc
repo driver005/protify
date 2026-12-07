@@ -1,0 +1,100 @@
+common --enable_platform_specific_config
+common --announce_rc
+common --config=short_logs
+common --spawn_strategy=standalone
+common --incompatible_enforce_config_setting_visibility
+common --legacy_external_runfiles=true
+
+# Autoload only the native C++ rules that older BCR modules still use without
+# an explicit load(). Do NOT autoload cc_toolchain_suite — Bazel 9 removed it
+# and rules_cc's toolchain config breaks if it is autoloaded.
+common --incompatible_autoload_externally=cc_binary,cc_library,cc_test
+
+common --features=-external_include_paths
+common --host_features=-external_include_paths
+
+common:short_logs   --ui_event_filters=-INFO,-FINISH,-SUBCOMMAND
+common:verbose_logs --ui_event_filters=
+
+build --action_env=CC="clang"
+build --action_env=CXX="clang++"
+build --repo_env=CC="clang"
+build --repo_env=CXX="clang++"
+build --action_env=CCACHE_SLOPPINESS="include_file_mtime,include_file_ctime,time_macros"
+
+common:android --cxxopt=-std=gnu++20
+common:android --host_cxxopt=-std=gnu++20
+common:ios --cxxopt=-std=gnu++20
+common:ios --host_cxxopt=-std=gnu++20
+common:linux --cxxopt=-std=gnu++20
+common:linux --host_cxxopt=-std=gnu++20
+common:macos --cxxopt=-std=gnu++20
+common:macos --host_cxxopt=-std=gnu++20
+common:windows --cxxopt=/std:c++20
+common:windows --host_cxxopt=/std:c++20
+
+build --jobs=HOST_CPUS
+build --local_resources=memory=HOST_RAM
+build --local_resources=cpu=HOST_CPUS*0.5
+build --spawn_strategy=local
+build --worker_sandboxing=false
+
+build:linux --linkopt="-fuse-ld=lld"
+build:macos --linkopt="-fuse-ld=lld"
+
+build:mold --linkopt="-fuse-ld=mold"
+
+build --disk_cache=~/.cache/bazel-disk
+build --repository_cache=~/.cache/bazel-repo
+build --action_cache_store_output_metadata
+build --incompatible_strict_action_env
+
+build --experimental_cpp_modules
+
+common --experimental_repo_remote_exec
+
+common --incompatible_disallow_empty_glob=false
+
+build:debug --compilation_mode=dbg
+build:debug --copt=-g
+build:debug --strip=never
+build:debug --copt=-gsplit-dwarf
+build:debug --linkopt="-fuse-ld=mold"
+build:debug --copt="-Wno-error=unused-result"
+build:debug --copt="-Wno-error=switch"
+
+build:prod --compilation_mode=opt
+build:prod --copt="-O3"
+build:prod --copt="-fno-semantic-interposition"
+build:prod --strip=always
+build:prod --linkopt="-fuse-ld=mold"
+
+test --test_output=errors
+test --test_summary=short
+test --test_env="GTEST_INSTALL_FAILURE_SIGNAL_HANDLER=1"
+
+common:android --copt=-w
+common:ios --copt=-w
+common:linux --host_copt=-w
+common:macos --copt=-w
+common:windows --copt=/W0
+common:windows --host_copt=/W0
+
+common:linux --copt="-Wno-all"
+common:linux --copt="-Wno-extra"
+common:linux --copt="-Wno-deprecated"
+common:linux --copt="-Wno-deprecated-declarations"
+common:linux --copt="-Wno-ignored-attributes"
+common:linux --copt="-Wno-array-bounds"
+
+common:linux --copt="-Wunused-result"
+common:linux --copt="-Werror=unused-result"
+common:linux --copt="-Wswitch"
+common:linux --copt="-Werror=switch"
+
+common:linux_arm64 --copt="-mtune=generic"
+common:linux_arm64 --copt="-march=armv8-a"
+common:linux_arm64 --copt="-O3"
+common:linux_arm64 --define=ynn_enable_arm64_neonfp8=false
+
+import %workspace%/warnings.bazelrc

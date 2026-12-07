@@ -1,0 +1,15 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "dylib",
+    srcs = [
+        "src/demangle.cpp",
+        "src/dylib.cpp",
+        "src/format.cpp",
+        "src/symbols.cpp",
+    ],
+    hdrs = ["include/dylib.hpp"],
+    includes = ["include"],
+    linkopts = ["-ldl"],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,42 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bazel:build_defs.bzl", "congelado_cc_test", "congelado_cxx26_copts")
+load("//third_party:copts.bzl", "congelado_linkopts")
+
+
+cc_library(
+    name = "http2_protocol_plugin",
+    module_interfaces = ["c_plugin.cppm"],
+    hdrs = ["c_plugin.cppm"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
+    deps = [
+        "//include/plugin:plugin_cpp",
+        "//include/core/config:core_config",
+        "//include/core/contracts:core_contract",
+        "//include/core/events:core_events",
+        "//include/core/logger:core_logger",
+        "//router:core_router",
+        "//include/interfaces:interfaces",
+        "//io/base/engine:io_base_engine",
+        "//io/base/leverage:io_base_leverage",
+        "//io/layer/http2:io_layer_http2",
+        "//include/shared:shared",
+        "@system_libstdcxx//:std",
+    ],
+    features = ["cpp_modules"],
+    visibility = ["//visibility:public"],
+)
+
+congelado_cc_test(
+    name = "http2_c_plugin_load",
+    srcs = ["loader_test.cc"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
+    deps = [
+        ":http2_protocol_plugin",
+        "//include/plugin:plugin_loader",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+    data = [":http2_protocol_plugin"],
+    # Export the core/io module symbols the .so resolves at dlopen time.
+    linkopts = ["-rdynamic"],
+)

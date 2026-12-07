@@ -1,0 +1,50 @@
+module(
+    name = "medusa_cpp",
+    version = "1.0.0",
+)
+
+# Online BCR deps only.
+bazel_dep(name = "rules_cc", version = "0.2.22")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "simdjson", version = "4.2.4")
+bazel_dep(name = "openssl", version = "4.0.1.bcr.1")
+bazel_dep(name = "reflect-cpp", version = "0.25.0", repo_name = "reflect_cpp")
+# Clang in C++26 mode deduces `const auto...` char params as `char`, so
+# reflect-cpp's StringLiteral constraint rejects its own generated field names.
+single_version_override(
+    module_name = "reflect-cpp",
+    patch_cmds = [
+        "sed -i '/requires (std::is_same_v<decltype(_chars), const char>/d' include/rfl/internal/StringLiteral.hpp",
+        # Clang 23 C++26 modules cannot deduce `auto` return types of rfl::Object's
+        # iterators when the type crosses a module boundary (used before defined).
+        # Pin explicit iterator types; semantics are unchanged.
+        "sed -i 's/auto begin() {/iterator begin() {/; s/auto begin() const {/const_iterator begin() const {/; s/auto cbegin() const {/const_iterator cbegin() const {/; s/auto end() {/iterator end() {/; s/auto end() const {/const_iterator end() const {/; s/auto cend() const {/const_iterator cend() const {/; s/auto rbegin() {/reverse_iterator rbegin() {/; s/auto rbegin() const {/const_reverse_iterator rbegin() const {/; s/auto crbegin() const {/const_reverse_iterator crbegin() const {/; s/auto rend() {/reverse_iterator rend() {/; s/auto rend() const {/const_reverse_iterator rend() const {/; s/auto crend() const {/const_reverse_iterator crend() const {/; s/auto empty() const {/bool empty() const {/; s/auto size() const {/size_type size() const {/; s/auto max_size() const {/size_type max_size() const {/' include/rfl/Object.hpp",
+    ],
+)
+
+bazel_dep(name = "tomlplusplus", version = "3.4.0.bcr.1")
+
+# No BCR module for these two — pull sources via http_archive at fetch time.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "stduuid",
+    urls = ["https://github.com/mariusbancila/stduuid/archive/refs/tags/v1.2.3.tar.gz"],
+    strip_prefix = "stduuid-1.2.3",
+    build_file_content = """
+load("@rules_cc//cc:defs.bzl", "cc_library")
+cc_library(
+    name = "stduuid",
+    hdrs = glob(["include/**", "gsl/**"]),
+    # `gsl` must not be on the -I path as a bare directory: its `span` header
+    # would shadow the standard <span> and break libstdc++ <format> under C++26.
+    # Keep `gsl/span` reachable via <gsl/span> through the repo root instead.
+    includes = ["include", "."],
+    visibility = ["//visibility:public"],
+)
+""",
+)
+
+# `std` module: built from the host libstdc++ source by a local module extension.
+system_libstdcxx = use_extension("//bazel:system_libstdcxx.bzl", "system_libstdcxx")
+use_repo(system_libstdcxx, "system_libstdcxx")
