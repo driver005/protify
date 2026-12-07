@@ -7,13 +7,11 @@ export module plugin_server_runtime;
 
 import std;
 import interfaces;
-import core_config;
-import core_events;
-import core_logger;
-import core_otel;
-import core_router;
-import core_contract;
-import core_serde;
+import config;
+import telemetry;
+import router;
+import contract;
+import serde;
 import io_base_leverage;
 import plugin_host_services;
 import plugin_runtime;
@@ -46,27 +44,27 @@ public:
                 : m_config.get_threads().value_or(std::thread::hardware_concurrency());
         m_thread_pool.emplace(m_contract_group, THREADS);
 
-        core::logger::LoggerRegistry::set_active(&m_logger_registry);
+        telemetry::LoggerRegistry::set_active(&m_logger_registry);
         serde::SerdeFormatRegistry::set_active(&m_serde_registry);
-        core::otel::TracerRegistry::set_active(&m_tracer_registry);
-        core::otel::MeterRegistry::set_active(&m_meter_registry);
-        core::otel::LogRecordRegistry::set_active(&m_log_record_registry);
+        telemetry::TracerRegistry::set_active(&m_tracer_registry);
+        telemetry::MeterRegistry::set_active(&m_meter_registry);
+        telemetry::LogRecordRegistry::set_active(&m_log_record_registry);
 
         m_host.set_log(
             [](std::int32_t level, std::string_view message)
             {
                 switch (level) {
                     case 0:
-                        core::logger::debug("plugin", "{}", message);
+                        telemetry::debug("plugin", "{}", message);
                         break;
                     case 1:
-                        core::logger::info("plugin", "{}", message);
+                        telemetry::info("plugin", "{}", message);
                         break;
                     case 2:
-                        core::logger::warning("plugin", "{}", message);
+                        telemetry::warning("plugin", "{}", message);
                         break;
                     default:
-                        core::logger::error("plugin", "{}", message);
+                        telemetry::error("plugin", "{}", message);
                         break;
                 }
             }
@@ -95,24 +93,24 @@ public:
             m_options.plugin_directory,
             m_options.recursive_plugins
         );
-        core::logger::important(
+        telemetry::important(
             "server",
             "loaded {} plugin(s) from '{}'",
             LOADED,
             m_options.plugin_directory.string()
         );
         if (!m_plugins->start()) {
-            core::logger::error("server", "plugin startup failed");
+            telemetry::error("server", "plugin startup failed");
             return 1;
         }
 
         install_signal_handlers();
-        core::logger::important("server", "runtime ready");
+        telemetry::important("server", "runtime ready");
         while (!g_shutdown_requested.load(std::memory_order_relaxed)) {
             std::this_thread::sleep_for(std::chrono::milliseconds{100});
         }
 
-        core::logger::important("server", "shutdown requested");
+        telemetry::important("server", "shutdown requested");
         stop();
         return 0;
     }
@@ -126,11 +124,11 @@ public:
         m_plugins->shutdown();
         m_thread_pool.reset();
         m_log_record_registry.clear();
-        core::logger::LoggerRegistry::set_active(nullptr);
+        telemetry::LoggerRegistry::set_active(nullptr);
         serde::SerdeFormatRegistry::set_active(nullptr);
-        core::otel::TracerRegistry::set_active(nullptr);
-        core::otel::MeterRegistry::set_active(nullptr);
-        core::otel::LogRecordRegistry::set_active(nullptr);
+        telemetry::TracerRegistry::set_active(nullptr);
+        telemetry::MeterRegistry::set_active(nullptr);
+        telemetry::LogRecordRegistry::set_active(nullptr);
     }
 
     void request_shutdown() noexcept
@@ -138,7 +136,7 @@ public:
         g_shutdown_requested.store(true, std::memory_order_relaxed);
     }
 
-    [[nodiscard]] core::router::RouterContext<>& router() noexcept
+    [[nodiscard]] router::RouterContext<>& router() noexcept
     {
         return m_router;
     }
@@ -168,19 +166,19 @@ private:
 #endif
     }
 
-    static core::config::Config load_config(const std::filesystem::path& path)
+    static config::Config load_config(const std::filesystem::path& path)
     {
         std::error_code error;
         if (path.empty() || !std::filesystem::exists(path, error)) {
-            core::logger::warning("server", "config '{}' not found; using defaults", path.string());
+            telemetry::warning("server", "config '{}' not found; using defaults", path.string());
             return {};
         }
-        auto loaded = core::config::load(path);
+        auto loaded = config::load(path);
         if (!loaded) {
-            core::logger::error("server", "config error: {}", loaded.error());
+            telemetry::error("server", "config error: {}", loaded.error());
             return {};
         }
-        core::logger::important("server", "loaded config '{}'", path.string());
+        telemetry::important("server", "loaded config '{}'", path.string());
         return std::move(*loaded);
     }
 
@@ -199,21 +197,21 @@ private:
             res.set_body(std::move(body));
             send();
         };
-        std::move(core::router::Router<>{m_router, "health"}).get(HANDLER);
+        std::move(router::Router<>{m_router, "health"}).get(HANDLER);
     }
 
     ServerRuntimeOptions m_options;
-    core::config::Config m_config;
-    core::router::RouterContext<> m_router;
-    core::logger::LoggerRegistry m_logger_registry;
+    config::Config m_config;
+    router::RouterContext<> m_router;
+    telemetry::LoggerRegistry m_logger_registry;
     serde::SerdeFormatRegistry m_serde_registry;
-    core::otel::TracerRegistry m_tracer_registry;
-    core::otel::MeterRegistry m_meter_registry;
-    core::otel::LogRecordRegistry m_log_record_registry;
-    core::contract::ContractRegistry m_contract_registry;
-    core::contract::ContractGroup<> m_contract_group;
+    telemetry::TracerRegistry m_tracer_registry;
+    telemetry::MeterRegistry m_meter_registry;
+    telemetry::LogRecordRegistry m_log_record_registry;
+    contract::ContractRegistry m_contract_registry;
+    contract::ContractGroup<> m_contract_group;
     io::base::leverage::Leverager<io::base::leverage::Context> m_leverager;
-    std::optional<core::contract::ContractThreadPool<>> m_thread_pool;
+    std::optional<contract::ContractThreadPool<>> m_thread_pool;
     plugin::HostServices m_host;
     std::unique_ptr<plugin::PluginRuntime> m_plugins;
     bool m_stopped{false};

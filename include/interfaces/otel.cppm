@@ -51,7 +51,7 @@ class Attribute
 
 /**
  * @brief W3C trace-context identifiers for one logical span — plain data, no virtuals. This is
- * what gets generated once by `core::otel`'s ambient layer and handed identically to every
+ * what gets generated once by `telemetry`'s ambient layer and handed identically to every
  * registered `ITracerProvider` (so fan-out providers agree on the same span/trace ids),
  * captured by value across thread hops (e.g. `WorkerContext::resolve_response()`), and
  * serialized into the outbound `traceparent` wire header.
@@ -69,7 +69,7 @@ class SpanContext
 };
 
 /**
- * @brief One per-provider span handle — a logical span held by `core::otel::ScopedSpan` gets
+ * @brief One per-provider span handle — a logical span held by `telemetry::ScopedSpan` gets
  * one of these per currently-registered `ITracerProvider` (the fan-out itself lives one level
  * up, here it's just "this one provider's view of this one span").
  */
@@ -116,7 +116,7 @@ public:
  * @brief A tracing backend as a plugin capability — one of `IOtelProvider`'s three optional
  * sub-providers. Takes an already-generated `SpanContext` rather than minting its own ids: with
  * fan-out (multiple providers active at once), the same logical span must carry identical
- * trace/span ids across every provider, so `core::otel`'s ambient layer generates them once and
+ * trace/span ids across every provider, so `telemetry`'s ambient layer generates them once and
  * hands the same `SpanContext` to every registered provider's `start_span()`.
  */
 class ITracerProvider
@@ -191,7 +191,7 @@ public:
 
 /**
  * @brief A metrics backend as a plugin capability — the second of `IOtelProvider`'s three
- * optional sub-providers. Instrument creation is by name; `core::otel::MeterRegistry` caches
+ * optional sub-providers. Instrument creation is by name; `telemetry::MeterRegistry` caches
  * the returned handles so repeated `counter_add("task.completed", ...)`-style facade calls
  * don't re-create the instrument every time.
  */
@@ -231,8 +231,8 @@ public:
 
 /**
  * @brief One OTel log record — what `OtelLogBridge` (an `interfaces::ILogger` that registers
- * into the existing `core::logger::LoggerRegistry`) builds out of every fanned-out
- * `core::logger::*` call, carrying whatever ambient trace/span context was active on the
+ * into the existing `telemetry::LoggerRegistry`) builds out of every fanned-out
+ * `telemetry::*` call, carrying whatever ambient trace/span context was active on the
  * calling thread at the time.
  */
 class LogRecord
@@ -247,7 +247,7 @@ class LogRecord
 
 /**
  * @brief A log-export backend as a plugin capability — the third of `IOtelProvider`'s optional
- * sub-providers. Distinct from `interfaces::ILogger`: `ILogger` is what `core::logger` fans
+ * sub-providers. Distinct from `interfaces::ILogger`: `ILogger` is what `telemetry` fans
  * *existing* log calls out to; this is the actual OTel-logs export target `OtelLogBridge`
  * forwards into.
  */

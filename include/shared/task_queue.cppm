@@ -11,7 +11,7 @@ export namespace shared {
 /// @brief One dedicated, long-lived contract that drains a local queue of jobs one at a time —
 /// the generic dispatch mechanism for anything that wants its own contract instead of running
 /// inline on the caller's (same `create`/`set_wake` idiom as
-/// `connector::Connector`/`core::router::RouterExecutor`). `push()` queues a job and wakes the
+/// `connector::Connector`/`router::RouterExecutor`). `push()` queues a job and wakes the
 /// contract if it's currently parked. A job that throws is logged and dropped — never left to
 /// kill this queue's contract.
 class TaskQueue final : public HandlerBase

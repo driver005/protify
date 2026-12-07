@@ -22,7 +22,7 @@ congelado_module_library(
     ],
     deps = [
         "//include/shared:shared",
-        "//io/buffering:io_buffering",
+        "//include/io/buffering:io_buffering",
         "//include/utils:utils_encode",
         "@reflect_cpp//:reflect-cpp",  # interfaces/serde.cppm: #include <rfl/Generic.hpp>
     ],

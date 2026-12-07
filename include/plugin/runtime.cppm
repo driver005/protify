@@ -8,7 +8,7 @@ export module plugin_runtime;
 import std;
 import plugin_loader;
 import plugin_host_services;
-import core_config;
+import config;
 
 export namespace plugin {
 
@@ -26,7 +26,7 @@ class PluginInfo
 class PluginRuntime
 {
 public:
-    PluginRuntime(HostServices& host, core::config::Config config) :
+    PluginRuntime(HostServices& host, config::Config config) :
         m_host{&host},
         m_config{std::move(config)}
     {
@@ -289,7 +289,7 @@ private:
     }
 
     HostServices* m_host{nullptr};
-    core::config::Config m_config{};
+    config::Config m_config{};
     std::vector<std::unique_ptr<Loaded>> m_loaded{};
     std::vector<PluginInfo> m_plugins{};
     mutable std::vector<std::string> m_config_keys{};
