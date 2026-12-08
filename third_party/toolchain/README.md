@@ -4,10 +4,10 @@ Bazel is the only build system. xmake and conan are not used.
 
 ## Layout
 
-- `bazel/build_defs.bzl` — TensorFlow-style macros (`congelado_module_library`,
+- `third_party/toolchain/build_defs.bzl` — TensorFlow-style macros (`congelado_module_library`,
   `congelado_cc_library/binary/test`, `congelado_check_deps`).
 - `third_party/copts.bzl` / `conditionals.bzl` — project-wide flags.
-- `bazel/system_libstdcxx.bzl` — module extension providing `@system_libstdcxx//:std`
+- `third_party/toolchain/system_libstdcxx.bzl` — module extension providing `@system_libstdcxx//:std`
   from the host libstdc++ `bits/std.cc` with `-std=gnu++26`.
 - `MODULE.bazel` — deps:
   - BCR: `rules_cc`, `platforms`, `nlohmann_json`, `fmt`, `spdlog`,

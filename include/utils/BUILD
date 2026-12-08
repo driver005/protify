@@ -1,4 +1,4 @@
-load("//bazel:build_defs.bzl", "congelado_module_library")
+load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
 # Independent single-file modules; subdirs (buffering/, reflect/, ...) have their own BUILD.
 

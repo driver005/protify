@@ -1,4 +1,4 @@
-load("//bazel:build_defs.bzl", "congelado_module_library")
+load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
 # types.cppm's real partition is `:utils`, not `:types` — filename doesn't match.
 

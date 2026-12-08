@@ -1,4 +1,4 @@
-load("//bazel:build_defs.bzl", "congelado_cc_test", "congelado_module_library")
+load("//third_party/toolchain:build_defs.bzl", "congelado_cc_test", "congelado_module_library")
 
 # win32.cppm excluded: base.cppm only re-exports it under #ifdef _WIN32, Linux-only for now.
 

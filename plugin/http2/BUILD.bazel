@@ -1,5 +1,5 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
-load("//bazel:build_defs.bzl", "congelado_cc_test", "congelado_cxx26_copts")
+load("//third_party/toolchain:build_defs.bzl", "congelado_cc_test", "congelado_cxx26_copts")
 load("//third_party:copts.bzl", "congelado_linkopts")
 
 

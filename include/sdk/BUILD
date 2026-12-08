@@ -1,4 +1,4 @@
-load("//bazel:build_defs.bzl", "congelado_cc_binary", "congelado_module_library")
+load("//third_party/toolchain:build_defs.bzl", "congelado_cc_binary", "congelado_module_library")
 load("//test:defs.bzl", "e2e_sh_test")
 
 # Standalone SDK for the HTTP/2 stack: route builder, server lifecycle, and async client.

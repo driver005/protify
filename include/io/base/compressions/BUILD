@@ -1,4 +1,4 @@
-load("//bazel:build_defs.bzl", "congelado_module_library")
+load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
 # io_base_compressions: shared HPACK/QPACK primitives, both header codecs, and byte codecs.
 

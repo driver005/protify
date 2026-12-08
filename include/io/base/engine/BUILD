@@ -1,4 +1,4 @@
-load("//bazel:build_defs.bzl", "congelado_module_library")
+load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
 # io_base_engine: socket (sonic) + flow + zero-copy engine pieces.
 congelado_module_library(

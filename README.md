@@ -1,7 +1,7 @@
 # web_server
 
 Self-contained Bazel workspace for the HTTP server only. Everything Bazel needs lives here:
-`MODULE.bazel`, `WORKSPACE.bazel`, `.bazelrc`, `bazel/`, `third_party/`, `toolchain/`, the
+`MODULE.bazel`, `WORKSPACE.bazel`, `.bazelrc`, `third_party/toolchain/`, the
 HTTP/2 stack, router, plugin host, and the modules they import. Nothing here is Rust; the
 Rust port lives in `../rust/`.
 

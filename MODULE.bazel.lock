@@ -238,14 +238,14 @@
   },
   "selectedYankedVersions": {},
   "moduleExtensions": {
-    "//bazel:system_libstdcxx.bzl%system_libstdcxx": {
+    "//third_party/toolchain:system_libstdcxx.bzl%system_libstdcxx": {
       "general": {
         "bzlTransitiveDigest": "Sq2tHcLAIBM2t1siTVB8qBA4sry0e1lmjdAkWCVO0hA=",
-        "usagesDigest": "lbc38lqxIkU/fLBecqcItqg8WHZ9vSRJ2W76VcVkY/U=",
+        "usagesDigest": "ItuSVHkBW5CItdrbWq9xTeEMQJQFNzVthqFog2dxHEQ=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "system_libstdcxx": {
-            "repoRuleId": "@@//bazel:system_libstdcxx.bzl%_system_libstdcxx_repo_rule",
+            "repoRuleId": "@@//third_party/toolchain:system_libstdcxx.bzl%_system_libstdcxx_repo_rule",
             "attributes": {}
           }
         }

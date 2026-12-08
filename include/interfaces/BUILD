@@ -1,4 +1,4 @@
-load("//bazel:build_defs.bzl", "congelado_module_library")
+load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
 # `interfaces` spans 2 dirs (interfaces/, io/), all partitions of one flat module.
 

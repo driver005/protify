@@ -60,5 +60,5 @@ filegroup(
 )
 
 # `std` module: built from the host libstdc++ source by a local module extension.
-system_libstdcxx = use_extension("//bazel:system_libstdcxx.bzl", "system_libstdcxx")
+system_libstdcxx = use_extension("//third_party/toolchain:system_libstdcxx.bzl", "system_libstdcxx")
 use_repo(system_libstdcxx, "system_libstdcxx")

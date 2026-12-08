@@ -1,5 +1,5 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
-load("//bazel:build_defs.bzl", "congelado_cc_binary", "congelado_cc_test", "congelado_cxx26_copts", "congelado_module_library")
+load("//third_party/toolchain:build_defs.bzl", "congelado_cc_binary", "congelado_cc_test", "congelado_cxx26_copts", "congelado_module_library")
 
 # Pure C plugin ABI header, usable without pulling the C++ authoring layer.
 
