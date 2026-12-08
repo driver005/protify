@@ -1,0 +1,30 @@
+load("//bazel:build_defs.bzl", "congelado_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+congelado_cc_test(
+    name = "consts",
+    srcs = ["consts_test.cc"],
+    deps = [
+        "//include/contract:contract",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "signal_tree",
+    srcs = ["signal_tree_test.cc"],
+    deps = [
+        "//include/contract:contract",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "types",
+    srcs = ["types_test.cc"],
+    deps = [
+        "//include/contract:contract",
+        "@googletest//:gtest_main",
+    ],
+)

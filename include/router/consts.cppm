@@ -1,9 +1,6 @@
 export module router:consts;
 
 import std;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
 
 export namespace router {
 
@@ -14,19 +11,3 @@ inline constexpr HandlerMask
     HANDLER_MASK{0xFF'FF, 0xFF'FF, 0xFF'FF, 0xFF'FF, 0xFF'FF, 0xFF'FF, 0xFF'FF, 0xFF'FF};
 
 } // namespace router
-
-#ifdef CONGELADO_TEST
-namespace router::tests {
-using namespace boost::ut;
-
-suite<"router_consts"> router_consts_suite = []
-{
-    "NO_CHILDREN and HANDLER_MASK are all-bits-set sentinels for their width"_test = []
-    {
-        expect(NO_CHILDREN == 0xFF'FF);
-        expect(HANDLER_MASK[0] == 0xFF'FF);
-    };
-};
-
-} // namespace router::tests
-#endif

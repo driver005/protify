@@ -10,9 +10,6 @@ module;
 export module io_base_leverage:posix;
 
 import std;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
 import :types;
 import :uring;
 
@@ -1050,57 +1047,3 @@ void Leverager<Context>::unregister_file(unsigned int file_descriptor) noexcept
 
 } // namespace io::base::leverage
 
-#ifdef CONGELADO_TEST
-namespace io::base::leverage::tests {
-using namespace boost::ut;
-
-// Context and every Leverager<Context> specialization in this file need a live io_uring ring to
-// do anything meaningful — not unit-testable in isolation, skipped here. PendingOp is a plain
-// value type with no syscalls involved, so that's covered for real.
-
-suite<"PendingOp"> pending_op_suite = []
-{
-    "fields round-trip through their setters/getters"_test = []
-    {
-        PendingOp op;
-        int buffer = 0;
-        op.set_buffer(&buffer);
-        op.set_buffer_size(128);
-        op.set_offset(64);
-        op.set_op_type(3);
-
-        expect(op.get_buffer() == &buffer);
-        expect(op.get_buffer_size() == 128);
-        expect(op.get_offset() == 64);
-        expect(op.get_op_type() == 3);
-    };
-
-    "starts with a null buffer, zeroed size/offset/op_type"_test = []
-    {
-        PendingOp op;
-
-        expect(op.get_buffer() == nullptr);
-        expect(op.get_buffer_size() == 0);
-        expect(op.get_offset() == 0);
-        expect(op.get_op_type() == 0);
-    };
-
-    "stashed callback fires with the value it's invoked with"_test = []
-    {
-        PendingOp op;
-        int seen = 0;
-        op.set_callback(
-            [&seen](int result)
-            {
-                seen = result;
-            }
-        );
-
-        op.get_callback()(42);
-
-        expect(seen == 42);
-    };
-};
-
-} // namespace io::base::leverage::tests
-#endif

@@ -1,0 +1,78 @@
+load("//bazel:build_defs.bzl", "congelado_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+congelado_cc_test(
+    name = "consts",
+    srcs = ["consts_test.cc"],
+    deps = [
+        "//include/router:router",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "types",
+    srcs = ["types_test.cc"],
+    deps = [
+        "//include/router:router",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "redirect",
+    srcs = ["redirect_test.cc"],
+    deps = [
+        "//include/router:router",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "route_config",
+    srcs = ["route_config_test.cc"],
+    deps = [
+        "//include/router:router",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "executor",
+    srcs = ["executor_test.cc"],
+    deps = [
+        "//include/router:router",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "middleware",
+    srcs = ["middleware_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "//include/router:router",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "handler",
+    srcs = ["handler_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "//include/router:router",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "router",
+    srcs = ["router_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "//include/router:router",
+        "@googletest//:gtest_main",
+    ],
+)

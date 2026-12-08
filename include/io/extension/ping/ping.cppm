@@ -1,10 +1,6 @@
 export module io_extension_ping;
 
 import std;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
-
 export namespace io::extension::ping {
 
 class PingTracker

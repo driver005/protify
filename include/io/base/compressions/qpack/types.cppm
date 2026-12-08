@@ -1,10 +1,6 @@
 export module io_base_compressions:qpack_types;
 
 import std;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
-
 // Some header that are recommended
 constexpr std::string_view QPACK_NEVER_INDEXED[] = {
     "authorization",
@@ -50,31 +46,3 @@ enum class IndexType : std::uint8_t
 
 } // namespace io::codec::qpack
 
-#ifdef CONGELADO_TEST
-namespace io::codec::qpack::tests {
-using namespace boost::ut;
-
-suite<"policy_for"> policy_for_suite = []
-{
-    "sensitive headers get flagged never-indexed"_test = []
-    {
-        expect(HeaderPolicy::for_name("authorization") == EncodePolicy::NEVER_INDEXED);
-        expect(HeaderPolicy::for_name("proxy-authorization") == EncodePolicy::NEVER_INDEXED);
-        expect(HeaderPolicy::for_name("cookie") == EncodePolicy::NEVER_INDEXED);
-        expect(HeaderPolicy::for_name("set-cookie") == EncodePolicy::NEVER_INDEXED);
-    };
-
-    "ordinary headers are free to be indexed"_test = []
-    {
-        expect(HeaderPolicy::for_name("content-type") == EncodePolicy::WITH_INDEXING);
-        expect(HeaderPolicy::for_name("x-custom-header") == EncodePolicy::WITH_INDEXING);
-    };
-
-    "empty name is not flagged"_test = []
-    {
-        expect(HeaderPolicy::for_name("") == EncodePolicy::WITH_INDEXING);
-    };
-};
-
-} // namespace io::codec::qpack::tests
-#endif

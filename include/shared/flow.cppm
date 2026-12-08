@@ -3,10 +3,6 @@ export module shared:flow;
 import std;
 import io_buffering;
 import :handler;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
-
 export namespace shared {
 
 using ReadCallback = std::move_only_function<void(::io::buffering::BufferReader&)>;
@@ -23,7 +19,6 @@ concept FlowLayer = requires(SendCallback send, CloseCallback close) {
     { instance.on_read() } -> std::convertible_to<ReadCallback>;
 };
 
-
 template<typename T, typename Controller, typename Leverager>
 concept FlowBase = HandlerController<Controller> &&
                    requires(ReadCallback&& on_read, Leverager& leverager, Controller controller) {
@@ -33,91 +28,3 @@ concept FlowBase = HandlerController<Controller> &&
                    };
 
 } // namespace shared
-
-#ifdef CONGELADO_TEST
-namespace shared::flow_tests {
-
-// Satisfies FlowLayer — constructible from (SendCallback, CloseCallback), on_read() ->
-// ReadCallback.
-class MockFlowLayer
-{
-public:
-    MockFlowLayer(SendCallback, CloseCallback) {}
-
-    ReadCallback on_read()
-    {
-        return [](::io::buffering::BufferReader&) {};
-    }
-};
-
-// Missing on_read() — should not satisfy FlowLayer.
-class NotAFlowLayer
-{
-public:
-    NotAFlowLayer(SendCallback, CloseCallback) {}
-};
-
-// Satisfies HandlerController for the FlowBase concept check.
-class MockFlowController
-{
-public:
-    void schedule(std::uint32_t) {}
-
-    void deschedule(std::uint32_t) {}
-
-    void release(std::uint32_t) {}
-
-    class Scheduled
-    {
-        public:
-        void schedule() {}
-
-        void deschedule() {}
-
-        void release() {}
-    };
-
-    Scheduled create(std::string_view, WorkerFunction, ReleaseFunction, ErrorHandler)
-    {
-        return {};
-    }
-};
-
-class MockLeverager
-{};
-
-// Satisfies FlowBase — constructible from (ReadCallback&&, Leverager&, Controller),
-// on_send(int) -> SendCallback.
-class MockFlowBase
-{
-public:
-    MockFlowBase(ReadCallback&&, MockLeverager&, MockFlowController) {}
-
-    SendCallback on_send(int)
-    {
-        return [](::io::buffering::BufferNode&&) {};
-    }
-};
-
-using namespace boost::ut;
-
-suite<"FlowLayer/FlowBase concepts"> flow_concepts_suite = []
-{
-    "MockFlowLayer satisfies FlowLayer"_test = []
-    {
-        expect(FlowLayer<MockFlowLayer>);
-    };
-
-    "a type missing on_read() does not satisfy FlowLayer"_test = []
-    {
-        expect(!FlowLayer<NotAFlowLayer>);
-    };
-
-    "MockFlowBase satisfies FlowBase over MockFlowController/MockLeverager"_test = []
-    {
-        expect((FlowBase<MockFlowBase, MockFlowController, MockLeverager>));
-    };
-};
-
-} // namespace shared::flow_tests
-#endif

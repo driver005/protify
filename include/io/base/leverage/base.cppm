@@ -6,4 +6,5 @@ export import :types;
 export import :win32;
 #else
 export import :posix;
+export import :uring;
 #endif

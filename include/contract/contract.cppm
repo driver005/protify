@@ -1,6 +1,7 @@
 export module contract;
 
 export import :signal_tree;
+export import :consts;
 export import :types;
 
 import std;
@@ -524,11 +525,7 @@ public:
         // ...then join each thread, waiting for them to actually wrap up.
         for (auto& worker_thread: m_workers) {
             if (worker_thread.joinable()) {
-                telemetry::debug(
-                    "core/thread_pool",
-                    "joining thread {}",
-                    worker_thread.get_id()
-                );
+                telemetry::debug("core/thread_pool", "joining thread {}", worker_thread.get_id());
                 worker_thread.join();
             }
         }

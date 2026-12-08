@@ -1,10 +1,6 @@
 export module io_base_compressions:hpack_consts;
 
 import std;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
-
 export namespace io::codec::hpack {
 
 constexpr std::size_t ENTRY_OVERHEAD = 32;

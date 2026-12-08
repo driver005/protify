@@ -1,9 +1,6 @@
 export module router:route_config;
 
 import std;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
 
 export namespace router {
 
@@ -60,25 +57,3 @@ private:
 };
 
 } // namespace router
-
-#ifdef CONGELADO_TEST
-namespace router::tests {
-using namespace boost::ut;
-
-suite<"router_route_config"> router_route_config_suite = []
-{
-    "carries declarative route config"_test = []
-    {
-        const RouteConfigEntry entry{"/posts", "GET", true};
-        expect(entry.path() == "/posts");
-        expect(entry.method() == "GET");
-        expect(entry.enabled());
-        RouteConfigEntry configured{"/posts", "GET", true};
-        configured.set("auth", "true");
-        expect(configured.get("auth") == std::string{"true"});
-        expect(configured.config_count() == 1);
-    };
-};
-
-} // namespace router::tests
-#endif

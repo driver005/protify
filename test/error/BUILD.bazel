@@ -1,0 +1,13 @@
+load("//bazel:build_defs.bzl", "congelado_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+congelado_cc_test(
+    name = "io",
+    srcs = ["io_test.cc"],
+    deps = [
+        "//include/error:error",
+        "@googletest//:gtest_main",
+    ],
+    linkopts = ["-lcrypto", "-lssl"],
+)

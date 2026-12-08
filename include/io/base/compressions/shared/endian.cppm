@@ -1,10 +1,6 @@
 export module io_base_compressions:shared_endian;
 
 import std;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
-
 export namespace io::shared_codec::endian {
 
 template<std::ranges::view Inner, std::unsigned_integral UInt = std::uint32_t>
@@ -506,85 +502,3 @@ class ReadVariantEndianAdaptor : public std::ranges::range_adaptor_closure<ReadV
 
 } // namespace io::shared_codec::endian
 
-#ifdef CONGELADO_TEST
-namespace io::shared_codec::endian::tests {
-using namespace boost::ut;
-
-suite<"BigEndianView"> big_endian_view_suite = []
-{
-    "writes a 32-bit value as 4 big-endian bytes"_test = []
-    {
-        BigEndianView<std::ranges::empty_view<std::byte>, std::uint32_t> view{0x01'02'03'04U};
-        std::vector<std::byte> bytes(view.begin(), view.end());
-
-        expect(bytes.size() == 4);
-        expect(bytes[0] == std::byte{0x01});
-        expect(bytes[1] == std::byte{0x02});
-        expect(bytes[2] == std::byte{0x03});
-        expect(bytes[3] == std::byte{0x04});
-    };
-};
-
-suite<"BigEndian read/write adaptors"> big_endian_adaptor_suite = []
-{
-    "round-trips a value through write then read"_test = []
-    {
-        std::uint32_t original = 0xDE'AD'BE'EFU;
-        auto encoded = WriteBigEndianAdaptor<std::uint32_t>{original}();
-        std::vector<std::byte> bytes(encoded.begin(), encoded.end());
-
-        expect(bytes.size() == 4);
-        expect(ReadBigEndianAdaptor<std::uint32_t>{}(bytes) == original);
-    };
-    "reading an empty range yields 0"_test = []
-    {
-        std::vector<std::byte> empty_bytes;
-        expect(ReadBigEndianAdaptor<std::uint32_t>{}(empty_bytes) == 0U);
-    };
-    "reading more bytes than UInt can hold throws"_test = []
-    {
-        std::vector<std::byte> too_many(5, std::byte{0});
-        expect(
-            throws<std::runtime_error>(
-                [&]
-                {
-                    ReadBigEndianAdaptor<std::uint32_t>{}(too_many);
-                }
-            )
-        );
-    };
-};
-
-suite<"VariantEndian read/write adaptors"> variant_endian_adaptor_suite = []
-{
-    "small values encode to 1 byte and round-trip"_test = []
-    {
-        std::uint32_t original = 10U; // < 2^6, fits the 1-byte class
-        auto encoded = WriteVariantEndianAdaptor<std::uint32_t>{original}();
-        std::vector<std::byte> bytes(encoded.begin(), encoded.end());
-
-        expect(bytes.size() == 1);
-        expect(ReadVariantEndianAdaptor<std::uint32_t>{}(bytes) == original);
-    };
-    "mid-range values encode to 2 bytes and round-trip"_test = []
-    {
-        std::uint32_t original = 1'000U; // >= 2^6, < 2^14 -> 2-byte class
-        auto encoded = WriteVariantEndianAdaptor<std::uint32_t>{original}();
-        std::vector<std::byte> bytes(encoded.begin(), encoded.end());
-
-        expect(bytes.size() == 2);
-        expect(ReadVariantEndianAdaptor<std::uint32_t>{}(bytes) == original);
-    };
-    "large values encode to 4 bytes and round-trip"_test = []
-    {
-        std::uint32_t original = 100'000U; // >= 2^14, < 2^30 -> 4-byte class
-        auto encoded = WriteVariantEndianAdaptor<std::uint32_t>{original}();
-        std::vector<std::byte> bytes(encoded.begin(), encoded.end());
-
-        expect(bytes.size() == 4);
-        expect(ReadVariantEndianAdaptor<std::uint32_t>{}(bytes) == original);
-    };
-};
-
-} // namespace io::shared_codec::endian::tests
-#endif

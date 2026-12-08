@@ -1,0 +1,82 @@
+#include <gtest/gtest.h>
+
+import std;
+import serde;
+
+namespace serde::test_support {
+
+// Minimal IConnectable fixture — one PK field so Cache can key on it.
+class CacheTestRecord
+{
+public:
+    CacheTestRecord() = default;
+
+    void set_id(std::string id)
+    {
+        m_id = std::move(id);
+    }
+
+    [[nodiscard]] const std::string& get_id() const noexcept
+    {
+        return m_id;
+    }
+
+private:
+    std::string m_id;
+};
+
+} // namespace serde::test_support
+
+template<>
+class serde::Serializable<serde::test_support::CacheTestRecord>
+{
+public:
+    static constexpr auto fields()
+    {
+        return std::tuple{
+            serde::FieldDesc<
+                "id",
+                &serde::test_support::CacheTestRecord::get_id,
+                &serde::test_support::CacheTestRecord::set_id,
+                serde::FieldOptions::init().with_db(serde::FieldOptionsDb::init().pk())>{},
+        };
+    }
+
+    static constexpr std::string_view table_name()
+    {
+        return "core_test_records";
+    }
+};
+
+TEST(Cache, PkStringExtractsStringifiedPrimaryKeyField)
+{
+    serde::test_support::CacheTestRecord record;
+    record.set_id("abc123");
+
+    EXPECT_EQ(serde::Cache::pk_string(record), "abc123");
+}
+
+TEST(Cache, CacheKeyFromInstanceJoinsTableNameAndPkString)
+{
+    serde::test_support::CacheTestRecord record;
+    record.set_id("abc123");
+
+    EXPECT_EQ(serde::Cache::cache_key(record), "core_test_records:abc123");
+}
+
+TEST(Cache, CacheKeyFromPkValueJoinsTableNameAndRawPk)
+{
+    EXPECT_EQ(
+        serde::Cache::cache_key<serde::test_support::CacheTestRecord>("xyz789"),
+        "core_test_records:xyz789"
+    );
+}
+
+TEST(Cache, CacheValueJsonEncodesTheInstance)
+{
+    serde::test_support::CacheTestRecord record;
+    record.set_id("abc123");
+
+    const std::string json = serde::Cache::cache_value(record);
+    EXPECT_TRUE(json.contains("abc123"));
+}

@@ -5,9 +5,6 @@ export module router:handler;
 import std;
 import interfaces;
 import :consts;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
 
 export namespace router {
 
@@ -222,98 +219,3 @@ private:
 
 } // namespace router
 
-#ifdef CONGELADO_TEST
-namespace router::tests {
-using namespace boost::ut;
-
-// static: internal linkage so this doesn't collide with the same-named test helper other
-// router partition files (builder.cppm, router.cppm) define in this same tests namespace.
-static interfaces::HandlerFn noop_handler()
-{
-    return [](interfaces::io::IRequest&, interfaces::io::IResponse&, std::function<void()>) {};
-}
-
-suite<"Handler"> handler_suite = []
-{
-    "starts empty — find returns nullptr for any method"_test = []
-    {
-        Handler<4> table;
-        expect(table.get_size() == 0);
-        expect(table.find(interfaces::io::types::Method::GET) == nullptr);
-    };
-    "add_handler registers by method, find retrieves it"_test = []
-    {
-        Handler<4> table;
-        table.add_handler(interfaces::io::types::Method::GET, noop_handler());
-
-        expect(table.get_size() == 1);
-        expect(table.find(interfaces::io::types::Method::GET) != nullptr);
-        expect(table.find(interfaces::io::types::Method::POST) == nullptr);
-    };
-    "registering the same method twice throws"_test = []
-    {
-        Handler<4> table;
-        table.add_handler(interfaces::io::types::Method::GET, noop_handler());
-        expect(
-            throws<std::runtime_error>(
-                [&]
-                {
-                    table.add_handler(interfaces::io::types::Method::GET, noop_handler());
-                }
-            )
-        );
-    };
-    "add_handler throws once the table is full"_test = []
-    {
-        Handler<1> table;
-        table.add_handler(interfaces::io::types::Method::GET, noop_handler());
-        expect(
-            throws<std::runtime_error>(
-                [&]
-                {
-                    table.add_handler(interfaces::io::types::Method::POST, noop_handler());
-                }
-            )
-        );
-    };
-};
-
-suite<"HandlerPool"> handler_pool_suite = []
-{
-    "starts empty"_test = []
-    {
-        HandlerPool<4> pool;
-        expect(pool.get_size() == 0);
-        expect(pool.begin() == pool.end());
-    };
-    "add_handler appends, find resolves via idx + mask offset"_test = []
-    {
-        HandlerPool<4> pool;
-        pool.add_handler(noop_handler());
-        pool.add_handler(noop_handler());
-
-        Handler<4> table;
-        table.add_handler(interfaces::io::types::Method::GET, noop_handler());
-
-        // Handler's own mask encodes GET at offset 0 into ITS table; reusing that mask against
-        // the pool with idx=1 should resolve to slot 1 (idx + offset).
-        expect(pool.find(1, table.get_mask(), interfaces::io::types::Method::GET) != nullptr);
-        expect(pool.find(1, table.get_mask(), interfaces::io::types::Method::POST) == nullptr);
-    };
-    "add_handler throws once the pool is full"_test = []
-    {
-        HandlerPool<1> pool;
-        pool.add_handler(noop_handler());
-        expect(
-            throws<std::runtime_error>(
-                [&]
-                {
-                    pool.add_handler(noop_handler());
-                }
-            )
-        );
-    };
-};
-
-} // namespace router::tests
-#endif

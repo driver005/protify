@@ -1,0 +1,57 @@
+load("//bazel:build_defs.bzl", "congelado_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+congelado_cc_test(
+    name = "types",
+    srcs = ["types_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "logger",
+    srcs = ["logger_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "otel",
+    srcs = ["otel_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "header",
+    srcs = ["header_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "request",
+    srcs = ["request_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "dispatch",
+    srcs = ["dispatch_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+    ],
+)

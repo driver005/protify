@@ -1,0 +1,39 @@
+load("//bazel:build_defs.bzl", "congelado_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+congelado_cc_test(
+    name = "handler",
+    srcs = ["handler_test.cc"],
+    deps = [
+        "//include/shared:shared",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "flow",
+    srcs = ["flow_test.cc"],
+    deps = [
+        "//include/shared:shared",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "task_queue",
+    srcs = ["task_queue_test.cc"],
+    deps = [
+        "//include/shared:shared",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "types",
+    srcs = ["types_test.cc"],
+    deps = [
+        "//include/shared:shared",
+        "@googletest//:gtest_main",
+    ],
+)

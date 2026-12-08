@@ -23,6 +23,7 @@ single_version_override(
 )
 
 bazel_dep(name = "tomlplusplus", version = "3.4.0.bcr.1")
+bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
 
 # No BCR module for these two — pull sources via http_archive at fetch time.
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
@@ -40,6 +41,19 @@ cc_library(
     # would shadow the standard <span> and break libstdc++ <format> under C++26.
     # Keep `gsl/span` reachable via <gsl/span> through the repo root instead.
     includes = ["include", "."],
+    visibility = ["//visibility:public"],
+)
+""",
+)
+
+http_archive(
+    name = "h2spec",
+    urls = ["https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz"],
+    sha256 = "157ee0de702e01ad40e752dbf074b366027e550c8e7504f9450da2809e279318",
+    build_file_content = """
+filegroup(
+    name = "bin",
+    srcs = ["h2spec"],
     visibility = ["//visibility:public"],
 )
 """,

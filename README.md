@@ -11,7 +11,7 @@ Rust port lives in `../rust/`.
 | `include/router/` | `router/` | route trie, middleware, handler dispatch, redirects |
 | `http2/` | `plugins/protocol/http2/` | dynamic HTTP/2 protocol plugin |
 | `tests/` | `test/http2/` | HTTP/2 end-to-end harness |
-| `sdk/` | — | `protify` SDK: route builder, standalone TLS server, async client |
+| `include/sdk/` | `sdk/` | `protify` SDK: route builder, standalone TLS server, async client |
 | `include/` | `include/` | only the modules the server needs: interfaces, shared, utils, plugin host, config/contract/error/serde/telemetry |
 
 Module names and C++ imports are unchanged: only Bazel packages moved to `//web_server/...`.

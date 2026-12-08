@@ -5,10 +5,6 @@ module;
 export module io_quic:types;
 
 import std;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
-
 // quic:types retains only what quic:connection, quic:tls, quic:qpack,
 // and server.http3 actually use. All packet, frame, recovery, and stream
 // types have been removed — OpenSSL 3.6 owns those entirely.
@@ -25,7 +21,7 @@ export constexpr Timestamp TS_INFINITE = std::numeric_limits<Timestamp>::max();
 export using VarInt = std::uint64_t;
 export constexpr VarInt VARINT_MAX = (1ULL << 62) - 1;
 
-struct QuicVarInt
+export struct QuicVarInt
 {
     static constexpr std::size_t len(VarInt value) noexcept
     {
@@ -195,7 +191,7 @@ export enum class ConnState : std::uint8_t
 
 // ── Stream direction helpers (used by server.http3) ───────────────────────────
 
-struct QuicStream
+export struct QuicStream
 {
     static constexpr bool is_uni(std::uint64_t streamId) noexcept
     {
@@ -479,200 +475,3 @@ public:
     }
 };
 
-#ifdef CONGELADO_TEST
-namespace quic::tests {
-using namespace boost::ut;
-
-suite<"varint_len/varint_encode/varint_decode"> varint_suite = []
-{
-    "round-trips every length-class boundary"_test = []
-    {
-        for (VarInt value:
-             {VarInt{0},
-              VarInt{63},
-              VarInt{64},
-              VarInt{16'383},
-              VarInt{16'384},
-              VarInt{1'073'741'823},
-              VarInt{1'073'741'824},
-              VARINT_MAX}) {
-            std::array<std::byte, 8> buf{};
-            auto len = QuicVarInt::encode(buf.data(), value);
-            expect(len == QuicVarInt::len(value));
-
-            auto [decoded, consumed] = QuicVarInt::decode(buf.data(), buf.size());
-            expect(consumed == len);
-            expect(decoded == value);
-        }
-    };
-    "varint_len picks the smallest width for each RFC 9000 bucket"_test = []
-    {
-        expect(QuicVarInt::len(0) == 1);
-        expect(QuicVarInt::len(63) == 1);
-        expect(QuicVarInt::len(64) == 2);
-        expect(QuicVarInt::len(16'383) == 2);
-        expect(QuicVarInt::len(16'384) == 4);
-        expect(QuicVarInt::len(1'073'741'823) == 4);
-        expect(QuicVarInt::len(1'073'741'824) == 8);
-    };
-    "varint_decode on an empty buffer returns the {0,0} invalid sentinel"_test = []
-    {
-        auto [value, consumed] = QuicVarInt::decode(nullptr, 0);
-        expect(value == 0);
-        expect(consumed == 0);
-    };
-    "varint_decode on a truncated buffer returns the {0,0} invalid sentinel"_test = []
-    {
-        std::array<std::byte, 8> buf{};
-        QuicVarInt::encode(buf.data(), VarInt{16'384}); // needs 4 bytes
-        auto [value, consumed] = QuicVarInt::decode(buf.data(), 2);
-        expect(value == 0);
-        expect(consumed == 0);
-    };
-};
-
-suite<"stream_is_uni/stream_is_bidi"> stream_direction_suite = []
-{
-    "bit 0x2 distinguishes unidirectional from bidirectional streams"_test = []
-    {
-        expect(QuicStream::is_bidi(0));
-        expect(not QuicStream::is_uni(0));
-        expect(QuicStream::is_uni(2));
-        expect(not QuicStream::is_bidi(2));
-    };
-};
-
-suite<"ConnectionId"> connection_id_suite = []
-{
-    "default-constructed CID has zero length"_test = []
-    {
-        ConnectionId cid;
-        expect(cid.len == 0);
-        expect(cid.view().empty());
-    };
-    "constructing from bytes copies them in and sets the length"_test = []
-    {
-        std::array<std::uint8_t, 4> raw{0x01, 0x02, 0x03, 0x04};
-        ConnectionId cid{raw};
-
-        expect(cid.len == 4);
-        expect(std::ranges::equal(cid.view(), raw));
-    };
-    "equality compares length and bytes"_test = []
-    {
-        std::array<std::uint8_t, 3> raw{0xAA, 0xBB, 0xCC};
-        ConnectionId first{raw};
-        ConnectionId second{raw};
-        ConnectionId empty;
-
-        expect(first == second);
-        expect(not(first == empty));
-    };
-    "hex() renders lowercase two-digit-per-byte encoding"_test = []
-    {
-        std::array<std::uint8_t, 2> raw{0xDE, 0xAD};
-        ConnectionId cid{raw};
-        expect(cid.hex() == "dead");
-    };
-    "std::hash specialization is usable in an unordered_set"_test = []
-    {
-        std::array<std::uint8_t, 2> raw{0x01, 0x02};
-        ConnectionId cid{raw};
-
-        std::unordered_set<ConnectionId, std::hash<ConnectionId>> set;
-        set.insert(cid);
-        expect(set.contains(cid));
-    };
-};
-
-suite<"ByteReader"> byte_reader_suite = []
-{
-    "reads bytes and varints sequentially, advancing the cursor"_test = []
-    {
-        std::array<std::byte, 8> buf{};
-        ByteWriter writer{buf};
-        expect(writer.write_u8(0x7A));
-        expect(writer.write_varint(300));
-
-        ByteReader reader{writer.written_span()};
-        expect(reader.pos() == 0);
-
-        std::uint8_t peeked = 0;
-        expect(reader.peek_u8(peeked));
-        expect(peeked == 0x7A);
-        expect(reader.pos() == 0); // peek doesn't consume
-
-        std::uint8_t byte_value = 0;
-        expect(reader.read_u8(byte_value));
-        expect(byte_value == 0x7A);
-
-        VarInt decoded = 0;
-        expect(reader.read_varint(decoded));
-        expect(decoded == 300);
-        expect(reader.empty());
-    };
-    "read_u8/read_varint fail cleanly on an empty buffer"_test = []
-    {
-        std::array<std::byte, 0> empty_buf{};
-        ByteReader reader{empty_buf};
-
-        std::uint8_t byte_value = 0;
-        expect(not reader.read_u8(byte_value));
-
-        VarInt decoded = 0;
-        expect(not reader.read_varint(decoded));
-    };
-    "read_bytes/skip/rest behave around the cursor"_test = []
-    {
-        std::array<std::byte, 4> buf{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
-        ByteReader reader{buf};
-
-        auto first_two = reader.read_bytes(2);
-        expect(first_two.size() == 2);
-        expect(reader.remaining() == 2);
-
-        expect(reader.skip(1));
-        expect(reader.rest().size() == 1);
-
-        // Asking for more than remains fails without moving the cursor.
-        expect(reader.read_bytes(5).empty());
-        expect(not reader.skip(5));
-    };
-};
-
-suite<"ByteWriter"> byte_writer_suite = []
-{
-    "write_u8/write_bytes/reserve fail cleanly when out of room"_test = []
-    {
-        std::array<std::byte, 2> buf{};
-        ByteWriter writer{buf};
-
-        expect(writer.write_u8(1));
-        expect(writer.write_u8(2));
-        expect(not writer.write_u8(3)); // full
-        expect(writer.written() == 2);
-        expect(writer.remaining() == 0);
-    };
-    "write_bytes is all-or-nothing"_test = []
-    {
-        std::array<std::byte, 2> buf{};
-        ByteWriter writer{buf};
-
-        std::array<std::byte, 3> too_big{};
-        expect(not writer.write_bytes(too_big));
-        expect(writer.written() == 0); // nothing partially written
-    };
-    "reserve carves out writable space and advances the cursor"_test = []
-    {
-        std::array<std::byte, 4> buf{};
-        ByteWriter writer{buf};
-
-        auto slot = writer.reserve(2);
-        expect(slot.size() == 2);
-        expect(writer.written() == 2);
-        expect(writer.reserve(10).empty());
-    };
-};
-
-} // namespace quic::tests
-#endif

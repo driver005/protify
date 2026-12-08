@@ -1,9 +1,6 @@
 export module router:redirect;
 
 import std;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
 
 export namespace router {
 
@@ -45,22 +42,3 @@ private:
 };
 
 } // namespace router
-
-#ifdef CONGELADO_TEST
-namespace router::tests {
-using namespace boost::ut;
-
-suite<"router_redirect"> router_redirect_suite = []
-{
-    "matches prefix and builds target"_test = []
-    {
-        const RedirectRule rule{"/old", "/new", 302};
-        expect(rule.matches("/old/post"));
-        expect(!rule.matches("/other"));
-        expect(rule.target("/old/post") == "/new/post");
-        expect(rule.status() == 302);
-    };
-};
-
-} // namespace router::tests
-#endif

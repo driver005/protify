@@ -1,0 +1,459 @@
+load("//bazel:build_defs.bzl", "congelado_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+congelado_cc_test(
+    name = "base_compressions_byte_codec",
+    srcs = ["base/compressions/byte_codec_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_hpack_hpack",
+    srcs = ["base/compressions/hpack/hpack_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_hpack_table",
+    srcs = ["base/compressions/hpack/table_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_hpack_types",
+    srcs = ["base/compressions/hpack/types_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_qpack_table",
+    srcs = ["base/compressions/qpack/table_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_qpack_types",
+    srcs = ["base/compressions/qpack/types_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_shared_atom",
+    srcs = ["base/compressions/shared/atom_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_shared_consts",
+    srcs = ["base/compressions/shared/consts_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_shared_endian",
+    srcs = ["base/compressions/shared/endian_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_shared_huffman",
+    srcs = ["base/compressions/shared/huffman_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_shared_lowlevel",
+    srcs = ["base/compressions/shared/lowlevel_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_shared_table",
+    srcs = ["base/compressions/shared/table_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_compressions_shared_types",
+    srcs = ["base/compressions/shared/types_test.cc"],
+    deps = [
+        "//include/io/base/compressions:io_base_compressions",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_engine_flow_flow",
+    srcs = ["base/engine/flow/flow_test.cc"],
+    deps = [
+        "//include/io/base/engine:io_base_engine",
+        "//include/io/base/leverage:io_base_leverage",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/interfaces:interfaces",
+        "//include/error:error",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_engine_flow_receiver_async",
+    srcs = ["base/engine/flow/receiver/async_test.cc"],
+    deps = [
+        "//include/io/base/engine:io_base_engine",
+        "//include/io/base/leverage:io_base_leverage",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/interfaces:interfaces",
+        "//include/error:error",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_engine_flow_sender_async",
+    srcs = ["base/engine/flow/sender/async_test.cc"],
+    deps = [
+        "//include/io/base/engine:io_base_engine",
+        "//include/io/base/leverage:io_base_leverage",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/interfaces:interfaces",
+        "//include/error:error",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_engine_sonic_consts",
+    srcs = ["base/engine/sonic/consts_test.cc"],
+    deps = [
+        "//include/io/base/engine:io_base_engine",
+        "//include/io/base/leverage:io_base_leverage",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/interfaces:interfaces",
+        "//include/error:error",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_engine_sonic_posix",
+    srcs = ["base/engine/sonic/posix_test.cc"],
+    deps = [
+        "//include/io/base/engine:io_base_engine",
+        "//include/io/base/leverage:io_base_leverage",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/interfaces:interfaces",
+        "//include/error:error",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_engine_sonic_socket",
+    srcs = ["base/engine/sonic/socket_test.cc"],
+    deps = [
+        "//include/io/base/engine:io_base_engine",
+        "//include/io/base/leverage:io_base_leverage",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/interfaces:interfaces",
+        "//include/error:error",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_leverage_posix",
+    srcs = ["base/leverage/posix_test.cc"],
+    deps = [
+        "//include/io/base/leverage:io_base_leverage",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_leverage_types",
+    srcs = ["base/leverage/types_test.cc"],
+    deps = [
+        "//include/io/base/leverage:io_base_leverage",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "base_leverage_uring",
+    srcs = ["base/leverage/uring_test.cc"],
+    deps = [
+        "//include/io/base/leverage:io_base_leverage",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "buffering_deleter",
+    srcs = ["buffering/deleter_test.cc"],
+    deps = [
+        "//include/io/buffering:io_buffering",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "codec_quic_connection",
+    srcs = ["codec/quic/connection_test.cc"],
+    deps = [
+        "//include/io/codec/quic:io_quic",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "codec_quic_crypto",
+    srcs = ["codec/quic/crypto_test.cc"],
+    deps = [
+        "//include/io/codec/quic:io_quic",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "codec_quic_tls",
+    srcs = ["codec/quic/tls_test.cc"],
+    deps = [
+        "//include/io/codec/quic:io_quic",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "codec_quic_types",
+    srcs = ["codec/quic/types_test.cc"],
+    deps = [
+        "//include/io/codec/quic:io_quic",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "layer_http2_consts",
+    srcs = ["layer/http2/consts_test.cc"],
+    deps = [
+        "//include/io/layer/http2:io_layer_http2",
+        "//include/io/types:io_types",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "//include/io/base/compressions:io_base_compressions",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "layer_http2_extension",
+    srcs = ["layer/http2/extension_test.cc"],
+    deps = [
+        "//include/io/layer/http2:io_layer_http2",
+        "//include/io/types:io_types",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "//include/io/base/compressions:io_base_compressions",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "layer_http2_handshake",
+    srcs = ["layer/http2/handshake_test.cc"],
+    deps = [
+        "//include/io/layer/http2:io_layer_http2",
+        "//include/io/types:io_types",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "//include/io/base/compressions:io_base_compressions",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "layer_http2_helper",
+    srcs = ["layer/http2/helper_test.cc"],
+    deps = [
+        "//include/io/layer/http2:io_layer_http2",
+        "//include/io/types:io_types",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "//include/io/base/compressions:io_base_compressions",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "layer_http2_req",
+    srcs = ["layer/http2/req_test.cc"],
+    deps = [
+        "//include/io/layer/http2:io_layer_http2",
+        "//include/io/types:io_types",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "//include/io/base/compressions:io_base_compressions",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "layer_http2_settings",
+    srcs = ["layer/http2/settings_test.cc"],
+    deps = [
+        "//include/io/layer/http2:io_layer_http2",
+        "//include/io/types:io_types",
+        "//include/io/buffering:io_buffering",
+        "//include/shared:shared",
+        "//include/error:error",
+        "//include/interfaces:interfaces",
+        "//include/io/base/compressions:io_base_compressions",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)
+
+congelado_cc_test(
+    name = "types_types",
+    srcs = ["types/types_test.cc"],
+    deps = [
+        "//include/io/types:io_types",
+        "@googletest//:gtest_main",
+    ],
+)

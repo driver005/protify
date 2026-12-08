@@ -1,0 +1,30 @@
+load("//bazel:build_defs.bzl", "congelado_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+congelado_cc_test(
+    name = "encode",
+    srcs = ["encode_test.cc"],
+    deps = [
+        "//include/utils:utils_encode",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "errno_translator",
+    srcs = ["errno_translator_test.cc"],
+    deps = [
+        "//include/utils:utils_errno_translator",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "swiss",
+    srcs = ["swiss_test.cc"],
+    deps = [
+        "//include/utils/hashmap:hashmap",
+        "@googletest//:gtest_main",
+    ],
+)

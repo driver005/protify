@@ -2,10 +2,6 @@ export module io_base_compressions:shared_huffman;
 import std;
 import error;
 import :shared_types;
-#ifdef CONGELADO_TEST
-import boost.ut;
-#endif
-
 namespace io::shared_codec::huffman {
 
 inline constexpr std::uint32_t SYM_COUNT = 257;
@@ -512,22 +508,27 @@ public:
          */
         void advance()
         {
-            // Input's exhausted — either we're fully drained (done), or there's a partial byte
-            // left that needs EOS padding bits to round it out.
-            if (m_inner == m_end) {
-                if (m_shift == 0) {
-                    m_done = true;
-                    return;
+            // Keep pumping until at least one full output byte is buffered. A single symbol's
+            // code is often shorter than 8 bits, so one pull isn't enough — the reader below
+            // assumes m_shift >= 8.
+            while (m_shift < 8) {
+                // Input's exhausted — either we're fully drained (done), or there's a partial
+                // byte left that needs EOS padding bits to round it out.
+                if (m_inner == m_end) {
+                    if (m_shift == 0) {
+                        m_done = true;
+                        return;
+                    }
+                    const int PAD = 8 - m_shift;
+                    m_bits = (m_bits << PAD) | ((1ULL << PAD) - 1ULL);
+                    m_shift = 8;
+                } else {
+                    // Normal motion — pull the next symbol's Huffman code and stack it onto the
+                    // accumulator.
+                    const auto [code, len] = CODES[std::to_integer<unsigned char>(*m_inner++)];
+                    m_bits = (m_bits << len) | static_cast<std::uint64_t>(code);
+                    m_shift += static_cast<int>(len);
                 }
-                const int PAD = 8 - m_shift;
-                m_bits = (m_bits << PAD) | ((1U << PAD) - 1U);
-                m_shift = 8;
-            } else {
-                // Normal motion — pull the next symbol's Huffman code and stack it onto the
-                // accumulator.
-                const auto [code, len] = CODES[std::to_integer<unsigned char>(*m_inner++)];
-                m_bits = (m_bits << len) | static_cast<std::uint64_t>(code);
-                m_shift += static_cast<int>(len);
             }
         }
 
@@ -863,101 +864,3 @@ class Huffman
 
 } // namespace io::shared_codec::huffman
 
-#ifdef CONGELADO_TEST
-namespace io::shared_codec::huffman::tests {
-using namespace boost::ut;
-
-suite<"Huffman encode/decode"> huffman_round_trip_suite = []
-{
-    "round-trips an empty string"_test = []
-    {
-        std::string original;
-        std::vector<std::byte> byte_view;
-
-        std::vector<std::byte> encoded;
-        for (std::byte value: byte_view | Huffman<4>::encode()) {
-            encoded.push_back(value);
-        }
-        expect(encoded.empty());
-
-        std::string decoded;
-        for (char character: encoded | Huffman<4>::decode()) {
-            decoded += character;
-        }
-        expect(decoded == original);
-    };
-
-    "round-trips a short ASCII string"_test = []
-    {
-        std::string original = "hello world";
-        std::vector<std::byte> byte_view;
-        for (char character: original) {
-            byte_view.push_back(static_cast<std::byte>(character));
-        }
-
-        std::vector<std::byte> encoded;
-        for (std::byte value: byte_view | Huffman<4>::encode()) {
-            encoded.push_back(value);
-        }
-
-        std::string decoded;
-        for (char character: encoded | Huffman<4>::decode()) {
-            decoded += character;
-        }
-        expect(decoded == original);
-    };
-
-    "matches the RFC 7541 C.4.1 known encoding for \"www.example.com\""_test = []
-    {
-        std::string original = "www.example.com";
-        std::vector<std::byte> byte_view;
-        for (char character: original) {
-            byte_view.push_back(static_cast<std::byte>(character));
-        }
-
-        std::vector<std::byte> encoded;
-        for (std::byte value: byte_view | Huffman<4>::encode()) {
-            encoded.push_back(value);
-        }
-
-        std::vector<std::byte> expected{
-            std::byte{0xF1},
-            std::byte{0xE3},
-            std::byte{0xC2},
-            std::byte{0xE5},
-            std::byte{0xF2},
-            std::byte{0x3A},
-            std::byte{0x6B},
-            std::byte{0xA0},
-            std::byte{0xAB},
-            std::byte{0x90},
-            std::byte{0xF4},
-            std::byte{0xFF}
-        };
-        // Plain `==` on two std::vector<std::byte> forces boost::ut's failure-diagnostic
-        // printer to instantiate operator<<(ostream&, std::byte), which doesn't exist —
-        // wrapping in std::ranges::equal() keeps the comparison a plain bool instead.
-        expect(std::ranges::equal(encoded, expected));
-    };
-
-    "decoding an all-ones stream throws HuffmanDecodeError"_test = []
-    {
-        std::vector<std::byte>
-            garbage{std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}};
-
-        expect(
-            throws<error::http::HuffmanDecodeError>(
-                [&]
-                {
-                    std::string decoded;
-                    for (char character: garbage | Huffman<4>::decode()) {
-                        decoded += character;
-                    }
-                }
-            )
-        );
-    };
-};
-
-} // namespace io::shared_codec::huffman::tests
-#endif

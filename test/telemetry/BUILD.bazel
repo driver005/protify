@@ -1,0 +1,33 @@
+load("//bazel:build_defs.bzl", "congelado_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+congelado_cc_test(
+    name = "registry",
+    srcs = ["registry_test.cc"],
+    deps = [
+        "//include/telemetry:telemetry",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "telemetry",
+    srcs = ["telemetry_test.cc"],
+    deps = [
+        "//include/telemetry:telemetry",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "otel_registry",
+    srcs = ["otel_registry_test.cc"],
+    deps = [
+        "//include/telemetry:telemetry",
+        "//include/interfaces:interfaces",
+        "@googletest//:gtest_main",
+    ],
+)

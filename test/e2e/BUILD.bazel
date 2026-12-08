@@ -1,0 +1,53 @@
+load("//test:defs.bzl", "e2e_sh_test")
+
+package(default_visibility = ["//visibility:public"])
+
+e2e_sh_test(
+    name = "h2spec_report",
+    size = "medium",
+    timeout = "long",
+    script = "h2spec.sh",
+    data = [
+        "//include/sdk:hello_server",
+        "@h2spec//:bin",
+    ],
+    env = {
+        "H2SPEC_MODE": "report",
+    },
+    tags = [
+        "conformance",
+        "e2e",
+        "report-only",
+    ],
+)
+
+e2e_sh_test(
+    name = "h2spec_enforce",
+    size = "medium",
+    timeout = "long",
+    script = "h2spec.sh",
+    data = [
+        "//include/sdk:hello_server",
+        "@h2spec//:bin",
+    ],
+    env = {
+        "H2SPEC_MODE": "enforce",
+    },
+    tags = [
+        "conformance",
+        "e2e",
+        "manual",
+    ],
+)
+
+e2e_sh_test(
+    name = "curl_edges",
+    size = "small",
+    timeout = "moderate",
+    script = "curl_edges.sh",
+    data = ["//include/sdk:hello_server"],
+    tags = [
+        "e2e",
+        "http2",
+    ],
+)
