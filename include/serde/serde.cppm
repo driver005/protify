@@ -2,9 +2,9 @@ module;
 
 export module serde;
 
-export import :core;
+export import serde_core;
+export import serde_model;
 export import :json_codec;
-export import :converter;
 export import :cache;
 export import :error_kind;
 export import :error;

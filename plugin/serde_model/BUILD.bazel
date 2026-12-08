@@ -1,0 +1,21 @@
+load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
+
+congelado_module_library(
+    name = "serde_model",
+    primary_interface = "serde_model.cppm",
+    partitions = [
+        "field_converter.cppm",
+        "named_tuple.cppm",
+        "field_converter_serializable.cppm",
+        "converters.cppm",
+    ],
+    deps = [
+        "//include/serde/core:serde_core",
+        "//include/interfaces:interfaces",
+        "@reflect_cpp//:reflect-cpp",
+        "@simdjson//:simdjson",
+        "//third_party/tomlplusplus_shim:toml++",
+        "@stduuid//:stduuid",
+    ],
+    visibility = ["//visibility:public"],
+)

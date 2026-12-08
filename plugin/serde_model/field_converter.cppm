@@ -7,10 +7,10 @@ module;
 #include <toml++/toml.hpp>
 #include <uuid.h>
 
-export module serde:field_converter;
+export module serde_model:field_converter;
 
 import std;
-import :core;
+import serde_core;
 
 // ─── Forward declaration of TomlParser::from_toml_impl ───────────────────────
 

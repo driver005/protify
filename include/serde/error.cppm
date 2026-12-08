@@ -4,7 +4,7 @@ export module serde:error;
 import std;
 import interfaces;
 import :error_kind;
-import :core;
+import serde_core;
 import :json_codec;
 
 export namespace error {

@@ -7,10 +7,10 @@ module;
 #include <toml++/toml.hpp>
 #include <uuid.h>
 
-export module serde:converters;
+export module serde_model:converters;
 
 import std;
-import :core;
+import serde_core;
 import :field_converter;
 import :named_tuple;
 

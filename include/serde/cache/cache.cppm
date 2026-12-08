@@ -3,8 +3,8 @@ module;
 
 export module serde:cache;
 
-import :core;
-import :converter;
+import serde_core;
+import serde_model;
 import std;
 
 namespace serde {

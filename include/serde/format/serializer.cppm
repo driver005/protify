@@ -7,8 +7,8 @@ export module serde:serializer;
 
 import std;
 import interfaces;
-import :core;
-import :converter;
+import serde_core;
+import serde_model;
 import :json_codec;
 import :error;
 

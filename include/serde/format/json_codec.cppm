@@ -3,8 +3,8 @@ module;
 export module serde:json_codec;
 
 import std;
-import :core;
-import :converter;
+import interfaces;
+import serde_core;
 
 export namespace serde {
 

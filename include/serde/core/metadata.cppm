@@ -3,7 +3,7 @@ module;
 #define UUID_SYSTEM_GENERATOR
 #include <rfl.hpp>
 
-export module serde:core_metadata;
+export module serde_core:metadata;
 
 import std;
 import interfaces;

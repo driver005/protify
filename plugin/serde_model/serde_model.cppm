@@ -1,4 +1,4 @@
-export module serde:converter;
+export module serde_model;
 
 export import :field_converter;
 export import :named_tuple;

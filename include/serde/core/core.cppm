@@ -1,4 +1,4 @@
-export module serde:core;
+export module serde_core;
 
-export import :core_metadata;
-export import :core_field;
+export import :metadata;
+export import :field;

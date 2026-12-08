@@ -4,11 +4,11 @@ module;
 #include <rfl.hpp>
 #include <uuid.h>
 
-export module serde:core_field;
+export module serde_core:field;
 
 import std;
 import interfaces;
-import :core_metadata;
+import :metadata;
 
 export namespace serde {
 /** @brief True for descriptors backed by a public data-member pointer. */
