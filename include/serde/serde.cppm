@@ -4,7 +4,7 @@ export module serde;
 
 export import serde_core;
 export import serde_model;
-export import :json_codec;
+export import serde_host;
 export import :cache;
 export import :error_kind;
 export import :error;

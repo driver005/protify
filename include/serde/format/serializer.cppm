@@ -9,7 +9,7 @@ import std;
 import interfaces;
 import serde_core;
 import serde_model;
-import :json_codec;
+import serde_host;
 import :error;
 
 namespace serializer_detail {
@@ -565,15 +565,5 @@ public:
         return std::string{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
     }
 };
-
-// ─── Ser facade validation ────────────────────────────────────────────────────
-// Declared in :json_codec with a deduced return type (that partition cannot import
-// :error without a cycle); defined here where AppError is reachable.
-
-template<typename T>
-auto Ser::validate(const T& object)
-{
-    return Serializer<T>::validate_value(object);
-}
 
 } // namespace serde

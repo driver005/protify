@@ -1,0 +1,12 @@
+load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
+
+congelado_module_library(
+    name = "serde_host",
+    primary_interface = "serde_host.cppm",
+    deps = [
+        "//include/interfaces:interfaces",
+        "//include/serde/core:serde_core",
+        "@reflect_cpp//:reflect-cpp",
+    ],
+    visibility = ["//visibility:public"],
+)

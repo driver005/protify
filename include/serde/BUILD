@@ -6,7 +6,6 @@ congelado_module_library(
     partitions = [
         "error_kind.cppm",
         "error.cppm",
-        "format/json_codec.cppm",
         "format/serializer.cppm",
         "cache/cache.cppm",
     ],
@@ -14,6 +13,7 @@ congelado_module_library(
         "//include/interfaces:interfaces",
         "//include/serde/core:serde_core",
         "//plugin/serde_model:serde_model",
+        "//plugin/serde_host:serde_host",
         "@reflect_cpp//:reflect-cpp",  # rfl.hpp / rfl/*.hpp
         "@simdjson//:simdjson",  # format/converters.cppm: simdjson.h
         "//third_party/tomlplusplus_shim:toml++",  # format/converters.cppm: toml++/toml.hpp
