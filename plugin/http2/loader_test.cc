@@ -15,7 +15,7 @@ import plugin_loader;
 int main(int argc, char** argv)
 {
     const std::string path =
-        argc > 1 ? argv[1] : "http2/libhttp2_protocol_plugin.so";
+        argc > 1 ? argv[1] : "plugin/http2/libhttp2_protocol_plugin.so";
 
     plugin::PluginLoader loader{path};
     assert(loader.loaded());
