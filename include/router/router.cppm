@@ -282,7 +282,7 @@ public:
         }
 
         // Query strings are not part of route matching.
-        auto segment_view = split_path(path.substr(0, path.find('?')));
+        auto segment_view = RoutePath::split(path.substr(0, path.find('?')));
         const std::vector<std::string_view> segments{segment_view.begin(), segment_view.end()};
         auto it = segments.begin();
         auto end = segments.end();
@@ -348,7 +348,7 @@ public:
                     // ApiRouter), just at dispatch time instead of registration time. Propagates
                     // an inbound `traceparent` header as the parent if present.
                     if (HANDLER_FN) {
-                        auto method_str = interfaces::io::types::method_str(method);
+                        auto method_str = interfaces::io::types::MethodCodec::to_string(method);
                         // Own the path before running the handler — `path` is a string_view into
                         // the request, and a handler that calls send() can close the http2 stream
                         // and destroy the request synchronously (in-memory connector path), leaving
@@ -356,15 +356,12 @@ public:
                         const std::string path_owned{path};
                         auto span_name = std::format("{} {}", method_str, path_owned);
                         auto incoming =
-                            telemetry::otel().parse_traceparent(req.find_header("traceparent"));
+                            telemetry::otel.parse_traceparent(req.find_header("traceparent"));
                         auto span =
                             incoming.has_value()
-                                ? telemetry::otel().span(
-                                      span_name,
-                                      interfaces::SpanKind::SERVER,
-                                      *incoming
-                                  )
-                                : telemetry::otel().span(span_name, interfaces::SpanKind::SERVER);
+                                ? telemetry::otel
+                                      .span(span_name, interfaces::SpanKind::SERVER, *incoming)
+                                : telemetry::otel.span(span_name, interfaces::SpanKind::SERVER);
                         // Same choke point as the span above — one change here covers every
                         // dispatched request, mirroring src/worker_main.cc's poll_cycle metrics
                         // (task.completed/task.duration_ms) so the server has its own metrics
@@ -377,8 +374,8 @@ public:
                         try {
                             HANDLER_FN(req, res, send);
                             span.set_status(interfaces::SpanStatus::OK, "");
-                            telemetry::otel().counter("http.server.requests", 1.0, metric_attrs);
-                            telemetry::otel().event(
+                            telemetry::otel.counter("http.server.requests", 1.0, metric_attrs);
+                            telemetry::otel.event(
                                 "router.request.completed",
                                 {{"method", std::string{method_str}},
                                  {"path", std::string{path_owned}}}
@@ -390,18 +387,18 @@ public:
                                 interfaces::Attribute{"path", path},
                                 interfaces::Attribute{"result", "error"},
                             };
-                            telemetry::otel().counter("http.server.requests", 1.0, error_attrs);
+                            telemetry::otel.counter("http.server.requests", 1.0, error_attrs);
                             const auto elapsed_ms =
                                 std::chrono::duration<double, std::milli>(
                                     std::chrono::steady_clock::now() - start_time
                                 )
                                     .count();
-                            telemetry::otel().histogram(
+                            telemetry::otel.histogram(
                                 "http.server.request.duration_ms",
                                 elapsed_ms,
                                 metric_attrs
                             );
-                            telemetry::otel().event(
+                            telemetry::otel.event(
                                 "router.request.failed",
                                 {{"method", std::string{method_str}},
                                  {"path", std::string{path_owned}},
@@ -413,18 +410,16 @@ public:
                                                     std::chrono::steady_clock::now() - start_time
                         )
                                                     .count();
-                        telemetry::otel().histogram(
-                            "http.server.request.duration_ms",
-                            elapsed_ms,
-                            metric_attrs
-                        );
+                        telemetry::otel
+                            .histogram("http.server.request.duration_ms", elapsed_ms, metric_attrs);
                         return;
                     }
                     // node exists but nothing registered for this method — 405-style L
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "router.request.method_not_allowed",
                         {{"path", std::string{path}},
-                         {"method", std::string{interfaces::io::types::method_str(method)}}}
+                         {"method",
+                          std::string{interfaces::io::types::MethodCodec::to_string(method)}}}
                     );
                     throw std::runtime_error(
                         std::format("Wrong method for route: {}", std::to_underlying(method))
@@ -434,14 +429,14 @@ public:
         }
 
         // either the segment walk broke early or the node had no handlers at all — 404
-        telemetry::otel().event("router.request.not_found", {{"path", std::string{path}}});
+        telemetry::otel.event("router.request.not_found", {{"path", std::string{path}}});
         throw std::runtime_error("Route not found");
     }
 
     /// @brief One dispatchable (method, path) pair present in the compiled trie.
     class DispatchRoute
     {
-        public:
+    public:
         interfaces::io::types::Method method{interfaces::io::types::Method::UNKNOWN};
         std::string path{};
     };

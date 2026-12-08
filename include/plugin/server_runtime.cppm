@@ -173,7 +173,7 @@ private:
             telemetry::warning("server", "config '{}' not found; using defaults", path.string());
             return {};
         }
-        auto loaded = config::load(path);
+        auto loaded = config::ConfigLoader::load(path);
         if (!loaded) {
             telemetry::error("server", "config error: {}", loaded.error());
             return {};

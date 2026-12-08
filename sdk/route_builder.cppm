@@ -108,7 +108,7 @@ public:
     {
         ensure_mutable();
         m_built = true;
-        auto handler = router::build_route_handler(std::move(m_context));
+        auto handler = router::RouterCompiler::build(std::move(m_context));
         for (const auto middleware: m_global_middleware) {
             handler.add_global_middleware(middleware);
         }

@@ -26,7 +26,7 @@ public:
      */
     [[nodiscard]] Method method() const noexcept
     {
-        return interfaces::io::types::parse_method(m_request.get_method());
+        return interfaces::io::types::MethodCodec::parse(m_request.get_method());
     }
 
     /**

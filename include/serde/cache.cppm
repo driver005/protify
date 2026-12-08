@@ -65,7 +65,7 @@ public:
                     {
                         if constexpr (decltype(field)::options.m_db.m_primary_key) {
                             result =
-                                field_value_to_string(serde::field_value<decltype(field)>(value));
+                                field_value_to_string(serde::FieldAccess::value<decltype(field)>(value));
                         }
                     }(fields),
                     ...);

@@ -504,7 +504,7 @@ public:
                                              std::ranges::to<std::vector<std::byte>>();
                         if (!m_remote_settings.get().get_ping_tracker().on_ack(payload_array)) {
                             telemetry::warning("http2/conn", "unsolicited PING ACK, ignoring");
-                            telemetry::otel().event("http2.stream.unsolicited_ping_ack");
+                            telemetry::otel.event("http2.stream.unsolicited_ping_ack");
                         }
                     } else {
                         m_remote_settings.get().get_ping_tracker().note_activity();
@@ -832,7 +832,7 @@ public:
 
                     throw error::http::StreamError(
                         get_stream_id(),
-                        error::http::get_http2_error_code(error_code),
+                        error::http::Http2ErrorInfo::from_code(error_code),
                         "Stream reset via RST_STREAM frame"
                     );
                 }
@@ -961,7 +961,7 @@ public:
                     {
                         using NameType = std::decay_t<decltype(field->get_name())>;
                         if constexpr (std::is_same_v<NameType, interfaces::io::types::Token>) {
-                            header_name = interfaces::io::types::token_to_string(field->get_name());
+                            header_name = interfaces::io::types::TokenCodec::to_string(field->get_name());
                         } else {
                             header_name = field->get_name();
                         }

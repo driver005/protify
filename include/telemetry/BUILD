@@ -7,10 +7,6 @@ congelado_module_library(
         "registry.cppm",
         "facade.cppm",
         "otel/registry.cppm",
-        "otel/span.cppm",
-        "otel/metrics.cppm",
-        "otel/http.cppm",
-        "otel/publish.cppm",
         "otel/telemetry.cppm",
     ],
     deps = [

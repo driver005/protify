@@ -12,7 +12,7 @@ export namespace telemetry {
  * @brief Holds every registered tracer provider for one process — mirrors
  * `telemetry::LoggerRegistry` exactly: instance-owned (not a static singleton), fan-out
  * (every registered provider receives every span), `set_active()` points the ambient
- * `telemetry::otel().span(...)`-style facade at it. Only `s_active` — a single pointer, not
+ * `telemetry::otel.span(...)`-style facade at it. Only `s_active` — a single pointer, not
  * the registry data itself — is process-global.
  */
 class TracerRegistry

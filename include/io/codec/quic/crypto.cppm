@@ -18,7 +18,7 @@ namespace quic::crypto {
 
 export class CryptoError : public std::runtime_error
 {
-    public:
+public:
     /**
      * @brief Builds a runtime_error whose message is `ctx` plus whatever OpenSSL's error queue
      * says went down — pulls the top error off the queue at construction time, so build this
@@ -49,7 +49,15 @@ private:
     }
 };
 
-export void random_bytes(std::span<std::byte> out)
+struct Crypto
+{
+    static void random_bytes(std::span<std::byte> out);
+    template<std::size_t Len = CID_DEFAULT_LEN>
+    static ConnectionId generate_cid();
+    static ConnectionId generate_cid(std::size_t len);
+};
+
+void Crypto::random_bytes(std::span<std::byte> out)
 {
     // RAND_bytes returns 1 on success — anything else means the CSPRNG came up short, no cap,
     // straight throw instead of handing back weak/partial randomness.
@@ -63,8 +71,8 @@ export void random_bytes(std::span<std::byte> out)
     }
 }
 
-export template<std::size_t Len = CID_DEFAULT_LEN>
-ConnectionId generate_cid()
+template<std::size_t Len>
+ConnectionId Crypto::generate_cid()
 {
     static_assert(Len <= CID_MAX_LEN);
     // Stamp the length up front, then fill the CID's own storage with fresh random bytes.
@@ -74,7 +82,7 @@ ConnectionId generate_cid()
     return cid;
 }
 
-export ConnectionId generate_cid(std::size_t len)
+ConnectionId Crypto::generate_cid(std::size_t len)
 {
     assert(len <= CID_MAX_LEN);
     // Runtime-length sibling of the template above — same motion, just `len` isn't known
@@ -102,8 +110,8 @@ suite<"random_bytes"> random_bytes_suite = []
     {
         std::array<std::byte, 16> first{};
         std::array<std::byte, 16> second{};
-        random_bytes(first);
-        random_bytes(second);
+        Crypto::random_bytes(first);
+        Crypto::random_bytes(second);
 
         expect(not std::ranges::equal(first, second));
     };
@@ -118,7 +126,7 @@ suite<"generate_cid"> generate_cid_suite = []
     };
     "runtime-length overload produces the requested length"_test = []
     {
-        auto cid = generate_cid(6);
+        auto cid = Crypto::generate_cid(6);
         expect(cid.len == 6);
     };
     "two generated CIDs differ"_test = []

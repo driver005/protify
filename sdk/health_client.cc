@@ -28,7 +28,7 @@ int main(int argc, char** argv)
         {
             std::lock_guard lock{mutex};
             if (result) {
-                std::println("{} {}", protify::status_code(result->status), result->body);
+                std::println("{} {}", protify::StatusInfo::code(result->status), result->body);
                 exit_code = 0;
             } else {
                 std::println(stderr, "request failed: {}", result.error());

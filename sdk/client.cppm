@@ -292,7 +292,7 @@ private:
                         std::is_same_v<Field, std::shared_ptr<interfaces::io::HeaderField<true>>>
                     ) {
                         data.headers.emplace_back(
-                            std::string{interfaces::io::types::token_to_string(field->get_name())},
+                            std::string{interfaces::io::types::TokenCodec::to_string(field->get_name())},
                             field->get_value()
                         );
                     } else {

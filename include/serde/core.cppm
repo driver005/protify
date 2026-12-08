@@ -31,7 +31,7 @@ enum class Collation : std::uint8_t
 template<std::size_t N>
 class StringLiteral
 {
-    public:
+public:
     /**
      * @brief Copies a string literal's characters (including the trailing NUL) into `value`
      * at compile time — this is the whole trick that lets a literal ride along as a
@@ -86,7 +86,7 @@ class MFPTraits;
 template<typename C, typename R>
 class MFPTraits<R (C::*)() const>
 {
-    public:
+public:
     using class_t = C;
     using value_t = std::remove_cvref_t<R>;
 };
@@ -94,7 +94,7 @@ class MFPTraits<R (C::*)() const>
 template<typename C, typename R>
 class MFPTraits<R (C::*)() const noexcept>
 {
-    public:
+public:
     using class_t = C;
     using value_t = std::remove_cvref_t<R>;
 };
@@ -104,7 +104,7 @@ template<typename C, typename R>
     requires std::is_member_object_pointer_v<R C::*>
 class MFPTraits<R C::*>
 {
-    public:
+public:
     using class_t = C;
     using value_t = std::remove_cvref_t<R>;
 };
@@ -122,16 +122,23 @@ enum class WireOp : std::uint8_t
 };
 
 /** @brief Single-bit mask for one WireOp. */
-[[nodiscard]] constexpr std::uint8_t wire_op_bit(WireOp op) noexcept
+struct WireOps
+{
+    [[nodiscard]] static constexpr std::uint8_t op_bit(WireOp op) noexcept;
+    template<typename Fd>
+    [[nodiscard]] static constexpr bool enabled(WireOp op) noexcept;
+};
+
+[[nodiscard]] constexpr std::uint8_t WireOps::op_bit(WireOp op) noexcept
 {
     return static_cast<std::uint8_t>(1u << static_cast<unsigned>(op));
 }
 
 /** @brief True when `Fd` is enabled for `op` by its FieldOptions wire mask. */
 template<typename Fd>
-[[nodiscard]] constexpr bool enabled_on_wire(WireOp op) noexcept
+[[nodiscard]] constexpr bool WireOps::enabled(WireOp op) noexcept
 {
-    return (Fd::options.m_wire_ops & wire_op_bit(op)) != 0;
+    return (Fd::options.m_wire_ops & WireOps::op_bit(op)) != 0;
 }
 
 // ─── Wire views ───────────────────────────────────────────────────────────────
@@ -179,7 +186,12 @@ inline constexpr WireViewMask wire_version_mask =
 inline constexpr WireViewMask wire_state_mask = ~wire_version_mask;
 
 /** @brief Converts one WireView tag to its mask value. */
-[[nodiscard]] constexpr WireViewMask wire_view_bit(WireView view) noexcept
+struct WireViewBits
+{
+    [[nodiscard]] static constexpr WireViewMask view_bit(WireView view) noexcept;
+};
+
+[[nodiscard]] constexpr WireViewMask WireViewBits::view_bit(WireView view) noexcept
 {
     return static_cast<WireViewMask>(view);
 }
@@ -187,7 +199,7 @@ inline constexpr WireViewMask wire_state_mask = ~wire_version_mask;
 /** @brief Combines two view bits (or groups) into one structural mask value. */
 [[nodiscard]] constexpr WireView operator|(WireView left, WireView right) noexcept
 {
-    return static_cast<WireView>(wire_view_bit(left) | wire_view_bit(right));
+    return static_cast<WireView>(WireViewBits::view_bit(left) | WireViewBits::view_bit(right));
 }
 
 /** @brief Structural storage for a database collation name. */
@@ -415,7 +427,7 @@ public:
  */
 class WireUse
 {
-    public:
+public:
     WireView views{};
     std::uint16_t order{};
     FieldWireName name{};
@@ -426,10 +438,17 @@ class WireUse
  * @details State bits intersect; version bits must match exactly. A query with no state bits
  *          matches every state, so one state bit can carry several shapes.
  */
-[[nodiscard]] constexpr bool wire_use_matches(WireUse use, WireView mask) noexcept
+struct WireUseRules
 {
-    const auto views = wire_view_bit(use.views);
-    const auto wanted = wire_view_bit(mask);
+    [[nodiscard]] static constexpr bool use_matches(WireUse use, WireView mask) noexcept;
+    template<typename Meta>
+    [[nodiscard]] static constexpr const WireUse* matched(WireView mask) noexcept;
+};
+
+[[nodiscard]] constexpr bool WireUseRules::use_matches(WireUse use, WireView mask) noexcept
+{
+    const auto views = WireViewBits::view_bit(use.views);
+    const auto wanted = WireViewBits::view_bit(mask);
     const auto use_versions = views & wire_version_mask;
     if (use_versions != (wanted & wire_version_mask)) {
         return false;
@@ -564,7 +583,7 @@ public:
         auto opt = *this;
         std::uint8_t mask = 0;
         for (const WireOp op: ops) {
-            mask = static_cast<std::uint8_t>(mask | wire_op_bit(op));
+            mask = static_cast<std::uint8_t>(mask | WireOps::op_bit(op));
         }
         opt.m_wire_ops = mask;
         return opt;
@@ -575,7 +594,7 @@ public:
     {
         auto opt = *this;
         for (const WireOp op: ops) {
-            opt.m_wire_ops = static_cast<std::uint8_t>(opt.m_wire_ops & ~wire_op_bit(op));
+            opt.m_wire_ops = static_cast<std::uint8_t>(opt.m_wire_ops & ~WireOps::op_bit(op));
         }
         return opt;
     }
@@ -775,7 +794,7 @@ public:
 /** @brief Default encode normalizer — leaves the stored value untouched. */
 class identity_normalizer
 {
-    public:
+public:
     template<typename T>
     [[nodiscard]] constexpr T&& operator()(T&& value) const noexcept
     {
@@ -786,7 +805,7 @@ class identity_normalizer
 /** @brief A pre-rendered JSON fragment, emitted verbatim by the wire converter. */
 class RawJson
 {
-    public:
+public:
     std::string json{};
 };
 
@@ -798,7 +817,7 @@ template<
     auto Normalize = identity_normalizer{}>
 class FieldDesc
 {
-    public:
+public:
     // FIXME(clang-tidy): readability-identifier-naming — name/getter/setter/options have
     // external callers across 20+ files (e.g. include/model/**, include/serde/sql.cppm,
     // include/serde/cache.cppm, sdk/client/**, plugins/engine/handler/**); rename needs a
@@ -824,7 +843,7 @@ class FieldDesc
 /**
  * @brief Reflection descriptor for a public data member — the compile-time mirror of
  * FieldDesc for models whose fields need no hand-written getters/setters.
- * @note Consumers should use `field_value<Fd>()`/`set_field_value<Fd>()`; those dispatch on
+ * @note Consumers should use `FieldAccess::value<Fd>()`/`FieldAccess::set<Fd>()`; those dispatch on
  * the presence of `member` so legacy FieldDesc descriptors keep working unchanged.
  */
 template<
@@ -834,7 +853,7 @@ template<
     auto Normalize = identity_normalizer{}>
 class DataFieldDesc
 {
-    public:
+public:
     static constexpr auto name = Name;
     static constexpr auto member = MemberPtr;
     static constexpr FieldOptions options = Opts;
@@ -851,7 +870,7 @@ template<
     auto Normalize = identity_normalizer{}>
 class FieldMeta
 {
-    public:
+public:
     using Descriptor = DataFieldDesc<Name, MemberPtr, Opts, Normalize>;
     static constexpr auto descriptor = Descriptor{};
     static constexpr auto name = Name;
@@ -865,8 +884,16 @@ class FieldMeta
  * @brief Converts `T::field_metadata()` (a tuple of FieldMeta) into the descriptor tuple serde
  * consumes everywhere FieldDesc used to be required.
  */
+struct MetadataBuilder
+{
+    template<typename T>
+    static constexpr auto generated_fields();
+    template<typename T, WireView Mask>
+    static consteval auto wire_fields();
+};
+
 template<typename T>
-constexpr auto generated_fields()
+constexpr auto MetadataBuilder::generated_fields()
 {
     using Metadata = decltype(T::field_metadata());
     return []<std::size_t... I>(std::index_sequence<I...>)
@@ -879,11 +906,11 @@ constexpr auto generated_fields()
  * @brief First matching WireUse for a descriptor under a mask, if any.
  */
 template<typename Meta>
-[[nodiscard]] constexpr const WireUse* matched_wire_use(WireView mask) noexcept
+[[nodiscard]] constexpr const WireUse* WireUseRules::matched(WireView mask) noexcept
 {
     for (std::size_t i = 0; i < Meta::options.m_wire_use_count; ++i) {
         const WireUse& use = Meta::options.m_wire_uses[i];
-        if (wire_use_matches(use, mask)) {
+        if (WireUseRules::use_matches(use, mask)) {
             return &use;
         }
     }
@@ -896,14 +923,14 @@ template<typename Meta>
  *          orders fall back to field_metadata() declaration order.
  */
 template<typename T, WireView Mask>
-consteval auto wire_fields()
+consteval auto MetadataBuilder::wire_fields()
 {
     using Metadata = decltype(T::field_metadata());
     constexpr std::size_t total = std::tuple_size_v<Metadata>;
 
     class Entry
     {
-        public:
+    public:
         std::string_view name;
         std::uint16_t order;
         std::uint16_t declaration;
@@ -913,7 +940,7 @@ consteval auto wire_fields()
     {
         return (
             std::size_t{0} + ... +
-            (matched_wire_use<std::tuple_element_t<I, Metadata>>(Mask) ? 1u : 0u)
+            (WireUseRules::matched<std::tuple_element_t<I, Metadata>>(Mask) ? 1u : 0u)
         );
     }(std::make_index_sequence<total>{});
 
@@ -925,7 +952,7 @@ consteval auto wire_fields()
             [&]
             {
                 using Meta = std::tuple_element_t<I, Metadata>;
-                if (const auto* use = matched_wire_use<Meta>(Mask)) {
+                if (const auto* use = WireUseRules::matched<Meta>(Mask)) {
                     entries[written++] = Entry{
                         use->name.empty() ? Meta::name.string_view()
                                           : static_cast<std::string_view>(use->name),
@@ -977,8 +1004,16 @@ concept IFieldDescriptor = requires {
                            });
 
 /** @brief Reads (and normalizes) a field through either descriptor kind. */
+struct FieldAccess
+{
+    template<IFieldDescriptor Fd, typename T>
+    [[nodiscard]] static constexpr decltype(auto) value(const T& object);
+    template<IFieldDescriptor Fd, typename T, typename V>
+    static constexpr void set(T& object, V&& value);
+};
+
 template<IFieldDescriptor Fd, typename T>
-[[nodiscard]] constexpr decltype(auto) field_value(const T& object)
+[[nodiscard]] constexpr decltype(auto) FieldAccess::value(const T& object)
 {
     if constexpr (IDataFieldDesc<Fd>) {
         return Fd::normalize(object.*Fd::member);
@@ -989,7 +1024,7 @@ template<IFieldDescriptor Fd, typename T>
 
 /** @brief Writes a field through either descriptor kind. */
 template<IFieldDescriptor Fd, typename T, typename V>
-constexpr void set_field_value(T& object, V&& value)
+constexpr void FieldAccess::set(T& object, V&& value)
 {
     if constexpr (IDataFieldDesc<Fd>) {
         object.*Fd::member = std::forward<V>(value);
@@ -1007,11 +1042,11 @@ class Serializable;
 template<typename T>
 class Serializable
 {
-    public:
+public:
     [[nodiscard]] static constexpr auto fields()
         requires requires { T::field_metadata(); }
     {
-        return generated_fields<T>();
+        return MetadataBuilder::generated_fields<T>();
     }
 
     [[nodiscard]] static constexpr std::string_view table_name()
@@ -1049,8 +1084,8 @@ concept IFormat =
 
 // ─── Generic value-kind classification / field-reflection helpers ────────────
 //
-// Deliberately not SQL-specific: value_kind_of<VT>()/pk_column_name<T>() just classify a
-// reflected field's C++ type into a generic tag and find a type's PK field name — any
+// Deliberately not SQL-specific: ValueKindRules::of<VT>()/ModelInfo::pk_column_name<T>() just
+// classify a reflected field's C++ type into a generic tag and find a type's PK field name — any
 // consumer needing that (SQL codegen, or anything else) reaches for these, not a
 // dialect-flavored string. Mapping a ValueKind to an actual column-type string (e.g.
 // Postgres's "TEXT"/"BIGINT"/"JSONB") is a dialect's own opinion, not serde's.
@@ -1078,8 +1113,14 @@ enum class ValueKind : std::uint8_t
  * Postgres treats it as `JSONB`).
  * @return the value's generic kind.
  */
+struct ValueKindRules
+{
+    template<typename VT>
+    static constexpr ValueKind of();
+};
+
 template<typename VT>
-constexpr ValueKind value_kind_of()
+constexpr ValueKind ValueKindRules::of()
 {
     if constexpr (
         std::same_as<VT, std::string> || std::same_as<VT, std::optional<std::string>> ||
@@ -1123,8 +1164,14 @@ constexpr ValueKind value_kind_of()
  * building, a footgun for any `T` that forgot `.pk()` on its `FieldOptionsDb`.
  * @return the primary key's field name, or empty if no field is marked as one.
  */
+struct ModelInfo
+{
+    template<IConnectable T>
+    static std::string_view pk_column_name();
+};
+
 template<IConnectable T>
-std::string_view pk_column_name()
+std::string_view ModelInfo::pk_column_name()
 {
     std::string_view result;
     // Fold over every reflected field looking for the one flagged primary_key — linear
@@ -1175,7 +1222,7 @@ concept ISqlBuilder = IConnectable<T> && requires(
 #ifdef CONGELADO_TEST
 namespace serde::tests {
 
-// Minimal IConnectable fixture for pk_column_name<T>() — one field, flagged as the PK.
+// Minimal IConnectable fixture for ModelInfo::pk_column_name<T>() — one field, flagged as the PK.
 class CoreTestRecord
 {
 public:
@@ -1195,7 +1242,8 @@ private:
     std::string m_id;
 };
 
-// Minimal metadata-only fixture for generated_fields<T>() and data-member descriptors.
+// Minimal metadata-only fixture for MetadataBuilder::generated_fields<T>() and data-member
+// descriptors.
 class GeneratedTestRecord
 {
 public:
@@ -1219,7 +1267,7 @@ public:
 template<>
 class serde::Serializable<serde::tests::CoreTestRecord>
 {
-    public:
+public:
     static constexpr auto fields()
     {
         return std::tuple{
@@ -1390,10 +1438,10 @@ suite<"wire options"> wire_options_suite = []
         constexpr auto enabled = base.only({WireOp::create, WireOp::read});
         constexpr auto narrowed = enabled.not_on({WireOp::create});
 
-        expect(enabled_on_wire<Descriptor>(WireOp::create));
-        expect(enabled_on_wire<Descriptor>(WireOp::read));
-        expect(not enabled_on_wire<Descriptor>(WireOp::update));
-        expect(narrowed.m_wire_ops == wire_op_bit(WireOp::read));
+        expect(WireOps::enabled<Descriptor>(WireOp::create));
+        expect(WireOps::enabled<Descriptor>(WireOp::read));
+        expect(not WireOps::enabled<Descriptor>(WireOp::update));
+        expect(narrowed.m_wire_ops == WireOps::op_bit(WireOp::read));
         expect(base.m_wire_ops == 0xFF);
         expect(FieldOptions::init().none_on_wire().m_wire_ops == 0);
     };
@@ -1403,7 +1451,7 @@ suite<"generated_fields"> generated_fields_suite = []
 {
     "metadata rows become data-member descriptors usable by generic accessors"_test = []
     {
-        using Fields = decltype(generated_fields<GeneratedTestRecord>());
+        using Fields = decltype(MetadataBuilder::generated_fields<GeneratedTestRecord>());
         using First = std::tuple_element_t<0, Fields>;
         using Second = std::tuple_element_t<1, Fields>;
 
@@ -1411,8 +1459,8 @@ suite<"generated_fields"> generated_fields_suite = []
         static_assert(std::same_as<Second::ValueType, std::int64_t>);
 
         GeneratedTestRecord record{"ok", 7};
-        expect(field_value<First>(record) == "ok");
-        set_field_value<First>(record, std::string{"changed"});
+        expect(FieldAccess::value<First>(record) == "ok");
+        FieldAccess::set<First>(record, std::string{"changed"});
         expect(record.code == "changed");
     };
 };
@@ -1421,21 +1469,21 @@ suite<"value_kind_of"> value_kind_of_suite = []
 {
     "classifies every known C++ type into its ValueKind tag"_test = []
     {
-        expect(value_kind_of<std::string>() == ValueKind::STRING);
-        expect(value_kind_of<bool>() == ValueKind::BOOLEAN);
-        expect(value_kind_of<std::int64_t>() == ValueKind::INT64);
-        expect(value_kind_of<std::uint64_t>() == ValueKind::UINT64);
-        expect(value_kind_of<std::int32_t>() == ValueKind::INT32);
-        expect(value_kind_of<std::uint32_t>() == ValueKind::UINT32);
-        expect(value_kind_of<double>() == ValueKind::DOUBLE);
-        expect(value_kind_of<float>() == ValueKind::FLOAT);
-        expect(value_kind_of<uuids::uuid>() == ValueKind::UUID);
-        expect(value_kind_of<std::chrono::system_clock::time_point>() == ValueKind::TIMESTAMP);
+        expect(ValueKindRules::of<std::string>() == ValueKind::STRING);
+        expect(ValueKindRules::of<bool>() == ValueKind::BOOLEAN);
+        expect(ValueKindRules::of<std::int64_t>() == ValueKind::INT64);
+        expect(ValueKindRules::of<std::uint64_t>() == ValueKind::UINT64);
+        expect(ValueKindRules::of<std::int32_t>() == ValueKind::INT32);
+        expect(ValueKindRules::of<std::uint32_t>() == ValueKind::UINT32);
+        expect(ValueKindRules::of<double>() == ValueKind::DOUBLE);
+        expect(ValueKindRules::of<float>() == ValueKind::FLOAT);
+        expect(ValueKindRules::of<uuids::uuid>() == ValueKind::UUID);
+        expect(ValueKindRules::of<std::chrono::system_clock::time_point>() == ValueKind::TIMESTAMP);
     };
 
     "an unrecognized type falls back to OTHER"_test = []
     {
-        expect(value_kind_of<std::vector<int>>() == ValueKind::OTHER);
+        expect(ValueKindRules::of<std::vector<int>>() == ValueKind::OTHER);
     };
 };
 
@@ -1443,7 +1491,7 @@ suite<"pk_column_name"> pk_column_name_suite = []
 {
     "finds the field flagged primary_key in FieldOptionsDb"_test = []
     {
-        expect(pk_column_name<CoreTestRecord>() == "id");
+        expect(ModelInfo::pk_column_name<CoreTestRecord>() == "id");
     };
 };
 

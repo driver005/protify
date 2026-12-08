@@ -14,34 +14,37 @@ enum class EdgeKind : std::uint8_t
     WILD = 2
 };
 
-constexpr auto split_path(std::string_view path) noexcept
+struct RoutePath
 {
-    return std::views::split(path, '/') |
-           std::views::transform(
-               [](auto&& rng)
-               {
-                   return std::string_view(std::ranges::begin(rng), std::ranges::end(rng));
-               }
-           ) |
-           std::views::filter(
-               [](std::string_view segment)
-               {
-                   return !segment.empty();
-               }
-           );
-}
-
-constexpr std::uint32_t fnv1a(std::string_view text) noexcept
-{
-    // seed value the rolling hash starts from before any bytes get mixed in
-    std::uint32_t hash = 5'381U;
-    // fold every byte of the string into the hash, one at a time — bet, this feeds the sibling
-    // probe order in RouterNode::find_child(), so the mixing order here is load-bearing
-    for (char chr: text) {
-        hash = (hash * 33U) ^ static_cast<std::uint8_t>(chr);
+    static constexpr auto split(std::string_view path) noexcept
+    {
+        return std::views::split(path, '/') |
+               std::views::transform(
+                   [](auto&& rng)
+                   {
+                       return std::string_view(std::ranges::begin(rng), std::ranges::end(rng));
+                   }
+               ) |
+               std::views::filter(
+                   [](std::string_view segment)
+                   {
+                       return !segment.empty();
+                   }
+               );
     }
-    return hash;
-}
+
+    static constexpr std::uint32_t hash(std::string_view text) noexcept
+    {
+        // seed value the rolling hash starts from before any bytes get mixed in
+        std::uint32_t hash = 5'381U;
+        // fold every byte of the string into the hash, one at a time — bet, this feeds the sibling
+        // probe order in RouterNode::find_child(), so the mixing order here is load-bearing
+        for (char chr: text) {
+            hash = (hash * 33U) ^ static_cast<std::uint8_t>(chr);
+        }
+        return hash;
+    }
+};
 
 } // namespace router
 
@@ -54,7 +57,7 @@ suite<"router_utils_split_path"> split_path_suite = []
     "splits a multi-segment path"_test = []
     {
         std::vector<std::string_view> segments;
-        for (auto segment: split_path("/users/42/posts")) {
+        for (auto segment: RoutePath::split("/users/42/posts")) {
             segments.emplace_back(segment);
         }
 
@@ -67,7 +70,7 @@ suite<"router_utils_split_path"> split_path_suite = []
     "collapses consecutive slashes, ignoring empty segments"_test = []
     {
         std::vector<std::string_view> segments;
-        for (auto segment: split_path("//foo//bar/")) {
+        for (auto segment: RoutePath::split("//foo//bar/")) {
             segments.emplace_back(segment);
         }
 
@@ -79,7 +82,7 @@ suite<"router_utils_split_path"> split_path_suite = []
     "empty path yields no segments"_test = []
     {
         std::vector<std::string_view> segments;
-        for (auto segment: split_path("")) {
+        for (auto segment: RoutePath::split("")) {
             segments.emplace_back(segment);
         }
 
@@ -91,19 +94,19 @@ suite<"router_utils_fnv1a"> fnv1a_suite = []
 {
     "empty string hashes to the seed value"_test = []
     {
-        expect(fnv1a("") == 5'381U);
+        expect(RoutePath::hash("") == 5'381U);
     };
 
     "known strings hash to their expected fnv1a-variant value"_test = []
     {
-        expect(fnv1a("a") == 177'604U);
-        expect(fnv1a("users") == 183'638'951U);
-        expect(fnv1a(":id") == 193'366'962U);
+        expect(RoutePath::hash("a") == 177'604U);
+        expect(RoutePath::hash("users") == 183'638'951U);
+        expect(RoutePath::hash(":id") == 193'366'962U);
     };
 
     "hashing is deterministic"_test = []
     {
-        expect(fnv1a("same-input") == fnv1a("same-input"));
+        expect(RoutePath::hash("same-input") == RoutePath::hash("same-input"));
     };
 };
 

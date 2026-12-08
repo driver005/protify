@@ -177,7 +177,7 @@ public:
                     e.what(),
                     e.code().value()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.send.sys_error",
                     {{"fd", std::to_string(m_worker.get().get_fd())},
                      {"error", e.what()},
@@ -191,7 +191,7 @@ public:
                     m_worker.get().get_fd(),
                     e.what()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.send.exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}, {"error", e.what()}}
                 );
@@ -202,7 +202,7 @@ public:
                     "fd {} unknown exception",
                     m_worker.get().get_fd()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.send.unknown_exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}}
                 );
@@ -332,7 +332,7 @@ private:
         if (result < 0) {
             const auto ERROR_CODE = -result;
             telemetry::warning("io/send", "fd {} send error: {}", FD, ERROR_CODE);
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "io.send.send_error",
                 {{"fd", std::to_string(FD)}, {"error_code", std::to_string(ERROR_CODE)}}
             );

@@ -175,7 +175,7 @@ public:
         } catch (const error::http::ConnectionError& e) {
             // Connection-wide violation — tear the whole session down via close()/GOAWAY.
             telemetry::warning("http2/session", "connection error: {}", e.what());
-            telemetry::otel().event("http2.session.connection_error", {{"error", e.what()}});
+            telemetry::otel.event("http2.session.connection_error", {{"error", e.what()}});
 
             close(e.get_code(), e.get_last_stream_id());
         } catch (const error::http::StreamError& e) {
@@ -201,7 +201,7 @@ public:
                 e.get_stream_id(),
                 e.what()
             );
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "http2.session.stream_error",
                 {{"stream_id", std::to_string(e.get_stream_id())}, {"error", e.what()}}
             );
@@ -517,7 +517,7 @@ private:
             m_dispatch(req, res, std::move(send));
         } catch (const std::exception& e) {
             telemetry::error("http2/session", "handler threw: {}", e.what());
-            telemetry::otel().event("http2.session.handler_exception", {{"error", e.what()}});
+            telemetry::otel.event("http2.session.handler_exception", {{"error", e.what()}});
             res.set_status(interfaces::io::types::Status::INTERNAL_SERVER_ERROR);
             send_response(stream_id);
             erase_inflight(stream_id);

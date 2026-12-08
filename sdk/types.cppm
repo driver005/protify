@@ -10,14 +10,20 @@ using Status = interfaces::io::types::Status;
 using Token = interfaces::io::types::Token;
 
 /**
- * @brief Numeric code for a status, for logging and comparisons.
- * @param status the status enum.
- * @return the underlying HTTP status code.
+ * @brief Numeric helpers for HTTP status values.
  */
-[[nodiscard]] constexpr std::uint16_t status_code(Status status) noexcept
+struct StatusInfo
 {
-    return std::to_underlying(status);
-}
+    /**
+     * @brief Numeric code for a status, for logging and comparisons.
+     * @param status the status enum.
+     * @return the underlying HTTP status code.
+     */
+    [[nodiscard]] static constexpr std::uint16_t code(Status status) noexcept
+    {
+        return std::to_underlying(status);
+    }
+};
 
 using Header = std::pair<std::string, std::string>;
 

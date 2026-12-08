@@ -10,7 +10,7 @@ congelado_module_library(
     deps = [
         "@simdjson//:simdjson",  # loader.cppm: #include <simdjson.h>
         "//third_party/tomlplusplus_shim:toml++",  # loader.cppm: #include <toml++/toml.hpp> — see that target's comment
-        "//include/telemetry:telemetry",  # loader.cppm: core::otel::telemetry().event
+        "//include/telemetry:telemetry",  # loader.cppm: telemetry::otel().event
     ],
     visibility = ["//visibility:public"],
 )

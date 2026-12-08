@@ -57,7 +57,12 @@ enum class Http2ErrorCode : std::uint8_t
     HTTP_1_1_REQUIRED = 0x0D
 };
 
-constexpr Http2ErrorCode get_http2_error_code(std::uint32_t code)
+struct Http2ErrorInfo
+{
+    [[nodiscard]] static constexpr Http2ErrorCode from_code(std::uint32_t code);
+};
+
+[[nodiscard]] constexpr Http2ErrorCode Http2ErrorInfo::from_code(std::uint32_t code)
 {
     // Straight roundtrip for every known RFC 9113 code — the switch just validates `code`
     // actually maps to a real enumerator instead of blindly casting an arbitrary uint32.
@@ -541,25 +546,25 @@ suite<"get_http2_error_code"> get_http2_error_code_suite = []
 {
     "round-trips every known RFC 9113 code"_test = []
     {
-        expect(get_http2_error_code(0x00) == Http2ErrorCode::NO_ERROR_CODE);
-        expect(get_http2_error_code(0x01) == Http2ErrorCode::PROTOCOL_ERROR);
-        expect(get_http2_error_code(0x02) == Http2ErrorCode::INTERNAL_ERROR);
-        expect(get_http2_error_code(0x03) == Http2ErrorCode::FLOW_CONTROL_ERROR);
-        expect(get_http2_error_code(0x04) == Http2ErrorCode::SETTINGS_TIMEOUT);
-        expect(get_http2_error_code(0x05) == Http2ErrorCode::STREAM_CLOSED);
-        expect(get_http2_error_code(0x06) == Http2ErrorCode::FRAME_SIZE_ERROR);
-        expect(get_http2_error_code(0x07) == Http2ErrorCode::REFUSED_STREAM);
-        expect(get_http2_error_code(0x08) == Http2ErrorCode::CANCEL);
-        expect(get_http2_error_code(0x09) == Http2ErrorCode::COMPRESSION_ERROR);
-        expect(get_http2_error_code(0x0A) == Http2ErrorCode::CONNECT_ERROR);
-        expect(get_http2_error_code(0x0B) == Http2ErrorCode::ENHANCE_YOUR_CALM);
-        expect(get_http2_error_code(0x0C) == Http2ErrorCode::INADEQUATE_SECURITY);
-        expect(get_http2_error_code(0x0D) == Http2ErrorCode::HTTP_1_1_REQUIRED);
+        expect(Http2ErrorInfo::from_code(0x00) == Http2ErrorCode::NO_ERROR_CODE);
+        expect(Http2ErrorInfo::from_code(0x01) == Http2ErrorCode::PROTOCOL_ERROR);
+        expect(Http2ErrorInfo::from_code(0x02) == Http2ErrorCode::INTERNAL_ERROR);
+        expect(Http2ErrorInfo::from_code(0x03) == Http2ErrorCode::FLOW_CONTROL_ERROR);
+        expect(Http2ErrorInfo::from_code(0x04) == Http2ErrorCode::SETTINGS_TIMEOUT);
+        expect(Http2ErrorInfo::from_code(0x05) == Http2ErrorCode::STREAM_CLOSED);
+        expect(Http2ErrorInfo::from_code(0x06) == Http2ErrorCode::FRAME_SIZE_ERROR);
+        expect(Http2ErrorInfo::from_code(0x07) == Http2ErrorCode::REFUSED_STREAM);
+        expect(Http2ErrorInfo::from_code(0x08) == Http2ErrorCode::CANCEL);
+        expect(Http2ErrorInfo::from_code(0x09) == Http2ErrorCode::COMPRESSION_ERROR);
+        expect(Http2ErrorInfo::from_code(0x0A) == Http2ErrorCode::CONNECT_ERROR);
+        expect(Http2ErrorInfo::from_code(0x0B) == Http2ErrorCode::ENHANCE_YOUR_CALM);
+        expect(Http2ErrorInfo::from_code(0x0C) == Http2ErrorCode::INADEQUATE_SECURITY);
+        expect(Http2ErrorInfo::from_code(0x0D) == Http2ErrorCode::HTTP_1_1_REQUIRED);
     };
 
     "falls back to INTERNAL_ERROR for an unrecognized code"_test = []
     {
-        expect(get_http2_error_code(0xFF'FF'FF'FFU) == Http2ErrorCode::INTERNAL_ERROR);
+        expect(Http2ErrorInfo::from_code(0xFF'FF'FF'FFU) == Http2ErrorCode::INTERNAL_ERROR);
     };
 };
 

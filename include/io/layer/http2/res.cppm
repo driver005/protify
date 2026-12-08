@@ -88,7 +88,7 @@ public:
 
                     // No matching token — lands in the dynamic hashmap (see class-level warning
                     // for the empty-value edge case here).
-                    auto token_opt = interfaces::io::types::tokenize(name);
+                    auto token_opt = interfaces::io::types::TokenCodec::lookup(name);
                     if (!token_opt.has_value()) {
                         if (!value.empty()) {
                             if (auto existing_opt = m_headers.find(name);
@@ -172,7 +172,7 @@ public:
                                  // non-constant array index
                 } else {
                     // String name — resolve to a static slot if possible, else erase dynamically.
-                    auto token_opt = interfaces::io::types::tokenize(name);
+                    auto token_opt = interfaces::io::types::TokenCodec::lookup(name);
                     if (token_opt.has_value()) {
                         m_static_headers[std::to_underlying(token_opt.value())] =
                             nullptr; // FIXME(clang-tidy): unchecked operator[], consider .at();
@@ -195,7 +195,7 @@ public:
     {
         set_header(
             interfaces::io::types::Token::STATUS,
-            std::to_string(interfaces::io::types::status_code(status))
+            std::to_string(interfaces::io::types::StatusInfo::code(status))
         );
     }
 
@@ -451,7 +451,7 @@ private:
     /// @brief Numeric status code carried on the STATUS header, 0 when unset.
     [[nodiscard]] std::uint16_t numeric_status() const noexcept
     {
-        return interfaces::io::types::status_code(get_status());
+        return interfaces::io::types::StatusInfo::code(get_status());
     }
 
     /// @brief Whether the numeric status falls inside `[low, high]`.

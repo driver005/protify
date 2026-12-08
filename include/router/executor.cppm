@@ -103,7 +103,7 @@ public:
             }
 
             // Route + run the handler; a routing miss (match() throws) becomes a 404.
-            auto method = interfaces::io::types::parse_method(pending.req->get_method());
+            auto method = interfaces::io::types::MethodCodec::parse(pending.req->get_method());
             try {
                 m_route_handler->match(
                     method,

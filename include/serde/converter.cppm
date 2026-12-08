@@ -63,7 +63,7 @@ export namespace serde {
 template<typename VT>
 class FieldConverter
 {
-    public:
+public:
     using rfl_type = VT;
 
     /**
@@ -123,7 +123,7 @@ class FieldConverter
 template<>
 class FieldConverter<std::uint32_t>
 {
-    public:
+public:
     using rfl_type = std::uint32_t;
 
     /**
@@ -200,7 +200,7 @@ template<typename E>
     requires std::is_enum_v<E>
 class FieldConverter<E>
 {
-    public:
+public:
     using rfl_type = E;
 
     /**
@@ -284,7 +284,7 @@ class FieldConverter<E>
 template<>
 class FieldConverter<uuids::uuid>
 {
-    public:
+public:
     using rfl_type = std::string;
 
     /**
@@ -364,7 +364,7 @@ class FieldConverter<uuids::uuid>
 template<>
 class FieldConverter<std::optional<uuids::uuid>>
 {
-    public:
+public:
     using rfl_type = std::optional<std::string>;
 
     /**
@@ -464,7 +464,7 @@ using TP = std::chrono::system_clock::time_point;
 template<>
 class FieldConverter<TP>
 {
-    public:
+public:
     using rfl_type = std::int64_t;
 
     /**
@@ -527,7 +527,7 @@ class FieldConverter<TP>
 template<>
 class FieldConverter<std::optional<TP>>
 {
-    public:
+public:
     using rfl_type = std::optional<std::int64_t>;
 
     /**
@@ -607,7 +607,7 @@ class FieldConverter<std::optional<TP>>
 template<>
 class FieldConverter<std::vector<std::string>>
 {
-    public:
+public:
     using rfl_type = std::vector<std::string>;
 
     /**
@@ -697,7 +697,7 @@ class FieldConverter<std::vector<std::string>>
 template<>
 class FieldConverter<std::optional<std::string>>
 {
-    public:
+public:
     using rfl_type = std::optional<std::string>;
 
     /**
@@ -766,7 +766,7 @@ class FieldConverter<std::optional<std::string>>
 template<>
 class FieldConverter<std::unordered_map<std::string, std::string>>
 {
-    public:
+public:
     using rfl_type = std::map<std::string, std::string>;
 
     /**
@@ -858,6 +858,14 @@ class FieldConverter<std::unordered_map<std::string, std::string>>
 
 // ─── NamedTuple builder ───────────────────────────────────────────────────────
 
+struct NamedTupleBridge
+{
+    template<typename T, typename... Fds>
+    static auto build(const T& object, std::tuple<Fds...> field_descriptors);
+    template<typename T, typename NT, typename... Fds>
+    static void apply(T& object, const NT& named_tuple, std::tuple<Fds...> field_descriptors);
+};
+
 /**
  * @brief Builds an `rfl::NamedTuple` snapshot of `object`, one named field per FieldDesc in
  * `Fds...` — each field's value goes through its FieldConverter::to_rfl first, so this is
@@ -869,7 +877,7 @@ class FieldConverter<std::unordered_map<std::string, std::string>>
  * @return an `rfl::NamedTuple` with one named entry per field in `Fds...`.
  */
 template<typename T, typename... Fds>
-auto build_named_tuple(const T& object, std::tuple<Fds...> field_descriptors)
+auto NamedTupleBridge::build(const T& object, std::tuple<Fds...> field_descriptors)
 {
     // Fold over every FieldDesc: call its getter, run the result through the matching
     // FieldConverter::to_rfl, and pack it into a named rfl field — one per Fd, in order.
@@ -879,8 +887,8 @@ auto build_named_tuple(const T& object, std::tuple<Fds...> field_descriptors)
             return rfl::NamedTuple(
                 rfl::make_field<decltype(fields)::name>(
                     FieldConverter<std::remove_cvref_t<
-                        decltype(serde::field_value<decltype(fields)>(object))>>::
-                        to_rfl(serde::field_value<decltype(fields)>(object))
+                        decltype(serde::FieldAccess::value<decltype(fields)>(object))>>::
+                        to_rfl(serde::FieldAccess::value<decltype(fields)>(object))
                 )...
             );
         },
@@ -898,14 +906,14 @@ auto build_named_tuple(const T& object, std::tuple<Fds...> field_descriptors)
  * @param named_tuple the NamedTuple to read field values from.
  */
 template<typename T, typename NT, typename... Fds>
-void apply_named_tuple_to(T& object, const NT& named_tuple, std::tuple<Fds...> field_descriptors)
+void NamedTupleBridge::apply(T& object, const NT& named_tuple, std::tuple<Fds...> field_descriptors)
 {
     // The inverse fold: pull each named field back out of the tuple, run it through
     // FieldConverter::from_rfl, and write it onto `object` via that field's setter.
     std::apply(
         [&](auto... fields)
         {
-            (serde::set_field_value<decltype(fields)>(
+            (serde::FieldAccess::set<decltype(fields)>(
                  object,
                  FieldConverter<typename decltype(fields)::ValueType>::from_rfl(
                      rfl::get<decltype(fields)::name>(named_tuple)
@@ -930,9 +938,9 @@ template<typename VT>
     requires ISerializable<VT>
 class FieldConverter<VT>
 {
-    public:
+public:
     using rfl_type =
-        decltype(build_named_tuple(std::declval<const VT&>(), Serializable<VT>::fields()));
+        decltype(NamedTupleBridge::build(std::declval<const VT&>(), Serializable<VT>::fields()));
 
     /**
      * @brief Reads a nested-object field by delegating straight to `VT`'s own
@@ -977,7 +985,7 @@ class FieldConverter<VT>
     /// @return the NamedTuple built from `value`'s reflected fields.
     static rfl_type to_rfl(const VT& value)
     {
-        return build_named_tuple(value, Serializable<VT>::fields());
+        return NamedTupleBridge::build(value, Serializable<VT>::fields());
     }
 
     /// @brief Converts an rfl-facing NamedTuple back into a nested object.
@@ -987,7 +995,7 @@ class FieldConverter<VT>
     {
         // Build a fresh default VT, then populate it field-by-field from the tuple.
         VT result;
-        apply_named_tuple_to(result, named_tuple, Serializable<VT>::fields());
+        NamedTupleBridge::apply(result, named_tuple, Serializable<VT>::fields());
         return result;
     }
 };
@@ -1002,7 +1010,7 @@ template<typename VT>
     requires ISerializable<VT>
 class FieldConverter<std::optional<VT>>
 {
-    public:
+public:
     using InnerRfl = FieldConverter<VT>::rfl_type;
     using rfl_type = std::optional<InnerRfl>;
 
@@ -1092,7 +1100,7 @@ template<typename VT>
     requires ISerializable<VT>
 class FieldConverter<std::vector<VT>>
 {
-    public:
+public:
     using InnerRfl = FieldConverter<VT>::rfl_type;
     using rfl_type = std::vector<InnerRfl>;
 
@@ -1236,7 +1244,7 @@ simdjson::error_code extract_simdjson_field(
         inner_error_code) {
         return inner_error_code;
     }
-    serde::set_field_value<Fd>(out, std::move(value));
+    serde::FieldAccess::set<Fd>(out, std::move(value));
     return simdjson::SUCCESS;
 }
 
@@ -1263,7 +1271,7 @@ extract_toml_field(const toml::table& table, typename Fd::ClassType& out, Fd fie
     if (!result) {
         return std::unexpected{result.error()};
     }
-    serde::set_field_value<Fd>(out, std::move(*result));
+    serde::FieldAccess::set<Fd>(out, std::move(*result));
     return {};
 }
 
@@ -1278,7 +1286,7 @@ extract_toml_field(const toml::table& table, typename Fd::ClassType& out, Fd fie
 template<ISerializable T>
 auto rfl_build_from(const T& object)
 {
-    return build_named_tuple(object, Serializable<T>::fields());
+    return NamedTupleBridge::build(object, Serializable<T>::fields());
 }
 
 } // namespace serde
@@ -1331,7 +1339,7 @@ export namespace rfl {
 template<serde::ISerializable T>
 class Reflector<T>
 {
-    public:
+public:
     using ReflType = decltype(serde::rfl_build_from(std::declval<const T&>()));
 
     /**
@@ -1344,7 +1352,7 @@ class Reflector<T>
     {
         // Default-construct T, then let apply_named_tuple_to fill in every reflected field.
         T object;
-        serde::apply_named_tuple_to(object, named_tuple, serde::Serializable<T>::fields());
+        serde::NamedTupleBridge::apply(object, named_tuple, serde::Serializable<T>::fields());
         return object;
     }
 

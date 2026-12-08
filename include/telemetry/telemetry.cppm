@@ -10,10 +10,6 @@ import interfaces;
 export import :registry;
 export import :facade;
 export import :otel_registry;
-export import :otel_span;
-export import :otel_metrics;
-export import :otel_http;
-export import :otel_publish;
 export import :otel_telemetry;
 #ifdef CONGELADO_TEST
 import boost.ut;

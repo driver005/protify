@@ -112,7 +112,7 @@ public:
     {
         if (!m_flow) {
             telemetry::error("http2", "send() called before the connection was established");
-            telemetry::otel().event("http2.send.not_connected");
+            telemetry::otel.event("http2.send.not_connected");
             return 0;
         }
         try {
@@ -124,7 +124,7 @@ public:
             // Wrong IRequest type got routed here, no cap — log it and drop the request instead
             // of propagating the exception up to the caller.
             telemetry::error("http2", "Failed to cast IRequest to HttpRequest: {}", e.what());
-            telemetry::otel().event("http2.request.cast_failed", {{"error", e.what()}});
+            telemetry::otel.event("http2.request.cast_failed", {{"error", e.what()}});
             return 0;
         }
     }
@@ -273,7 +273,7 @@ public:
     void build(void* router_ctx)
     {
         auto* router = static_cast<router::RouterContext<>*>(router_ctx);
-        build(router::build_route_handler(std::move(*router)));
+        build(router::RouterCompiler::build(std::move(*router)));
     }
 
     /**
@@ -378,7 +378,7 @@ public:
                     live_flows,
                     m_executor.has_value() && m_executor->is_idle()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "http2.server.close_timeout",
                     {{"live_flows", std::to_string(live_flows)}}
                 );
@@ -400,7 +400,7 @@ public:
             } catch (...) { // NOLINT(bugprone-empty-catch) — one bad session's teardown must
                             // not stop the rest from closing, or crash the shutdown path.
                 telemetry::error("http2/server", "session close failed during shutdown");
-                telemetry::otel().event("http2.server.session_close_failed");
+                telemetry::otel.event("http2.server.session_close_failed");
             }
         }
     }

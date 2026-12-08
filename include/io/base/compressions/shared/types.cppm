@@ -230,7 +230,15 @@ enum class PrefixHelper : std::uint8_t
     HUFFMAN_DISABLED = 0x00 // 0.......
 };
 
-[[nodiscard]] PrefixHelper detect_representation_hpack(std::uint8_t byte)
+struct PrefixDetector
+{
+    [[nodiscard]] static PrefixHelper hpack(std::uint8_t byte);
+    [[nodiscard]] static PrefixHelper qpack_stream(std::uint8_t byte);
+    [[nodiscard]] static PrefixHelper qpack_encoder(std::uint8_t byte);
+    [[nodiscard]] static PrefixHelper qpack_decoder(std::uint8_t byte);
+};
+
+[[nodiscard]] PrefixHelper PrefixDetector::hpack(std::uint8_t byte)
 {
     // Most-specific mask first (bit 7 alone), down to least-specific (bits 7-4) — matches the
     // priority order laid out in the comment block above, otherwise a byte with multiple high
@@ -251,7 +259,7 @@ enum class PrefixHelper : std::uint8_t
     return PrefixHelper::HPACK_LITERAL_WITHOUT_INDEXING;
 }
 
-[[nodiscard]] PrefixHelper detect_representation_qpack_stream(std::uint8_t byte)
+[[nodiscard]] PrefixHelper PrefixDetector::qpack_stream(std::uint8_t byte)
 {
     // Same most-specific-first priority order as the HPACK detector, just against the QPACK
     // request-stream representation set.
@@ -276,7 +284,7 @@ enum class PrefixHelper : std::uint8_t
     throw error::http::DecodeError("Invalid first byte for HPACK representation");
 }
 
-[[nodiscard]] PrefixHelper detect_representation_qpack_encoder(std::uint8_t byte)
+[[nodiscard]] PrefixHelper PrefixDetector::qpack_encoder(std::uint8_t byte)
 {
     // Priority-ordered mask checks for the QPACK encoder-stream instruction set.
     if ((byte & std::to_underlying(PrefixHelper::QPACK_INSERT_LITERAL_NAME)) != 0) {
@@ -296,7 +304,7 @@ enum class PrefixHelper : std::uint8_t
     throw error::http::DecodeError("Invalid first byte for HPACK representation");
 }
 
-[[nodiscard]] PrefixHelper detect_representation_qpack_decoder(std::uint8_t byte)
+[[nodiscard]] PrefixHelper PrefixDetector::qpack_decoder(std::uint8_t byte)
 {
     // Priority-ordered mask checks for the QPACK decoder-stream instruction set.
     if ((byte & std::to_underlying(PrefixHelper::QPACK_DEC_ACK)) != 0) {
@@ -420,12 +428,12 @@ suite<"detect_representation_hpack"> detect_representation_hpack_suite = []
 {
     "classifies each priority-ordered pattern"_test = []
     {
-        expect(detect_representation_hpack(0x80) == PrefixHelper::HPACK_INDEXED_FIELD);
-        expect(detect_representation_hpack(0x40) == PrefixHelper::HPACK_LITERAL_WITH_INDEXING);
-        expect(detect_representation_hpack(0x20) == PrefixHelper::HPACK_DYNAMIC_TABLE_SIZE_UPDATE);
-        expect(detect_representation_hpack(0x10) == PrefixHelper::HPACK_LITERAL_NEVER_INDEXED);
-        expect(detect_representation_hpack(0x00) == PrefixHelper::HPACK_LITERAL_WITHOUT_INDEXING);
-        expect(detect_representation_hpack(0x05) == PrefixHelper::HPACK_LITERAL_WITHOUT_INDEXING);
+        expect(PrefixDetector::hpack(0x80) == PrefixHelper::HPACK_INDEXED_FIELD);
+        expect(PrefixDetector::hpack(0x40) == PrefixHelper::HPACK_LITERAL_WITH_INDEXING);
+        expect(PrefixDetector::hpack(0x20) == PrefixHelper::HPACK_DYNAMIC_TABLE_SIZE_UPDATE);
+        expect(PrefixDetector::hpack(0x10) == PrefixHelper::HPACK_LITERAL_NEVER_INDEXED);
+        expect(PrefixDetector::hpack(0x00) == PrefixHelper::HPACK_LITERAL_WITHOUT_INDEXING);
+        expect(PrefixDetector::hpack(0x05) == PrefixHelper::HPACK_LITERAL_WITHOUT_INDEXING);
     };
 };
 
@@ -433,12 +441,10 @@ suite<"detect_representation_qpack_stream"> detect_representation_qpack_stream_s
 {
     "classifies each unambiguous priority-ordered pattern"_test = []
     {
-        expect(detect_representation_qpack_stream(0x80) == PrefixHelper::QPACK_INDEXED_FIELD);
-        expect(detect_representation_qpack_stream(0x40) == PrefixHelper::QPACK_INDEXED_NAME);
-        expect(detect_representation_qpack_stream(0x20) == PrefixHelper::QPACK_NEW_FIELD);
-        expect(
-            detect_representation_qpack_stream(0x01) == PrefixHelper::QPACK_POST_BASE_INDEXED_FIELD
-        );
+        expect(PrefixDetector::qpack_stream(0x80) == PrefixHelper::QPACK_INDEXED_FIELD);
+        expect(PrefixDetector::qpack_stream(0x40) == PrefixHelper::QPACK_INDEXED_NAME);
+        expect(PrefixDetector::qpack_stream(0x20) == PrefixHelper::QPACK_NEW_FIELD);
+        expect(PrefixDetector::qpack_stream(0x01) == PrefixHelper::QPACK_POST_BASE_INDEXED_FIELD);
     };
 
     "throws on an unrecognized pattern"_test = []
@@ -447,7 +453,7 @@ suite<"detect_representation_qpack_stream"> detect_representation_qpack_stream_s
             throws<error::http::DecodeError>(
                 []
                 {
-                    [[maybe_unused]] auto result = detect_representation_qpack_stream(0x00);
+                    [[maybe_unused]] auto result = PrefixDetector::qpack_stream(0x00);
                 }
             )
         );
@@ -458,12 +464,9 @@ suite<"detect_representation_qpack_encoder"> detect_representation_qpack_encoder
 {
     "classifies each unambiguous priority-ordered pattern"_test = []
     {
+        expect(PrefixDetector::qpack_encoder(0x40) == PrefixHelper::QPACK_INSERT_LITERAL_NAME);
         expect(
-            detect_representation_qpack_encoder(0x40) == PrefixHelper::QPACK_INSERT_LITERAL_NAME
-        );
-        expect(
-            detect_representation_qpack_encoder(0x20) ==
-            PrefixHelper::QPACK_DYNAMIC_TABLE_SIZE_UPDATE
+            PrefixDetector::qpack_encoder(0x20) == PrefixHelper::QPACK_DYNAMIC_TABLE_SIZE_UPDATE
         );
     };
 
@@ -473,7 +476,7 @@ suite<"detect_representation_qpack_encoder"> detect_representation_qpack_encoder
             throws<error::http::DecodeError>(
                 []
                 {
-                    [[maybe_unused]] auto result = detect_representation_qpack_encoder(0x00);
+                    [[maybe_unused]] auto result = PrefixDetector::qpack_encoder(0x00);
                 }
             )
         );
@@ -484,10 +487,8 @@ suite<"detect_representation_qpack_decoder"> detect_representation_qpack_decoder
 {
     "classifies each unambiguous priority-ordered pattern"_test = []
     {
-        expect(detect_representation_qpack_decoder(0x80) == PrefixHelper::QPACK_DEC_ACK);
-        expect(
-            detect_representation_qpack_decoder(0x40) == PrefixHelper::QPACK_DEC_STREAM_CANCELLATION
-        );
+        expect(PrefixDetector::qpack_decoder(0x80) == PrefixHelper::QPACK_DEC_ACK);
+        expect(PrefixDetector::qpack_decoder(0x40) == PrefixHelper::QPACK_DEC_STREAM_CANCELLATION);
     };
 
     "throws on an unrecognized pattern"_test = []
@@ -496,7 +497,7 @@ suite<"detect_representation_qpack_decoder"> detect_representation_qpack_decoder
             throws<error::http::DecodeError>(
                 []
                 {
-                    [[maybe_unused]] auto result = detect_representation_qpack_decoder(0x00);
+                    [[maybe_unused]] auto result = PrefixDetector::qpack_decoder(0x00);
                 }
             )
         );

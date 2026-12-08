@@ -784,7 +784,7 @@ private:
     )
     {
         std::vector<std::string_view> segments;
-        for (const auto part: split_path(path)) {
+        for (const auto part: RoutePath::split(path)) {
             segments.push_back(part);
         }
         if (segments.empty()) {
@@ -1028,6 +1028,20 @@ private:
     std::vector<std::size_t> m_chain{};
 };
 
+struct RouterCompiler
+{
+    /**
+     * @brief Compiles `ctx` into a dispatchable route handler.
+     *
+     * Installs the scope-root (`"/"`) and wildcard-fallback (`"*"`) sentinel routes into the
+     * two reserved slots of `ctx`, syncs the root node's child count from the context's
+     * tracked base-router children, then delegates to `RouterContext::build()`.
+     * @param ctx the router context to build from, consumed by move.
+     * @return the fully built `RouteHandler`.
+     */
+    [[nodiscard]] static router::RouteHandler<> build(RouterContext<>&& ctx);
+};
+
 /**
  * @brief Compiles `ctx` into a dispatchable route handler.
  *
@@ -1041,7 +1055,7 @@ private:
  * @param ctx the router context to build from, consumed by move.
  * @return the fully built `RouteHandler`.
  */
-inline router::RouteHandler<> build_route_handler(RouterContext<>&& ctx)
+inline router::RouteHandler<> RouterCompiler::build(RouterContext<>&& ctx)
 {
     Route<> root{Route<>{"/"}.set_base_router(std::numeric_limits<std::size_t>::max())};
     Route<> fallback{Route<>{"*"}.set_base_router(std::numeric_limits<std::size_t>::max())};

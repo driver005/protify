@@ -239,14 +239,14 @@ public:
                         if (!wanted(Fd::name.string_view())) {
                             return;
                         }
-                        if (op.has_value() && !serde::enabled_on_wire<Fd>(*op)) {
+                        if (op.has_value() && !serde::WireOps::enabled<Fd>(*op)) {
                             return;
                         }
                         // Keep the whole normalize -> FieldConverter -> rfl::to_generic chain in
                         // one full-expression: getters may return temporaries.
                         auto converted = FieldConverter<
-                            std::remove_cvref_t<decltype(serde::field_value<Fd>(object))>>::
-                            to_rfl(serde::field_value<Fd>(object));
+                            std::remove_cvref_t<decltype(serde::FieldAccess::value<Fd>(object))>>::
+                            to_rfl(serde::FieldAccess::value<Fd>(object));
                         document.insert(
                             std::string{serializer_detail::wire_key<Fd>()},
                             serde::Value{rfl::to_generic(converted)}
@@ -356,7 +356,7 @@ public:
                                 )};
                             }
                         };
-                        check(serde::field_value<Fd>(object));
+                        check(serde::FieldAccess::value<Fd>(object));
                     }(),
                     ...);
             },

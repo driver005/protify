@@ -54,7 +54,7 @@ static std::expected<Config, std::string> parse_toml(const std::filesystem::path
     try {
         toml_table = toml::parse_file(path.string());
     } catch (const toml::parse_error& e) {
-        telemetry::otel().event(
+        telemetry::otel.event(
             "config.load.parse_failed",
             {{"path", path.string()}, {"error", e.what()}}
         );
@@ -222,23 +222,28 @@ static std::expected<Config, std::string> parse_json(const std::filesystem::path
 
 export namespace config {
 
-[[nodiscard]] std::expected<Config, std::string> load(const std::filesystem::path& path)
+struct ConfigLoader
 {
-    // No path given — lowkey not an error, it just means an empty/default config.
-    if (path.empty()) {
-        return Config{};
-    }
+    [[nodiscard]] static std::expected<Config, std::string> load(const std::filesystem::path& path)
+    {
+        // No path given — lowkey not an error, it just means an empty/default config.
+        if (path.empty()) {
+            return Config{};
+        }
 
-    // Dispatch on extension to the matching parser.
-    auto ext = path.extension().string();
-    if (ext == ".toml") {
-        return parse_toml(path);
-    }
-    if (ext == ".json") {
-        return parse_json(path);
-    }
+        // Dispatch on extension to the matching parser.
+        auto ext = path.extension().string();
+        if (ext == ".toml") {
+            return parse_toml(path);
+        }
+        if (ext == ".json") {
+            return parse_json(path);
+        }
 
-    return std::unexpected(std::format("unknown config extension '{}': use .toml or .json", ext));
-}
+        return std::unexpected(
+            std::format("unknown config extension '{}': use .toml or .json", ext)
+        );
+    }
+};
 
 } // namespace config

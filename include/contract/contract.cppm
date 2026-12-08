@@ -155,7 +155,7 @@ public:
             case ContractState::EXECUTING:
                 // Not a valid state to hand in at creation time — log it instead of scheduling.
                 telemetry::error("core/contract", "add_contract in EXECUTING state");
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "contract.worker.invalid_state",
                     {{"contract_id", std::to_string(CONTRACT_ID)}}
                 );
@@ -181,7 +181,7 @@ public:
         // Guard clause — scheduling an already-scheduled worker's an L, a logic error upstream.
         if (m_workers[contract_id].is_scheduled()) { // FIXME(clang-tidy): unchecked operator[],
                                                      // consider .at(); non-constant array index
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "contract.worker.fatal",
                 {{"contract_id", std::to_string(contract_id)}, {"reason", "already_scheduled"}}
             );
@@ -222,7 +222,7 @@ public:
         }
 
         // Not scheduled to begin with — nothing to pull off, log loud instead of no-op'ing.
-        telemetry::otel().event(
+        telemetry::otel.event(
             "contract.worker.fatal",
             {{"contract_id", std::to_string(contract_id)}, {"reason", "not_found_on_deschedule"}}
         );
@@ -310,7 +310,7 @@ public:
                     }
                 } catch (...) {
                     telemetry::warning("core/contract", "released worker {} error", *ready_id);
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "contract.worker.execution_failed",
                         {{"contract_id", std::to_string(*ready_id)}, {"phase", "released"}}
                     );
@@ -329,7 +329,7 @@ public:
                     worker();
                 } catch (...) {
                     telemetry::warning("core/contract", "scheduled worker {} error", *ready_id);
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "contract.worker.execution_failed",
                         {{"contract_id", std::to_string(*ready_id)}, {"phase", "executing"}}
                     );
@@ -456,7 +456,7 @@ private:
                 }
             } catch (...) {
                 // Never let an exception escape a destructor — log it loud instead.
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "contract.autoclear.fatal",
                     {{"contract_id", std::to_string(m_id)}}
                 );
@@ -498,7 +498,7 @@ public:
         m_running{true}
     {
         telemetry::important("core/thread_pool", "starting {} threads", thread_count);
-        telemetry::otel().event(
+        telemetry::otel.event(
             "contract.thread_pool.started",
             {{"thread_count", std::to_string(thread_count)}}
         );

@@ -139,7 +139,7 @@ public:
 
         // Walk field lines one at a time, dispatching on each line's representation type.
         while (pos < data.size()) {
-            auto rep_type = shared_codec::detect_representation_qpack_stream(
+            auto rep_type = shared_codec::PrefixDetector::qpack_stream(
                 data[pos]
             ); // FIXME(clang-tidy): unchecked operator[], consider .at()
 
@@ -217,7 +217,7 @@ public:
         // Instructions keep coming until the buffer's drained, each one mutating the
         // decoding table so it tracks whatever the encoder's been indexing.
         while (pos < data.size()) {
-            auto rep_type = shared_codec::detect_representation_qpack_encoder(
+            auto rep_type = shared_codec::PrefixDetector::qpack_encoder(
                 data[pos]
             ); // FIXME(clang-tidy): unchecked operator[], consider .at()
 
@@ -262,7 +262,7 @@ public:
         // Same drain-until-empty shape as the encoder stream, but for instructions
         // flowing back from the peer about what it's received/processed.
         while (pos < data.size()) {
-            auto rep_type = shared_codec::detect_representation_qpack_decoder(
+            auto rep_type = shared_codec::PrefixDetector::qpack_decoder(
                 data[pos]
             ); // FIXME(clang-tidy): unchecked operator[], consider .at()
 

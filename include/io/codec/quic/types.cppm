@@ -25,79 +25,83 @@ export constexpr Timestamp TS_INFINITE = std::numeric_limits<Timestamp>::max();
 export using VarInt = std::uint64_t;
 export constexpr VarInt VARINT_MAX = (1ULL << 62) - 1;
 
-export constexpr std::size_t varint_len(VarInt value) noexcept
+struct QuicVarInt
 {
-    // Cascading range checks, smallest width first — QUIC's 2-bit length tag maps straight
-    // onto these four buckets (1/2/4/8 bytes), so whichever range `value` lands in decides the
-    // width.
-    if (value < (1ULL << 6)) {
-        return 1;
-    }
-    if (value < (1ULL << 14)) {
-        return 2;
-    }
-    if (value < (1ULL << 30)) {
-        return 4;
-    }
-    return 8;
-}
-
-export constexpr std::size_t varint_encode(std::byte* buf, VarInt value) noexcept
-{
-    // 1-byte form — top two bits of the tag are 00, value fits straight in the low 6 bits.
-    if (value < (1ULL << 6)) {
-        buf[0] = static_cast<std::byte>(value);
-        return 1;
-    }
-    // 2-byte form — tag 01 in the top bits of the first byte, value spread MSB-first.
-    if (value < (1ULL << 14)) {
-        buf[0] = static_cast<std::byte>(0x40 | (value >> 8));
-        buf[1] = static_cast<std::byte>(value);
-        return 2;
-    }
-    // 4-byte form — tag 10.
-    if (value < (1ULL << 30)) {
-        buf[0] = static_cast<std::byte>(0x80 | (value >> 24));
-        buf[1] = static_cast<std::byte>(value >> 16);
-        buf[2] = static_cast<std::byte>(value >> 8);
-        buf[3] = static_cast<std::byte>(value);
-        return 4;
-    }
-    // 8-byte form — tag 11, everything that didn't fit the smaller buckets lands here.
-    buf[0] = static_cast<std::byte>(0xC0 | (value >> 56));
-    buf[1] = static_cast<std::byte>(value >> 48);
-    buf[2] = static_cast<std::byte>(value >> 40);
-    buf[3] = static_cast<std::byte>(value >> 32);
-    buf[4] = static_cast<std::byte>(value >> 24);
-    buf[5] = static_cast<std::byte>(value >> 16);
-    buf[6] = static_cast<std::byte>(value >> 8);
-    buf[7] = static_cast<std::byte>(value);
-    return 8;
-}
-
-export constexpr std::pair<VarInt, std::size_t>
-varint_decode(const std::byte* buf, std::size_t len) noexcept
-{
-    // Nothing to read at all — bail with the "invalid" sentinel {0, 0}.
-    if (len == 0) {
-        return {0, 0};
+    static constexpr std::size_t len(VarInt value) noexcept
+    {
+        // Cascading range checks, smallest width first — QUIC's 2-bit length tag maps straight
+        // onto these four buckets (1/2/4/8 bytes), so whichever range `value` lands in decides the
+        // width.
+        if (value < (1ULL << 6)) {
+            return 1;
+        }
+        if (value < (1ULL << 14)) {
+            return 2;
+        }
+        if (value < (1ULL << 30)) {
+            return 4;
+        }
+        return 8;
     }
 
-    // Top two bits of the first byte are the length tag — decode straight into a byte count.
-    auto first = static_cast<std::uint8_t>(buf[0]);
-    std::size_t nbytes = 1U << (first >> 6);
-    // Buffer got cut short before the full varint landed — same sentinel, no partial decode.
-    if (len < nbytes) {
-        return {0, 0};
+    static constexpr std::size_t encode(std::byte* buf, VarInt value) noexcept
+    {
+        // 1-byte form — top two bits of the tag are 00, value fits straight in the low 6 bits.
+        if (value < (1ULL << 6)) {
+            buf[0] = static_cast<std::byte>(value);
+            return 1;
+        }
+        // 2-byte form — tag 01 in the top bits of the first byte, value spread MSB-first.
+        if (value < (1ULL << 14)) {
+            buf[0] = static_cast<std::byte>(0x40 | (value >> 8));
+            buf[1] = static_cast<std::byte>(value);
+            return 2;
+        }
+        // 4-byte form — tag 10.
+        if (value < (1ULL << 30)) {
+            buf[0] = static_cast<std::byte>(0x80 | (value >> 24));
+            buf[1] = static_cast<std::byte>(value >> 16);
+            buf[2] = static_cast<std::byte>(value >> 8);
+            buf[3] = static_cast<std::byte>(value);
+            return 4;
+        }
+        // 8-byte form — tag 11, everything that didn't fit the smaller buckets lands here.
+        buf[0] = static_cast<std::byte>(0xC0 | (value >> 56));
+        buf[1] = static_cast<std::byte>(value >> 48);
+        buf[2] = static_cast<std::byte>(value >> 40);
+        buf[3] = static_cast<std::byte>(value >> 32);
+        buf[4] = static_cast<std::byte>(value >> 24);
+        buf[5] = static_cast<std::byte>(value >> 16);
+        buf[6] = static_cast<std::byte>(value >> 8);
+        buf[7] = static_cast<std::byte>(value);
+        return 8;
     }
 
-    // Low 6 bits of the first byte seed the value, then every following byte folds in MSB-first.
-    VarInt val = first & 0x3F;
-    for (std::size_t i = 1; i < nbytes; ++i) {
-        val = (val << 8) | static_cast<std::uint8_t>(buf[i]);
+    static constexpr std::pair<VarInt, std::size_t>
+    decode(const std::byte* buf, std::size_t len) noexcept
+    {
+        // Nothing to read at all — bail with the "invalid" sentinel {0, 0}.
+        if (len == 0) {
+            return {0, 0};
+        }
+
+        // Top two bits of the first byte are the length tag — decode straight into a byte count.
+        auto first = static_cast<std::uint8_t>(buf[0]);
+        std::size_t nbytes = 1U << (first >> 6);
+        // Buffer got cut short before the full varint landed — same sentinel, no partial decode.
+        if (len < nbytes) {
+            return {0, 0};
+        }
+
+        // Low 6 bits of the first byte seed the value, then every following byte folds in
+        // MSB-first.
+        VarInt val = first & 0x3F;
+        for (std::size_t i = 1; i < nbytes; ++i) {
+            val = (val << 8) | static_cast<std::uint8_t>(buf[i]);
+        }
+        return {val, nbytes};
     }
-    return {val, nbytes};
-}
+};
 
 // ── ConnectionId ──────────────────────────────────────────────────────────────
 
@@ -106,7 +110,7 @@ export constexpr std::size_t CID_DEFAULT_LEN = 8;
 
 export class ConnectionId
 {
-    public:
+public:
     std::uint8_t
         data[CID_MAX_LEN]{}; // NOLINT(readability-identifier-naming) — renaming to m_data would
                              // break the public-field access in crypto.cppm (cid.data)
@@ -191,15 +195,18 @@ export enum class ConnState : std::uint8_t
 
 // ── Stream direction helpers (used by server.http3) ───────────────────────────
 
-export constexpr bool stream_is_uni(std::uint64_t streamId) noexcept
+struct QuicStream
 {
-    return (streamId & 0x2) != 0;
-}
+    static constexpr bool is_uni(std::uint64_t streamId) noexcept
+    {
+        return (streamId & 0x2) != 0;
+    }
 
-export constexpr bool stream_is_bidi(std::uint64_t streamId) noexcept
-{
-    return (streamId & 0x2) == 0;
-}
+    static constexpr bool is_bidi(std::uint64_t streamId) noexcept
+    {
+        return (streamId & 0x2) == 0;
+    }
+};
 
 // ── ByteReader / ByteWriter (used by QPACK and H3 frame parsing) ──────────────
 
@@ -281,7 +288,7 @@ public:
     {
         // Delegate the actual decode, then only commit the cursor/output on a real hit —
         // decoded_len == 0 means varint_decode hit its own "invalid/truncated" sentinel.
-        auto [val, decoded_len] = varint_decode(m_buf.data() + m_pos, remaining());
+        auto [val, decoded_len] = QuicVarInt::decode(m_buf.data() + m_pos, remaining());
         if (decoded_len == 0) {
             return false;
         }
@@ -391,11 +398,11 @@ public:
     bool write_varint(VarInt value) noexcept
     {
         // Work out the encoded width first so the room check can happen before any bytes move.
-        std::size_t encoded_len = varint_len(value);
+        std::size_t encoded_len = QuicVarInt::len(value);
         if (remaining() < encoded_len) {
             return false;
         }
-        varint_encode(m_buf.data() + m_pos, value);
+        QuicVarInt::encode(m_buf.data() + m_pos, value);
         m_pos += encoded_len;
         return true;
     }
@@ -453,7 +460,7 @@ private:
 template<>
 class std::hash<quic::ConnectionId>
 {
-    public:
+public:
     /**
      * @brief FNV-1a hash over the CID's active bytes — lets ConnectionId ride in
      * `std::unordered_map`/`unordered_set` without a bespoke hasher at every call site.
@@ -490,35 +497,35 @@ suite<"varint_len/varint_encode/varint_decode"> varint_suite = []
               VarInt{1'073'741'824},
               VARINT_MAX}) {
             std::array<std::byte, 8> buf{};
-            auto len = varint_encode(buf.data(), value);
-            expect(len == varint_len(value));
+            auto len = QuicVarInt::encode(buf.data(), value);
+            expect(len == QuicVarInt::len(value));
 
-            auto [decoded, consumed] = varint_decode(buf.data(), buf.size());
+            auto [decoded, consumed] = QuicVarInt::decode(buf.data(), buf.size());
             expect(consumed == len);
             expect(decoded == value);
         }
     };
     "varint_len picks the smallest width for each RFC 9000 bucket"_test = []
     {
-        expect(varint_len(0) == 1);
-        expect(varint_len(63) == 1);
-        expect(varint_len(64) == 2);
-        expect(varint_len(16'383) == 2);
-        expect(varint_len(16'384) == 4);
-        expect(varint_len(1'073'741'823) == 4);
-        expect(varint_len(1'073'741'824) == 8);
+        expect(QuicVarInt::len(0) == 1);
+        expect(QuicVarInt::len(63) == 1);
+        expect(QuicVarInt::len(64) == 2);
+        expect(QuicVarInt::len(16'383) == 2);
+        expect(QuicVarInt::len(16'384) == 4);
+        expect(QuicVarInt::len(1'073'741'823) == 4);
+        expect(QuicVarInt::len(1'073'741'824) == 8);
     };
     "varint_decode on an empty buffer returns the {0,0} invalid sentinel"_test = []
     {
-        auto [value, consumed] = varint_decode(nullptr, 0);
+        auto [value, consumed] = QuicVarInt::decode(nullptr, 0);
         expect(value == 0);
         expect(consumed == 0);
     };
     "varint_decode on a truncated buffer returns the {0,0} invalid sentinel"_test = []
     {
         std::array<std::byte, 8> buf{};
-        varint_encode(buf.data(), VarInt{16'384}); // needs 4 bytes
-        auto [value, consumed] = varint_decode(buf.data(), 2);
+        QuicVarInt::encode(buf.data(), VarInt{16'384}); // needs 4 bytes
+        auto [value, consumed] = QuicVarInt::decode(buf.data(), 2);
         expect(value == 0);
         expect(consumed == 0);
     };
@@ -528,10 +535,10 @@ suite<"stream_is_uni/stream_is_bidi"> stream_direction_suite = []
 {
     "bit 0x2 distinguishes unidirectional from bidirectional streams"_test = []
     {
-        expect(stream_is_bidi(0));
-        expect(not stream_is_uni(0));
-        expect(stream_is_uni(2));
-        expect(not stream_is_bidi(2));
+        expect(QuicStream::is_bidi(0));
+        expect(not QuicStream::is_uni(0));
+        expect(QuicStream::is_uni(2));
+        expect(not QuicStream::is_bidi(2));
     };
 };
 

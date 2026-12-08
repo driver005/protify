@@ -92,7 +92,7 @@ public:
                 } else if (result == HandshakeState::PREFACE_ERROR) {
                     // Bad preface — kill the connection and don't touch whatever's left in view.
                     telemetry::error("http2/server/flow", "invalid preface");
-                    telemetry::otel().event("http2.flow.invalid_preface");
+                    telemetry::otel.event("http2.flow.invalid_preface");
                     close(error::http::Http2ErrorCode::PROTOCOL_ERROR);
                     return;
                 } else {

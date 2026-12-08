@@ -132,10 +132,13 @@ enum class WaitMode : std::uint8_t
     WAIT_FOR_WHOLE_MESSAGE
 };
 
-[[nodiscard]] constexpr bool is_waiting(WaitMode mode) noexcept
+struct WaitModeInfo
 {
-    return mode == WaitMode::WAIT_FOR_WHOLE_MESSAGE;
-}
+    [[nodiscard]] static constexpr bool is_waiting(WaitMode mode) noexcept
+    {
+        return mode == WaitMode::WAIT_FOR_WHOLE_MESSAGE;
+    }
+};
 
 class AddressInfo
 {
@@ -263,11 +266,11 @@ public:
         const auto SEPARATOR = address.find_last_of(':');
 
         if (SEPARATOR == std::string_view::npos) {
-            telemetry::otel().event("socket.endpoint.invalid_address");
+            telemetry::otel.event("socket.endpoint.invalid_address");
             telemetry::fatal("SocketLib", "invalid address");
         }
         if (SEPARATOR == address.size() - 1) {
-            telemetry::otel().event("socket.endpoint.missing_port");
+            telemetry::otel.event("socket.endpoint.missing_port");
             telemetry::fatal("SocketLib", "missing port");
         }
 
@@ -285,14 +288,14 @@ public:
         // fatal, no partial/best-effort port here.
         if (ec != std::errc{}) {
             if (ec == std::errc::invalid_argument) {
-                telemetry::otel().event("socket.endpoint.invalid_port_format");
+                telemetry::otel.event("socket.endpoint.invalid_port_format");
                 telemetry::fatal("SocketLib", "Invalid port format");
             } else if (ec == std::errc::result_out_of_range) {
-                telemetry::otel().event("socket.endpoint.port_too_large");
+                telemetry::otel.event("socket.endpoint.port_too_large");
                 telemetry::fatal("SocketLib", "port too large");
             }
 
-            telemetry::otel().event("socket.endpoint.port_parse_failed");
+            telemetry::otel.event("socket.endpoint.port_parse_failed");
             telemetry::fatal("SocketLib", "Failed to parse port number");
         }
 
@@ -313,7 +316,7 @@ public:
     {
         // Nothing to decode from a null pointer, straight fatal.
         if (address == nullptr) {
-            telemetry::otel().event("socket.endpoint.null_address");
+            telemetry::otel.event("socket.endpoint.null_address");
             telemetry::fatal("SocketLib", "Null address passed to Endpoint");
             return;
         }
@@ -346,7 +349,7 @@ public:
                 }
             default:
                 {
-                    telemetry::otel().event("socket.endpoint.unsupported_family");
+                    telemetry::otel.event("socket.endpoint.unsupported_family");
                     telemetry::fatal("SocketLib", "Unsupported address family");
                 }
         }
@@ -354,7 +357,7 @@ public:
         // Belt and suspenders — if the family-specific conversion above somehow left the
         // address empty, don't hand back a half-built Endpoint.
         if (m_address.empty()) {
-            telemetry::otel().event("socket.endpoint.address_conversion_failed");
+            telemetry::otel.event("socket.endpoint.address_conversion_failed");
             telemetry::fatal("SocketLib", "Failed to convert address to string");
         }
     }
@@ -659,7 +662,7 @@ public:
                 &m_address_info_result
             ) != 0) {
             telemetry::error("SocketLib", "resolve failed");
-            telemetry::otel().event("socket.resolve_failed", {{"address", address}});
+            telemetry::otel.event("socket.resolve_failed", {{"address", address}});
         }
 
         // Walk the resolved list and open a raw socket against the first address family that
@@ -674,7 +677,7 @@ public:
 
         if (m_socket == INVALID_SOCKET) {
             telemetry::error("SocketLib", "socket create failed");
-            telemetry::otel().event("socket.create_failed");
+            telemetry::otel.event("socket.create_failed");
         } else {
             telemetry::debug(
                 "SocketLib",
@@ -931,7 +934,7 @@ public:
                 sizeof(optval)
             ) != 0) {
             telemetry::error("SocketLib", "Failed to set SO_REUSEADDR");
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.set_reuse_address_failed",
                 {{"fd", std::to_string(m_socket)}}
             );
@@ -961,7 +964,7 @@ public:
                 sizeof(optval)
             ) != 0) {
             telemetry::error("SocketLib", "Failed to set SO_BROADCAST");
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.set_broadcast_failed",
                 {{"fd", std::to_string(m_socket)}}
             );
@@ -994,7 +997,7 @@ public:
                     sizeof(optval)
                 ) != 0) {
                 telemetry::error("SocketLib", "Failed to set TCP_NODELAY");
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.set_tcp_no_delay_failed",
                     {{"fd", std::to_string(m_socket)}}
                 );
@@ -1034,7 +1037,7 @@ public:
             ) != // FIXME(clang-tidy): reinterpret_cast usage
             0) {
             telemetry::error("SocketLib", "Failed to get socket status");
-            telemetry::otel().event("socket.get_status_failed", {{"fd", std::to_string(m_socket)}});
+            telemetry::otel.event("socket.get_status_failed", {{"fd", std::to_string(m_socket)}});
         }
 
         telemetry::debug(
@@ -1086,7 +1089,7 @@ public:
             std::filesystem::file_size(cert_path) > 0) {
             telemetry::debug("SocketLib", "SSL material generated (self-signed cert + key)");
         } else {
-            telemetry::otel().event("socket.tls.generate_material_failed");
+            telemetry::otel.event("socket.tls.generate_material_failed");
             telemetry::fatal("SocketLib", "Failed to generate SSL material via OpenSSL CLI.");
         }
     }
@@ -1109,7 +1112,7 @@ public:
     {
         if constexpr (Protocol == Protocol::TLS || Protocol == Protocol::QUIC) {
             if (m_ssl_ctx == nullptr) {
-                telemetry::otel().event("socket.tls.context_not_initialized");
+                telemetry::otel.event("socket.tls.context_not_initialized");
                 telemetry::fatal(
                     "SocketLib",
                     "SSL context is not initialized, cannot load certificate"
@@ -1126,7 +1129,7 @@ public:
                     sizeof(err_buf)
                 ); // FIXME(clang-tidy): array-to-pointer decay
                 telemetry::error("SocketLib", "Failed to load chain: {}", err_buf);
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.tls.load_chain_failed",
                     {{"error", std::string{err_buf}}}
                 );
@@ -1145,7 +1148,7 @@ public:
                     sizeof(err_buf)
                 ); // FIXME(clang-tidy): array-to-pointer decay
                 telemetry::error("SocketLib", "Failed to load key: {}", err_buf);
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.tls.load_key_failed",
                     {{"error", std::string{err_buf}}}
                 );
@@ -1165,7 +1168,7 @@ public:
                     "Key/Cert Mismatch: Private key does not match public key. Detailed Error: {}",
                     err_buf
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.tls.key_cert_mismatch",
                     {{"error", std::string{err_buf}}}
                 );
@@ -1181,7 +1184,7 @@ public:
             return true;
         }
 
-        telemetry::otel().event("socket.tls.load_certificate_unsupported_protocol");
+        telemetry::otel.event("socket.tls.load_certificate_unsupported_protocol");
         telemetry::fatal(
             "SocketLib",
             "Loading certificates is only supported for TLS and QUIC protocols"
@@ -1201,14 +1204,14 @@ public:
     {
         if (m_socket_address_info == nullptr) {
             telemetry::error("SocketLib", "No valid address info to bind to");
-            telemetry::otel().event("socket.bind.no_address_info");
+            telemetry::otel.event("socket.bind.no_address_info");
         }
 
         // Raw bind() to the resolved local address — this part's the same for every protocol.
         if (::bind(m_socket, m_socket_address_info->ai_addr, m_socket_address_info->ai_addrlen) ==
             SOCKET_ERROR) {
             telemetry::error("SocketLib", "Failed to bind socket");
-            telemetry::otel().event("socket.bind_failed", {{"fd", std::to_string(m_socket)}});
+            telemetry::otel.event("socket.bind_failed", {{"fd", std::to_string(m_socket)}});
         }
 
         // TLS-only: stand up the server-side SSL context now that we've got a bound socket —
@@ -1217,7 +1220,7 @@ public:
             m_ssl_ctx = SSL_CTX_new(TLS_server_method());
             if (m_ssl_ctx == nullptr) {
                 telemetry::error("SocketLib", "Failed to create SSL context");
-                telemetry::otel().event("socket.tls.create_context_failed", {{"site", "bind"}});
+                telemetry::otel.event("socket.tls.create_context_failed", {{"site", "bind"}});
             }
 
             SSL_CTX_set_info_callback(
@@ -1236,7 +1239,7 @@ public:
                             ), // FIXME(clang-tidy): reinterpret_cast usage
                             SSL_alert_desc_string_long(ret)
                         );
-                        telemetry::otel().event(
+                        telemetry::otel.event(
                             "socket.tls.alert",
                             {{"direction", type},
                              {"alert_type", SSL_alert_type_string_long(ret)},
@@ -1327,7 +1330,7 @@ public:
     {
         // UDP-only motion — multicast groups don't mean anything over a TCP/TLS/QUIC stream.
         if constexpr (Protocol != Protocol::UDP) {
-            telemetry::otel().event("socket.multicast.join_unsupported_protocol");
+            telemetry::otel.event("socket.multicast.join_unsupported_protocol");
             telemetry::fatal(
                 "SocketLib",
                 "Joining multicast groups is only supported for UDP protocol"
@@ -1343,7 +1346,7 @@ public:
         if (getaddrinfo(endpoint.get_address().data(), nullptr, &hints, &multicast_addr_info) !=
             0) {
             telemetry::error("SocketLib", "Failed to resolve multicast group address");
-            telemetry::otel().event("socket.multicast.resolve_group_failed");
+            telemetry::otel.event("socket.multicast.resolve_group_failed");
         }
 
         // Now resolve a local bind address matching the group's address family and the target
@@ -1358,7 +1361,7 @@ public:
                 &local_addr_info
             ) != 0) {
             telemetry::error("SocketLib", "Failed to resolve local address for multicast");
-            telemetry::otel().event("socket.multicast.resolve_local_address_failed");
+            telemetry::otel.event("socket.multicast.resolve_local_address_failed");
         }
 
         // Open the socket against the local address and bind it before touching multicast
@@ -1370,7 +1373,7 @@ public:
         );
         if (m_socket == INVALID_SOCKET) {
             telemetry::error("SocketLib", "Failed to create socket for multicast");
-            telemetry::otel().event("socket.multicast.create_socket_failed");
+            telemetry::otel.event("socket.multicast.create_socket_failed");
         } else {
             m_socket_address_info = local_addr_info;
         }
@@ -1405,7 +1408,7 @@ public:
                     sizeof(mreq)
                 ) != 0) {
                 telemetry::error("SocketLib", "Failed to join multicast group");
-                telemetry::otel().event("socket.multicast.join_failed", {{"family", "inet"}});
+                telemetry::otel.event("socket.multicast.join_failed", {{"family", "inet"}});
             }
         } else if (
             multicast_addr_info->ai_family == AF_INET6 &&
@@ -1427,11 +1430,8 @@ public:
                 struct addrinfo* group_addr_info{};
                 if (getaddrinfo(std::string(group).c_str(), nullptr, nullptr, &group_addr_info) !=
                     0) {
-                    telemetry::error(
-                        "SocketLib",
-                        "Failed to resolve group address for multicast"
-                    );
-                    telemetry::otel().event("socket.multicast.resolve_group_interface_failed");
+                    telemetry::error("SocketLib", "Failed to resolve group address for multicast");
+                    telemetry::otel.event("socket.multicast.resolve_group_interface_failed");
                 }
 
                 mreq6.ipv6mr_interface =
@@ -1447,11 +1447,11 @@ public:
                     sizeof(mreq6)
                 ) != 0) { // FIXME(clang-tidy): reinterpret_cast usage
                 telemetry::error("SocketLib", "Failed to join multicast group");
-                telemetry::otel().event("socket.multicast.join_failed", {{"family", "inet6"}});
+                telemetry::otel.event("socket.multicast.join_failed", {{"family", "inet6"}});
             }
         } else {
             telemetry::error("SocketLib", "Unsupported address family for multicast");
-            telemetry::otel().event("socket.multicast.unsupported_family");
+            telemetry::otel.event("socket.multicast.unsupported_family");
         }
 
         telemetry::debug(
@@ -1483,7 +1483,7 @@ public:
         if constexpr (Protocol == Protocol::TCP || Protocol == Protocol::TLS) {
             if (::listen(m_socket, SOMAXCONN) == SOCKET_ERROR) {
                 telemetry::error("SocketLib", "Failed to listen on socket");
-                telemetry::otel().event("socket.listen_failed", {{"fd", std::to_string(m_socket)}});
+                telemetry::otel.event("socket.listen_failed", {{"fd", std::to_string(m_socket)}});
             }
             telemetry::debug(
                 "SocketLib",
@@ -1496,18 +1496,15 @@ public:
             // QUIC has no real "listen" syscall — it's all built on top of the datagram BIO
             // set up earlier in bind(), so make sure that actually happened first.
             if (m_bio == nullptr) {
-                telemetry::error(
-                    "SocketLib",
-                    "BIO must be initialized before listening for QUIC"
-                );
-                telemetry::otel().event("socket.quic.bio_not_initialized");
+                telemetry::error("SocketLib", "BIO must be initialized before listening for QUIC");
+                telemetry::otel.event("socket.quic.bio_not_initialized");
             }
 
             // Stand up a server-side QUIC SSL_CTX/SSL pair over that BIO.
             m_ssl_ctx = SSL_CTX_new(OSSL_QUIC_server_method());
             if (m_ssl_ctx == nullptr) {
                 telemetry::error("SocketLib", "Failed to create SSL context for QUIC");
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.tls.create_context_failed",
                     {{"site", "listen_quic"}}
                 );
@@ -1529,7 +1526,7 @@ public:
                             ), // FIXME(clang-tidy): reinterpret_cast usage
                             SSL_alert_desc_string_long(ret)
                         );
-                        telemetry::otel().event(
+                        telemetry::otel.event(
                             "socket.tls.alert",
                             {{"direction", type},
                              {"alert_type", SSL_alert_type_string_long(ret)},
@@ -1542,7 +1539,7 @@ public:
             m_ssl = SSL_new(m_ssl_ctx);
             if (m_ssl == nullptr) {
                 telemetry::error("SocketLib", "Failed to create SSL object for QUIC");
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.tls.create_ssl_object_failed",
                     {{"site", "listen_quic"}}
                 );
@@ -1560,7 +1557,7 @@ public:
                 m_endpoint.get_port()
             );
         } else {
-            telemetry::otel().event("socket.listen_unsupported_protocol");
+            telemetry::otel.event("socket.listen_unsupported_protocol");
             telemetry::fatal(
                 "SocketLib",
                 "Listen is only supported for TCP, TLS, and QUIC protocols"
@@ -1617,12 +1614,8 @@ public:
         if (result < 0) {
             const auto ERR = get_error_code();
             if (ERR == EINTR || ERR == EAGAIN || ERR == EWOULDBLOCK) {
-                telemetry::warning(
-                    "SocketLib",
-                    "socket {} select blocked/interrupted",
-                    m_socket
-                );
-                telemetry::otel().event(
+                telemetry::warning("SocketLib", "socket {} select blocked/interrupted", m_socket);
+                telemetry::otel.event(
                     "socket.select.blocked_interrupted",
                     {{"fd", std::to_string(m_socket)}}
                 );
@@ -1633,20 +1626,15 @@ public:
                 "Critical failure in select() syscall with error code `{}`",
                 ERR
             );
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.select.failed",
                 {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(ERR)}}
             );
             return {VALUES::ERRORED};
         }
         if (result == 0) {
-            telemetry::warning(
-                "SocketLib",
-                "socket {} select timeout {}ms",
-                m_socket,
-                timeout_ms
-            );
-            telemetry::otel().event(
+            telemetry::warning("SocketLib", "socket {} select timeout {}ms", m_socket, timeout_ms);
+            telemetry::otel.event(
                 "socket.select.timeout",
                 {{"fd", std::to_string(m_socket)}, {"timeout_ms", std::to_string(timeout_ms)}}
             );
@@ -1682,7 +1670,7 @@ public:
             // instead of dereferencing a null m_address_info_result in the fallback walk below.
             if (m_address_info_result == nullptr || m_socket_address_info == nullptr) {
                 telemetry::error("SocketLib", "Failed to connect to any resolved address");
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.connect.all_addresses_failed",
                     {{"address", m_endpoint.get_address()}}
                 );
@@ -1707,7 +1695,7 @@ public:
 
             if (m_socket == INVALID_SOCKET) {
                 telemetry::error("SocketLib", "Failed to connect to any resolved address");
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.connect.all_addresses_failed",
                     {{"address", m_endpoint.get_address()}}
                 );
@@ -1741,11 +1729,8 @@ public:
             );
             return {VALUES::VALID};
         } else {
-            telemetry::otel().event("socket.connect_unsupported_protocol");
-            telemetry::fatal(
-                "SocketLib",
-                "Connect is only supported for TCP, TLS, QUIC protocols"
-            );
+            telemetry::otel.event("socket.connect_unsupported_protocol");
+            telemetry::fatal("SocketLib", "Connect is only supported for TCP, TLS, QUIC protocols");
         }
     }
 
@@ -1819,7 +1804,7 @@ public:
                 m_leverager->get()
                     .connect(m_socket, current->ai_addr, current->ai_addrlen, *attempt, iflags);
             } else {
-                telemetry::otel().event("socket.leverager_not_set", {{"site", "async_connect"}});
+                telemetry::otel.event("socket.leverager_not_set", {{"site", "async_connect"}});
                 telemetry::fatal(
                     "SocketLib",
                     "m_leverager is not set so async funtion calls cannot be used"
@@ -1847,7 +1832,7 @@ public:
         if constexpr (Protocol == Protocol::TLS || Protocol == Protocol::QUIC) {
             if (m_ssl == nullptr) {
                 telemetry::warning("SocketLib", "SSL object is not initialized for handshake");
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.tls.ssl_not_initialized",
                     {{"site", "sync_handshake"}}
                 );
@@ -1920,7 +1905,7 @@ public:
                 err,
                 err_buf
             );
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.tls.handshake_failed",
                 {{"fd", std::to_string(m_socket)},
                  {"ssl_error", std::to_string(err)},
@@ -1928,7 +1913,7 @@ public:
             );
             return {VALUES::ERRORED};
         } else {
-            telemetry::otel().event("socket.handshake_plain_tcp", {{"fd", std::to_string(m_socket)}});
+            telemetry::otel.event("socket.handshake_plain_tcp", {{"fd", std::to_string(m_socket)}});
             telemetry::fatal(
                 "SocketLib",
                 "Socket `{}` is a plain TCP socket, no handshake needed",
@@ -1970,7 +1955,7 @@ public:
                             m_socket,
                             res
                         );
-                        telemetry::otel().event(
+                        telemetry::otel.event(
                             "socket.tls.async_handshake_failed",
                             {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(res)}}
                         );
@@ -1999,14 +1984,14 @@ public:
                 // callback which will then re-arm itself until the handshake is complete or fails
                 (*attempt)(0);
             } else {
-                telemetry::otel().event("socket.leverager_not_set", {{"site", "async_handshake"}});
+                telemetry::otel.event("socket.leverager_not_set", {{"site", "async_handshake"}});
                 telemetry::fatal(
                     "SocketLib",
                     "m_leverager is not set so async funtion calls cannot be used"
                 );
             }
         } else {
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.handshake_plain_tcp",
                 {{"fd", std::to_string(m_socket)}, {"site", "async_handshake"}}
             );
@@ -2081,7 +2066,7 @@ public:
                     "Critical failure in accept() syscall with error code `{}`",
                     ERR
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.accept.failed",
                     {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(ERR)}}
                 );
@@ -2097,7 +2082,7 @@ public:
                         "SocketLib",
                         "Failed to create SSL object for accepted connection"
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.create_ssl_object_failed",
                         {{"site", "sync_accept"}}
                     );
@@ -2110,7 +2095,7 @@ public:
                         "SocketLib",
                         "Failed to associate SSL object with accepted socket"
                     );
-                    telemetry::otel().event("socket.tls.set_fd_failed", {{"site", "sync_accept"}});
+                    telemetry::otel.event("socket.tls.set_fd_failed", {{"site", "sync_accept"}});
                 }
 
                 SSL_set_accept_state(client_ssl);
@@ -2151,7 +2136,7 @@ public:
                     "Socket `{}` SSL object is not initialized for QUIC accept",
                     m_socket
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.tls.ssl_not_initialized",
                     {{"fd", std::to_string(m_socket)}, {"site", "sync_accept_quic"}}
                 );
@@ -2164,7 +2149,7 @@ public:
                     "Socket `{}` failed to accept new QUIC connection ",
                     m_socket
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.quic.accept_failed",
                     {{"fd", std::to_string(m_socket)}}
                 );
@@ -2174,7 +2159,7 @@ public:
             return Socket<Protocol>{m_socket, client_ssl};
 
         } else {
-            telemetry::otel().event("socket.accept_unsupported_protocol", {{"site", "sync_accept"}});
+            telemetry::otel.event("socket.accept_unsupported_protocol", {{"site", "sync_accept"}});
             telemetry::fatal(
                 "SocketLib",
                 "Accept is only supported for TCP, TLS and QUIC protocols"
@@ -2280,7 +2265,7 @@ public:
                     iflags
                 );
             } else {
-                telemetry::otel().event("socket.leverager_not_set", {{"site", "async_accept"}});
+                telemetry::otel.event("socket.leverager_not_set", {{"site", "async_accept"}});
                 telemetry::fatal(
                     "SocketLib",
                     "m_leverager is not set so async funtion calls cannot be used"
@@ -2293,7 +2278,7 @@ public:
                     "Socket `{}` SSL object is not initialized for QUIC accept",
                     m_socket
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.tls.ssl_not_initialized",
                     {{"fd", std::to_string(m_socket)}, {"site", "async_accept_quic"}}
                 );
@@ -2306,7 +2291,7 @@ public:
                     "Socket `{}` failed to accept new QUIC connection ",
                     m_socket
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.quic.accept_failed",
                     {{"fd", std::to_string(m_socket)}}
                 );
@@ -2316,7 +2301,7 @@ public:
             return Socket<Protocol>{m_socket, client_ssl};
 
         } else {
-            telemetry::otel().event("socket.accept_unsupported_protocol", {{"site", "async_accept"}});
+            telemetry::otel.event("socket.accept_unsupported_protocol", {{"site", "async_accept"}});
             telemetry::fatal(
                 "SocketLib",
                 "Accept is only supported for TCP, TLS and QUIC protocols"
@@ -2435,7 +2420,7 @@ public:
                         "Send on socket `{}` would have blocked, no buffer space available",
                         m_socket
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.send.would_block",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -2446,7 +2431,7 @@ public:
                     "Socket `{}` critical failure in send() syscall",
                     m_socket
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.send.critical_failure",
                     {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(ERR)}}
                 );
@@ -2479,9 +2464,9 @@ public:
     // in a top-level try/catch so nothing can escape this noexcept function. It has to stay
     // noexcept: interfaces::io::AsyncSendable's requires-expression demands
     // `{ sock.async_send(...) } noexcept -> std::same_as<void>`, and
-    // io/base/engine/flow/sender/async.cppm has `static_assert(AsyncSendable<Socket<TCP>, SocketStatus>)`,
-    // which would stop compiling if this lost noexcept. What can actually throw here:
-    // std::make_shared (QUIC branch), converting the completion lambdas to the leverager's
+    // io/base/engine/flow/sender/async.cppm has `static_assert(AsyncSendable<Socket<TCP>,
+    // SocketStatus>)`, which would stop compiling if this lost noexcept. What can actually throw
+    // here: std::make_shared (QUIC branch), converting the completion lambdas to the leverager's
     // `completion_callback`/`std::function` (the type-erasing conversion can allocate), and the
     // leverager's own send()/sendmsg() calls (they queue through Context::submit_async(), which
     // isn't noexcept). If any of that throws, `callback` may already be moved-from (empty) by the
@@ -2507,7 +2492,7 @@ public:
                     // onto a single completion, so refuse instead of behaving weirdly.
                     if constexpr (Protocol == Protocol::TLS) {
                         if (!m_ktls_tx) {
-                            telemetry::otel().event(
+                            telemetry::otel.event(
                                 "socket.async_send.tls_without_ktls_unsupported",
                                 {{"fd", std::to_string(m_socket)}}
                             );
@@ -2589,11 +2574,11 @@ public:
                     // Call to jumpstart the async send process
                     (*attempt)(0);
                 } else {
-                    telemetry::otel().event("socket.async_send.unsupported_protocol");
+                    telemetry::otel.event("socket.async_send.unsupported_protocol");
                     telemetry::fatal("SocketLib", "Unsupported protocol for async send");
                 }
             } else {
-                telemetry::otel().event("socket.leverager_not_set", {{"site", "async_send"}});
+                telemetry::otel.event("socket.leverager_not_set", {{"site", "async_send"}});
                 telemetry::fatal(
                     "SocketLib",
                     "m_leverager is not set so async funtion calls cannot be used"
@@ -2657,7 +2642,7 @@ public:
                 START_OFFSET,
                 LENGTH
             );
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.receive.invalid_offset",
                 {{"start_offset", std::to_string(START_OFFSET)}, {"length", std::to_string(LENGTH)}}
             );
@@ -2745,7 +2730,7 @@ public:
                         "Receive on socket `{}` would have blocked, no data available",
                         m_socket
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.receive.would_block",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -2756,7 +2741,7 @@ public:
                     "Socket `{}` critical failure in recv() syscall",
                     m_socket
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.receive.critical_failure",
                     {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(ERR)}}
                 );
@@ -2913,7 +2898,7 @@ public:
                         "Receive on socket `{}` would have blocked, no data available",
                         m_socket
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.receive.would_block",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -2924,7 +2909,7 @@ public:
                     "Socket `{}` critical failure in recv() syscall",
                     m_socket
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.receive.critical_failure",
                     {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(ERR)}}
                 );
@@ -2976,7 +2961,7 @@ public:
                     // onto a single async completion without kernel offload.
                     if constexpr (Protocol == Protocol::TLS) {
                         if (!m_ktls_rx) {
-                            telemetry::otel().event(
+                            telemetry::otel.event(
                                 "socket.async_receive.tls_without_ktls_unsupported",
                                 {{"fd", std::to_string(m_socket)}}
                             );
@@ -3054,11 +3039,11 @@ public:
                     // Call to jumpstart the async receive process
                     (*attempt)(0);
                 } else {
-                    telemetry::otel().event("socket.async_receive.unsupported_protocol");
+                    telemetry::otel.event("socket.async_receive.unsupported_protocol");
                     telemetry::fatal("SocketLib", "Unsupported protocol for async receive");
                 }
             } else {
-                telemetry::otel().event("socket.leverager_not_set", {{"site", "async_receive"}});
+                telemetry::otel.event("socket.leverager_not_set", {{"site", "async_receive"}});
                 telemetry::fatal(
                     "SocketLib",
                     "m_leverager is not set so async funtion calls cannot be used"
@@ -3112,7 +3097,7 @@ public:
             if constexpr (Protocol != Protocol::QUIC || RootSocket) {
                 if (closesocket(m_socket) == SOCKET_ERROR) {
                     telemetry::error("SocketLib", "Socket `{}` failed to close", m_socket);
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.close_failed",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -3182,7 +3167,7 @@ public:
                                 "Socket `{}` failed to close",
                                 m_socket
                             );
-                            telemetry::otel().event(
+                            telemetry::otel.event(
                                 "socket.close_failed",
                                 {{"fd", std::to_string(m_socket)}}
                             );
@@ -3217,7 +3202,7 @@ public:
             if (m_socket != INVALID_SOCKET) {
                 if (::shutdown(m_socket, SHUT_RDWR) == SOCKET_ERROR) {
                     telemetry::error("SocketLib", "Socket `{}` failed to shutdown", m_socket);
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.shutdown_failed",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -3229,7 +3214,7 @@ public:
 
         // See the @warning above — this fatal() sits outside the if constexpr, so it fires on
         // every call, including ones that just shut down cleanly.
-        telemetry::otel().event(
+        telemetry::otel.event(
             "socket.shutdown_unconditional_fatal",
             {{"fd", std::to_string(m_socket)}}
         );
@@ -3266,7 +3251,7 @@ public:
                                 "Socket `{}` failed to shutdown",
                                 m_socket
                             );
-                            telemetry::otel().event(
+                            telemetry::otel.event(
                                 "socket.shutdown_failed",
                                 {{"fd", std::to_string(m_socket)}}
                             );
@@ -3282,7 +3267,7 @@ public:
         }
 
         // Same unconditional-fatal quirk as shutdown() — see its @warning.
-        telemetry::otel().event(
+        telemetry::otel.event(
             "socket.shutdown_unconditional_fatal",
             {{"fd", std::to_string(m_socket)}}
         );
@@ -3345,7 +3330,7 @@ public:
         ioctl_setting pending_bytes = 0;
         if (ioctlsocket(m_socket, FIONREAD, &pending_bytes) < 0) {
             telemetry::error("SocketLib", "Failed to get pending bytes");
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.get_pending_bytes_failed",
                 {{"fd", std::to_string(m_socket)}}
             );
@@ -3382,7 +3367,7 @@ public:
             // entry, so the length prefix below can desync from the real byte count.
             if (proto.length() > 255) {
                 telemetry::error("SocketLib", "ALPN protocol name invalid or too long");
-                telemetry::otel().event("socket.alpn.name_invalid", {{"site", "set_alpn_protos"}});
+                telemetry::otel.event("socket.alpn.name_invalid", {{"site", "set_alpn_protos"}});
             }
 
             telemetry::debug("SocketLib", "socket {} ALPN add {}", m_socket, proto);
@@ -3404,7 +3389,7 @@ public:
         // pushing a desynced entry.
         if (ALPN.empty() || ALPN.length() > 255) {
             telemetry::error("SocketLib", "ALPN protocol name invalid or too long");
-            telemetry::otel().event("socket.alpn.name_invalid", {{"site", "add_alpn_proto"}});
+            telemetry::otel.event("socket.alpn.name_invalid", {{"site", "add_alpn_proto"}});
             return;
         }
 
@@ -3538,13 +3523,13 @@ private:
     ) const
     {
         telemetry::warning("SocketLib", "socket {} no more addresses to try", m_socket);
-        telemetry::otel().event(
+        telemetry::otel.event(
             "socket.connect.no_more_addresses",
             {{"fd", std::to_string(m_socket)}}
         );
         if (res == -ETIMEDOUT) {
             telemetry::warning("SocketLib", "socket {} connect timed out", m_socket);
-            telemetry::otel().event("socket.connect.timed_out", {{"fd", std::to_string(m_socket)}});
+            telemetry::otel.event("socket.connect.timed_out", {{"fd", std::to_string(m_socket)}});
             callback(SocketStatus(VALUES::TIMED_OUT));
         } else if (res == -EWOULDBLOCK || res == -EAGAIN || res == -EINPROGRESS) {
             telemetry::warning(
@@ -3553,11 +3538,11 @@ private:
                 "established)",
                 m_socket
             );
-            telemetry::otel().event("socket.connect.would_block", {{"fd", std::to_string(m_socket)}});
+            telemetry::otel.event("socket.connect.would_block", {{"fd", std::to_string(m_socket)}});
             callback(SocketStatus(VALUES::NON_BLOCKING_WOULD_HAVE_BLOCKED));
         } else {
             telemetry::warning("SocketLib", "socket {} connect failed err={}", m_socket, res);
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.connect.failed",
                 {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(res)}}
             );
@@ -3578,7 +3563,7 @@ private:
         m_socket = ::socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
         if (m_socket == INVALID_SOCKET) {
             telemetry::warning("SocketLib", "socket create failed for connect retry");
-            telemetry::otel().event("socket.connect_retry.create_failed");
+            telemetry::otel.event("socket.connect_retry.create_failed");
             return false;
         }
 
@@ -3610,7 +3595,7 @@ private:
                         SSL_pending(m_ssl),
                         SSL_want(m_ssl)
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.send.want_read",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -3625,7 +3610,7 @@ private:
                         SSL_pending(m_ssl),
                         SSL_want(m_ssl)
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.send.want_write",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -3647,7 +3632,7 @@ private:
                             SSL_pending(m_ssl),
                             SSL_want(m_ssl)
                         );
-                        telemetry::otel().event(
+                        telemetry::otel.event(
                             "socket.tls.send.would_block",
                             {{"fd", std::to_string(m_socket)}}
                         );
@@ -3665,7 +3650,7 @@ private:
                         m_socket,
                         ERR
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.send.syscall_failure",
                         {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(ERR)}}
                     );
@@ -3679,7 +3664,7 @@ private:
                         m_socket,
                         SSL_ERR
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.send.ssl_failure",
                         {{"fd", std::to_string(m_socket)}, {"ssl_error", std::to_string(SSL_ERR)}}
                     );
@@ -3733,7 +3718,7 @@ private:
                             SSL_pending(m_ssl),
                             SSL_want(m_ssl)
                         );
-                        telemetry::otel().event(
+                        telemetry::otel.event(
                             "socket.tls.receive.would_block",
                             {{"fd", std::to_string(m_socket)}}
                         );
@@ -3749,7 +3734,7 @@ private:
                         m_socket,
                         ERR
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.receive.syscall_failure",
                         {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(ERR)}}
                     );
@@ -3763,7 +3748,7 @@ private:
                         m_socket,
                         SSL_ERR
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.receive.ssl_failure",
                         {{"fd", std::to_string(m_socket)}, {"ssl_error", std::to_string(SSL_ERR)}}
                     );
@@ -3787,7 +3772,7 @@ private:
     {
         int flags = 0;
 
-        if (is_waiting(wait)) {
+        if (WaitModeInfo::is_waiting(wait)) {
             flags = waitall_flag;
         } else {
 #ifdef _WIN32
@@ -3821,7 +3806,7 @@ private:
     )
         requires(Protocol == Protocol::TLS || Protocol == Protocol::QUIC)
     {
-        if (!is_waiting(wait)) {
+        if (!WaitModeInfo::is_waiting(wait)) {
             SSL_set_mode(
                 m_ssl,
                 SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER
@@ -3830,7 +3815,7 @@ private:
 
         int ssl_call_result = SSL_read_ex(m_ssl, dest, length, &received_bytes);
 
-        if (!is_waiting(wait)) {
+        if (!WaitModeInfo::is_waiting(wait)) {
             SSL_clear_mode(
                 m_ssl,
                 SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER
@@ -3868,12 +3853,8 @@ private:
             return true;
         }
 
-        telemetry::warning(
-            "SocketLib",
-            "Socket `{}` critical failure in async accept",
-            m_socket
-        );
-        telemetry::otel().event(
+        telemetry::warning("SocketLib", "Socket `{}` critical failure in async accept", m_socket);
+        telemetry::otel.event(
             "socket.async_accept.critical_failure",
             {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(ERR)}}
         );
@@ -3895,11 +3876,8 @@ private:
         SSL* client_ssl = SSL_new(m_ssl_ctx);
         if (client_ssl == nullptr) {
             closesocket(client_fd);
-            telemetry::warning(
-                "SocketLib",
-                "Failed to create SSL object for accepted connection"
-            );
-            telemetry::otel().event(
+            telemetry::warning("SocketLib", "Failed to create SSL object for accepted connection");
+            telemetry::otel.event(
                 "socket.tls.create_ssl_object_failed",
                 {{"site", "async_accept"}}
             );
@@ -3909,11 +3887,8 @@ private:
         if (SSL_set_fd(client_ssl, client_fd) == 0) {
             SSL_free(client_ssl);
             closesocket(client_fd);
-            telemetry::warning(
-                "SocketLib",
-                "Failed to associate SSL object with accepted socket"
-            );
-            telemetry::otel().event("socket.tls.set_fd_failed", {{"site", "async_accept"}});
+            telemetry::warning("SocketLib", "Failed to associate SSL object with accepted socket");
+            telemetry::otel.event("socket.tls.set_fd_failed", {{"site", "async_accept"}});
             return nullptr;
         }
 
@@ -3952,11 +3927,8 @@ private:
             }
 
             if (m_socket == INVALID_SOCKET) {
-                telemetry::warning(
-                    "SocketLib",
-                    "Failed to create socket for connection attempt"
-                );
-                telemetry::otel().event("socket.connect.create_socket_failed");
+                telemetry::warning("SocketLib", "Failed to create socket for connection attempt");
+                telemetry::otel.event("socket.connect.create_socket_failed");
                 return {VALUES::ERRORED};
             }
 
@@ -4000,7 +3972,7 @@ private:
                     m_socket,
                     err
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.connect.attempt_failed",
                     {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(err)}}
                 );
@@ -4016,7 +3988,7 @@ private:
             );
             return {VALUES::VALID};
         } else {
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.connect_unsupported_protocol",
                 {{"site", "connect_attempt"}}
             );
@@ -4062,7 +4034,7 @@ private:
                 ) < // FIXME(clang-tidy): reinterpret_cast usage
                 0) {
                 telemetry::error("SocketLib", "getsockopt failed after select");
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.getsockopt_failed",
                     {{"fd", std::to_string(m_socket)}}
                 );
@@ -4118,7 +4090,7 @@ private:
         m_bio = BIO_new(BIO_s_datagram());
         if (m_bio == nullptr) {
             telemetry::error("SocketLib", "Failed to create BIO for QUIC socket");
-            telemetry::otel().event("socket.quic.create_bio_failed");
+            telemetry::otel.event("socket.quic.create_bio_failed");
         }
         BIO_set_fd(m_bio, static_cast<SOCKET>(m_socket), BIO_NOCLOSE);
         BIO_ctrl(m_bio, BIO_CTRL_DGRAM_SET_CONNECTED, 0, nullptr);
@@ -4176,7 +4148,7 @@ private:
         m_ssl_ctx = SSL_CTX_new(TLS_client_method());
         if (m_ssl_ctx == nullptr) {
             telemetry::warning("SocketLib", "Failed to create SSL context");
-            telemetry::otel().event("socket.tls.create_context_failed", {{"site", "setup_tls"}});
+            telemetry::otel.event("socket.tls.create_context_failed", {{"site", "setup_tls"}});
             return false;
         }
 
@@ -4196,7 +4168,7 @@ private:
                         ), // FIXME(clang-tidy): reinterpret_cast usage
                         SSL_alert_desc_string_long(ret)
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.alert",
                         {{"direction", type},
                          {"alert_type", SSL_alert_type_string_long(ret)},
@@ -4232,20 +4204,20 @@ private:
         m_ssl = SSL_new(m_ssl_ctx);
         if (m_ssl == nullptr) {
             telemetry::warning("SocketLib", "Failed to create SSL object");
-            telemetry::otel().event("socket.tls.create_ssl_object_failed", {{"site", "setup_tls"}});
+            telemetry::otel.event("socket.tls.create_ssl_object_failed", {{"site", "setup_tls"}});
             return false;
         }
 
         if (SSL_set_fd(m_ssl, m_socket) == 0) {
             telemetry::warning("SocketLib", "Failed to associate SSL object with socket");
-            telemetry::otel().event("socket.tls.set_fd_failed", {{"site", "setup_tls"}});
+            telemetry::otel.event("socket.tls.set_fd_failed", {{"site", "setup_tls"}});
             return false;
         }
 
         // SNI so the server can pick the right cert for virtual-hosted TLS.
         if (SSL_set_tlsext_host_name(m_ssl, m_endpoint.get_address().data()) != 1) {
             telemetry::warning("SocketLib", "Failed to set SNI hostname");
-            telemetry::otel().event("socket.tls.set_sni_failed", {{"site", "setup_tls"}});
+            telemetry::otel.event("socket.tls.set_sni_failed", {{"site", "setup_tls"}});
             return false;
         }
 
@@ -4277,7 +4249,7 @@ private:
         m_ssl_ctx = SSL_CTX_new(OSSL_QUIC_client_method());
         if (m_ssl_ctx == nullptr) {
             telemetry::warning("SocketLib", "Failed to create SSL context for QUIC");
-            telemetry::otel().event("socket.tls.create_context_failed", {{"site", "setup_quic"}});
+            telemetry::otel.event("socket.tls.create_context_failed", {{"site", "setup_quic"}});
             return false;
         }
 
@@ -4297,7 +4269,7 @@ private:
                         ), // FIXME(clang-tidy): reinterpret_cast usage
                         SSL_alert_desc_string_long(ret)
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.alert",
                         {{"direction", type},
                          {"alert_type", SSL_alert_type_string_long(ret)},
@@ -4325,7 +4297,7 @@ private:
         m_ssl = SSL_new(m_ssl_ctx);
         if (m_ssl == nullptr) {
             telemetry::warning("SocketLib", "Failed to create SSL object for QUIC");
-            telemetry::otel().event("socket.tls.create_ssl_object_failed", {{"site", "setup_quic"}});
+            telemetry::otel.event("socket.tls.create_ssl_object_failed", {{"site", "setup_quic"}});
             return false;
         }
 
@@ -4334,7 +4306,7 @@ private:
         // SNI, same reasoning as setup_tls().
         if (SSL_set_tlsext_host_name(m_ssl, m_endpoint.get_address().data()) != 1) {
             telemetry::warning("SocketLib", "Failed to set SNI hostname for QUIC");
-            telemetry::otel().event("socket.tls.set_sni_failed", {{"site", "setup_quic"}});
+            telemetry::otel.event("socket.tls.set_sni_failed", {{"site", "setup_quic"}});
             return false;
         }
 
@@ -4378,7 +4350,7 @@ private:
                     operation_name,
                     caught_error.what()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.async_io.exception",
                     {{"fd", std::to_string(m_socket)},
                      {"operation", std::string{operation_name}},
@@ -4394,7 +4366,7 @@ private:
                     m_socket,
                     operation_name
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.async_io.unknown_exception",
                     {{"fd", std::to_string(m_socket)}, {"operation", std::string{operation_name}}}
                 );
@@ -4433,7 +4405,7 @@ private:
                     "Send on socket `{}` would have blocked, no buffer space available",
                     m_socket
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.async_send.would_block",
                     {{"fd", std::to_string(m_socket)}}
                 );
@@ -4445,7 +4417,7 @@ private:
                 "Socket `{}` critical failure when sending data async",
                 m_socket
             );
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.async_send.critical_failure",
                 {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(ERR)}}
             );
@@ -4487,7 +4459,7 @@ private:
                 m_socket,
                 res
             );
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.async_send.attempt_failed",
                 {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(res)}}
             );
@@ -4555,7 +4527,7 @@ private:
                         SSL_pending(m_ssl),
                         SSL_want(m_ssl)
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.async_send.want_read",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -4573,7 +4545,7 @@ private:
                         SSL_pending(m_ssl),
                         SSL_want(m_ssl)
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.async_send.want_write",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -4599,7 +4571,7 @@ private:
                             SSL_pending(m_ssl),
                             SSL_want(m_ssl)
                         );
-                        telemetry::otel().event(
+                        telemetry::otel.event(
                             "socket.tls.async_send.would_block",
                             {{"fd", std::to_string(m_socket)}}
                         );
@@ -4614,7 +4586,7 @@ private:
                         m_socket,
                         get_error_code()
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.async_send.syscall_failure",
                         {{"fd", std::to_string(m_socket)},
                          {"error_code", std::to_string(get_error_code())}}
@@ -4630,7 +4602,7 @@ private:
                         m_socket,
                         SSL_ERR
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.async_send.ssl_failure",
                         {{"fd", std::to_string(m_socket)}, {"ssl_error", std::to_string(SSL_ERR)}}
                     );
@@ -4661,7 +4633,7 @@ private:
                     "Receive on socket `{}` would have blocked, no data available",
                     m_socket
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "socket.async_receive.would_block",
                     {{"fd", std::to_string(m_socket)}}
                 );
@@ -4673,7 +4645,7 @@ private:
                 "Socket `{}` critical failure in recv() syscall",
                 m_socket
             );
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.async_receive.critical_failure",
                 {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(ERR)}}
             );
@@ -4718,7 +4690,7 @@ private:
                 m_socket,
                 res
             );
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "socket.async_receive.attempt_failed",
                 {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(res)}}
             );
@@ -4730,12 +4702,7 @@ private:
         std::size_t received_bytes = 0;
         int ret = SSL_read_ex(m_ssl, data_ptr, length, &received_bytes);
         if (ret > 0) {
-            telemetry::debug(
-                "SocketLib",
-                "socket {} received {} bytes",
-                m_socket,
-                received_bytes
-            );
+            telemetry::debug("SocketLib", "socket {} received {} bytes", m_socket, received_bytes);
             callback(received_bytes, SocketStatus(VALUES::VALID));
             return;
         }
@@ -4790,7 +4757,7 @@ private:
                         SSL_pending(m_ssl),
                         SSL_want(m_ssl)
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.async_receive.want_read",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -4807,7 +4774,7 @@ private:
                         SSL_pending(m_ssl),
                         SSL_want(m_ssl)
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.async_receive.want_write",
                         {{"fd", std::to_string(m_socket)}}
                     );
@@ -4834,7 +4801,7 @@ private:
                             SSL_pending(m_ssl),
                             SSL_want(m_ssl)
                         );
-                        telemetry::otel().event(
+                        telemetry::otel.event(
                             "socket.tls.async_receive.would_block",
                             {{"fd", std::to_string(m_socket)}}
                         );
@@ -4848,7 +4815,7 @@ private:
                         m_socket,
                         err
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.async_receive.syscall_failure",
                         {{"fd", std::to_string(m_socket)}, {"error_code", std::to_string(err)}}
                     );
@@ -4863,7 +4830,7 @@ private:
                         m_socket,
                         SSL_ERR
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "socket.tls.async_receive.ssl_failure",
                         {{"fd", std::to_string(m_socket)}, {"ssl_error", std::to_string(SSL_ERR)}}
                     );
@@ -5073,10 +5040,10 @@ suite<"SocketStatus"> socket_status_suite = []
 
 suite<"WaitMode"> wait_mode_suite = []
 {
-    "is_waiting() is true only for WAIT_FOR_WHOLE_MESSAGE"_test = []
+    "WaitModeInfo::is_waiting() is true only for WAIT_FOR_WHOLE_MESSAGE"_test = []
     {
-        expect(is_waiting(WaitMode::WAIT_FOR_WHOLE_MESSAGE));
-        expect(not is_waiting(WaitMode::AS_SOON_AS_ARRIVED));
+        expect(WaitModeInfo::is_waiting(WaitMode::WAIT_FOR_WHOLE_MESSAGE));
+        expect(not WaitModeInfo::is_waiting(WaitMode::AS_SOON_AS_ARRIVED));
     };
 };
 

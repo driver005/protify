@@ -122,7 +122,7 @@ private:
 
         // Bytes are there but don't match — this connection's cooked, straight PREFACE_ERROR.
         telemetry::warning("http2/handshake", "invalid preface");
-        telemetry::otel().event("http2.handshake.invalid_preface");
+        telemetry::otel.event("http2.handshake.invalid_preface");
         return HandshakeState::PREFACE_ERROR;
     }
 

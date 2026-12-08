@@ -193,7 +193,7 @@ public:
                     e.what(),
                     e.code().value()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.recv.sys_error",
                     {{"fd", std::to_string(m_worker.get().get_fd())},
                      {"error", e.what()},
@@ -207,7 +207,7 @@ public:
                     m_worker.get().get_fd(),
                     e.what()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.recv.exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}, {"error", e.what()}}
                 );
@@ -218,7 +218,7 @@ public:
                     "fd {} unknown exception",
                     m_worker.get().get_fd()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.recv.unknown_exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}}
                 );
@@ -293,7 +293,7 @@ private:
         // Guard against reading on an already-closed receiver.
         if (m_closed) {
             telemetry::warning("io/recv", "fd {} read on closed", FILE_DESCRIPTOR);
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "io.recv.read_on_closed",
                 {{"fd", std::to_string(FILE_DESCRIPTOR)}}
             );
@@ -369,7 +369,7 @@ private:
                         status.get_error_code(),
                         utils::ErrnoTranslator::describe_errno(status.get_error_code())
                     );
-                    telemetry::otel().event(
+                    telemetry::otel.event(
                         "io.recv.read_error",
                         {{"fd", std::to_string(FILE_DESCRIPTOR)},
                          {"error_code", std::to_string(status.get_error_code())},

@@ -52,7 +52,7 @@ inline void set_non_blocking_impl(SOCKET socket, bool non_blocking)
     int flags = fcntl(socket, F_GETFL, 0);
     if (flags == -1) {
         telemetry::error("io/posix", "get flags failed");
-        telemetry::otel().event("io.posix.get_flags_failed", {{"fd", std::to_string(socket)}});
+        telemetry::otel.event("io.posix.get_flags_failed", {{"fd", std::to_string(socket)}});
     }
 
     // set or clear the non-blocking bit depending on what the caller asked for
@@ -66,7 +66,7 @@ inline void set_non_blocking_impl(SOCKET socket, bool non_blocking)
     if (fcntl(socket, F_SETFL, flags) < 0) { // NOLINT(cppcoreguidelines-pro-type-vararg) — fcntl is
                                              // a POSIX vararg API, no safe C++ alternative
         telemetry::error("io/posix", "set non-blocking failed");
-        telemetry::otel().event("io.posix.set_non_blocking_failed", {{"fd", std::to_string(socket)}});
+        telemetry::otel.event("io.posix.set_non_blocking_failed", {{"fd", std::to_string(socket)}});
     }
 
     telemetry::debug("io/posix", "fd {} non-blocking={}", socket, non_blocking);

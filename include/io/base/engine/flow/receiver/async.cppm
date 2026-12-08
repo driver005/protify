@@ -181,7 +181,7 @@ public:
                     e.what(),
                     e.code().value()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.recv.sys_error",
                     {{"fd", std::to_string(DESCRIPTOR)},
                      {"error", e.what()},
@@ -190,14 +190,14 @@ public:
                 m_on_error(DESCRIPTOR, e.code().value());
             } catch (const std::exception& e) {
                 telemetry::warning("io/recv", "fd {} exception: {}", DESCRIPTOR, e.what());
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.recv.exception",
                     {{"fd", std::to_string(DESCRIPTOR)}, {"error", e.what()}}
                 );
                 m_on_error(DESCRIPTOR, -1);
             } catch (...) {
                 telemetry::warning("io/recv", "fd {} unknown exception", DESCRIPTOR);
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.recv.unknown_exception",
                     {{"fd", std::to_string(DESCRIPTOR)}}
                 );
@@ -292,7 +292,7 @@ private:
         // `result <= 0` means the read failed — flip fatal for good and report it, no retrying.
         if (result <= 0) {
             telemetry::warning("io/recv", "fd {} read error: {}", DESCRIPTOR, result);
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "io.recv.read_error",
                 {{"fd", std::to_string(DESCRIPTOR)}, {"result", std::to_string(result)}}
             );

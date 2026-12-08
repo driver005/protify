@@ -173,7 +173,7 @@ public:
                     e.what(),
                     e.code().value()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.send.sys_error",
                     {{"fd", std::to_string(m_worker.get().get_fd())},
                      {"error", e.what()},
@@ -187,7 +187,7 @@ public:
                     m_worker.get().get_fd(),
                     e.what()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.send.exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}, {"error", e.what()}}
                 );
@@ -198,7 +198,7 @@ public:
                     "fd {} unknown exception",
                     m_worker.get().get_fd()
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.send.unknown_exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}}
                 );
@@ -303,7 +303,7 @@ private:
         // Guard against writing on an already-closed sender.
         if (m_closed) {
             telemetry::warning("io/send", "fd {} write on closed", DESCRIPTOR);
-            telemetry::otel().event("io.send.write_on_closed", {{"fd", std::to_string(DESCRIPTOR)}});
+            telemetry::otel.event("io.send.write_on_closed", {{"fd", std::to_string(DESCRIPTOR)}});
             m_stalled = false;
             return;
         }
@@ -347,7 +347,7 @@ private:
                     status.get_error_code(),
                     utils::ErrnoTranslator::describe_errno(status.get_error_code())
                 );
-                telemetry::otel().event(
+                telemetry::otel.event(
                     "io.send.send_error",
                     {{"fd", std::to_string(DESCRIPTOR)},
                      {"error_code", std::to_string(status.get_error_code())},

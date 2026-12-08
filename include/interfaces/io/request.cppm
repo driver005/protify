@@ -177,7 +177,7 @@ public:
      */
     IRequest&& with_method(types::Method method) &&
     {
-        set_header(types::Token::METHOD, method_str(method));
+        set_header(types::Token::METHOD, types::MethodCodec::to_string(method));
         return std::move(*this);
     }
 
@@ -442,7 +442,7 @@ public:
      */
     void add_method(types::Method method) & noexcept
     {
-        set_header(types::Token::METHOD, method_str(method));
+        set_header(types::Token::METHOD, types::MethodCodec::to_string(method));
     }
 
     /**

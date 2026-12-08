@@ -124,7 +124,7 @@ public:
         // Token gets stringified for comparison, string_view compares directly.
         bool name_match = false;
         if (const auto* token = std::get_if<interfaces::io::types::Token>(&m_name)) {
-            name_match = interfaces::io::types::token_to_string(*token) == name;
+            name_match = interfaces::io::types::TokenCodec::to_string(*token) == name;
         } else if (const auto* view = std::get_if<std::string_view>(&m_name)) {
             name_match = (*view == name);
         }
@@ -165,7 +165,7 @@ public:
         if (const auto* stored_token = std::get_if<interfaces::io::types::Token>(&m_name)) {
             name_match = (*stored_token == token);
         } else if (const auto* view = std::get_if<std::string_view>(&m_name)) {
-            name_match = (*view == interfaces::io::types::token_to_string(token));
+            name_match = (*view == interfaces::io::types::TokenCodec::to_string(token));
         }
 
         if (!name_match) {
@@ -824,7 +824,7 @@ private:
                         std::shared_ptr<interfaces::io::HeaderField<true>>>
                 ) {
                     return {
-                        std::string(interfaces::io::types::token_to_string(field->get_name())),
+                        std::string(interfaces::io::types::TokenCodec::to_string(field->get_name())),
                         std::string(field->get_value())
                     };
                 } else {

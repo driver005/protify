@@ -316,7 +316,7 @@ public:
                             );
                             return;
                         }
-                        serde::set_field_value<Fd>(value, std::move(*parsed));
+                        serde::FieldAccess::set<Fd>(value, std::move(*parsed));
                     }(),
                     ...);
             },

@@ -23,15 +23,12 @@ Bazel is the only build system. xmake and conan are not used.
 make build    # bazel build //...
 make dev      # bazel build --config=debug //...
 make test     # bazel test //...
-make core     # core_database + core_cache
 ```
 
 Verified:
 
 ```
-bazel build //include/core/database:core_database \
-            //include/core/cache:core_cache \
-            //plugins/cache/redis_backend:redis_backend_plugin
+bazel build //...
 ```
 
 The plugin produces `.a` and `.so` artifacts.

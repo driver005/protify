@@ -34,7 +34,7 @@ public:
 
     // // --- Builder methods ---
     // HttpRequest &&with_method(shared::http::HttpMethod method) && {
-    //     add_header(interfaces::io::types::Token::METHOD, method_str(method));
+    //     add_header(interfaces::io::types::Token::METHOD, interfaces::io::types::MethodCodec::to_string(method));
     //     return std::move(*this);
     // }
     // HttpRequest &&with_method(std::string_view method) && {
@@ -137,7 +137,7 @@ public:
      * `; ` separator instead of overwriting), unrecognized names fall through to the swiss
      * hashmap `m_headers`.
      * @warning Straight up cooked edge case, not vibes: call this with an unrecognized string
-     * name AND an empty `value`. `tokenize()` fails, `!value.empty()` is false so the
+     * name AND an empty `value`. `interfaces::io::types::TokenCodec::lookup()` fails, `!value.empty()` is false so the
      * merge-or-insert-then-`return` branch is skipped, so execution falls through to
      * `m_headers.insert(...)` and then straight into `auto token = token_opt.value();` with
      * `token_opt` holding no value at all. That's an unconditional `std::bad_optional_access`
@@ -173,7 +173,7 @@ public:
                     // unknown name fell through to `token_opt.value()` with no value present,
                     // an unconditional std::bad_optional_access). Handling the not-found case
                     // explicitly and always returning afterward fixes both at once.
-                    auto token_opt = interfaces::io::types::tokenize(name);
+                    auto token_opt = interfaces::io::types::TokenCodec::lookup(name);
                     if (!token_opt.has_value()) {
                         if (auto existing_opt = m_headers.find(name); existing_opt.has_value()) {
                             if (!value.empty()) {
@@ -258,7 +258,7 @@ public:
                 } else {
                     // String name — tokenizes to a known slot, or falls back to erasing from
                     // the dynamic hashmap.
-                    auto token_opt = interfaces::io::types::tokenize(name);
+                    auto token_opt = interfaces::io::types::TokenCodec::lookup(name);
                     if (token_opt.has_value()) {
                         m_static_headers[std::to_underlying(token_opt.value())] =
                             nullptr; // FIXME(clang-tidy): unchecked operator[], consider .at();
@@ -367,7 +367,7 @@ public:
         const auto& name = *std::get_if<std::string_view>(&name_or_token);
 
         // String name — check if it tokenizes to a known static slot first...
-        auto token_opt = interfaces::io::types::tokenize(name);
+        auto token_opt = interfaces::io::types::TokenCodec::lookup(name);
         if (token_opt.has_value()) {
             const auto& field = m_static_headers[std::to_underlying(
                 token_opt.value()
@@ -578,7 +578,7 @@ private:
         HttpRequest{stream_id}
     {
         // Pre-load the two headers every request needs — method first, then path.
-        set_header(interfaces::io::types::Token::METHOD, method_str(method));
+        set_header(interfaces::io::types::Token::METHOD, interfaces::io::types::MethodCodec::to_string(method));
         set_header(interfaces::io::types::Token::PATH, path);
     }
 

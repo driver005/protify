@@ -180,7 +180,7 @@ public:
                 "endpoint {} closed, cannot resume",
                 m_socket.get_endpoint().to_string()
             );
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "io.socket.closed_cannot_resume",
                 {{"endpoint", m_socket.get_endpoint().to_string()}}
             );
@@ -366,7 +366,7 @@ public:
                 "connect to {} failed",
                 m_socket.get_endpoint().to_string()
             );
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "io.flow.client.connect_failed",
                 {{"endpoint", m_socket.get_endpoint().to_string()}}
             );
@@ -519,7 +519,7 @@ public:
         if (status.is_errored()) {
             // Hard failure — nothing more to try.
             telemetry::warning("io/connector", "fd {} handshake failed", get_fd());
-            telemetry::otel().event(
+            telemetry::otel.event(
                 "io.connector.handshake_failed",
                 {{"fd", std::to_string(get_fd())}}
             );
@@ -903,7 +903,7 @@ public:
     {
         // Stop accepting new connections first, then walk and close out every worker still
         // hanging around in the map. Nothing here can actually throw: telemetry::*/
-        // telemetry::otel().event are noexcept end to end, and Endpoint::to_string() (the one
+        // telemetry::otel.event are noexcept end to end, and Endpoint::to_string() (the one
         // real throw site this used to guard) is noexcept now too — see its own doc.
         m_base_socket.set_closed();
         // Same releaser race as stop_accepting(): the accept contract's releaser calls back into
@@ -1170,7 +1170,7 @@ private:
                                     err,
                                     utils::ErrnoTranslator::describe_errno(err)
                                 );
-                                telemetry::otel().event(
+                                telemetry::otel.event(
                                     "io.flow.server.send_error",
                                     {{"fd", std::to_string(socket_fd)},
                                      {"error_code", std::to_string(err)},
@@ -1188,7 +1188,7 @@ private:
                                     err,
                                     utils::ErrnoTranslator::describe_errno(err)
                                 );
-                                telemetry::otel().event(
+                                telemetry::otel.event(
                                     "io.flow.server.receive_error",
                                     {{"fd", std::to_string(socket_fd)},
                                      {"error_code", std::to_string(err)},
@@ -1529,7 +1529,7 @@ private:
                             err,
                             utils::ErrnoTranslator::describe_errno(err)
                         );
-                        telemetry::otel().event(
+                        telemetry::otel.event(
                             "io.flow.server.send_error",
                             {{"fd", std::to_string(socket_fd)},
                              {"error_code", std::to_string(err)},
@@ -1546,7 +1546,7 @@ private:
                             err,
                             utils::ErrnoTranslator::describe_errno(err)
                         );
-                        telemetry::otel().event(
+                        telemetry::otel.event(
                             "io.flow.server.receive_error",
                             {{"fd", std::to_string(socket_fd)},
                              {"error_code", std::to_string(err)},

@@ -42,7 +42,7 @@ public:
      * up mid-encode, `on_flush` gets called with HpackFlushReason::OVERFLOW.
      * @param on_flush callback invoked with the buffered bytes whenever the buffer overflows or
      * encoding finishes (HpackFlushReason::END).
-     * @param use_auto_policy when true, per-field indexing policy is derived from policy_for()
+     * @param use_auto_policy when true, per-field indexing policy is derived from HeaderPolicy::for_name()
      * (never-index sensitive headers like `cookie`/`authorization`); when false, everything
      * gets WithIndexing.
      * @param use_huffman when true, string literals get Huffman-coded; when false, they're
@@ -274,7 +274,7 @@ private:
      * @brief Emits a Literal Header Field Never Indexed, name-indexed form (RFC 7541 §6.2.3,
      * pattern `0001xxxx`) — same wire shape as encode_without_indexing but flagged so
      * intermediaries must forward it unindexed too. This is the encoding path for sensitive
-     * headers like `authorization`/`cookie` that policy_for() flags — no cap, don't skip this
+     * headers like `authorization`/`cookie` that HeaderPolicy::for_name() flags — no cap, don't skip this
      * for secrets.
      * @param idx the 1-based unified table index the name is found at.
      * @param value the header value to encode as a literal.
@@ -417,7 +417,7 @@ private:
                 // dynamic fields already store their name as one.
                 std::string_view name;
                 if constexpr (std::is_same_v<FieldType, interfaces::io::HeaderField<true>>) {
-                    name = interfaces::io::types::token_to_string(ptr->get_name());
+                    name = interfaces::io::types::TokenCodec::to_string(ptr->get_name());
                 } else {
                     name = ptr->get_name();
                 }
@@ -436,7 +436,7 @@ private:
                 // Normal field — resolve the indexing policy and hand off to the decision
                 // table that picks the actual wire representation.
                 const EncodePolicy POLICY =
-                    m_use_auto_policy ? policy_for(name) : EncodePolicy::WITH_INDEXING;
+                    m_use_auto_policy ? HeaderPolicy::for_name(name) : EncodePolicy::WITH_INDEXING;
                 encode_hpack_field(name, VALUE, POLICY, m_table.get().search(name, VALUE));
             },
             entry
@@ -606,7 +606,7 @@ private:
         // Peek the representation byte and classify its high bits.
         const auto REP = std::forward<R>(range) | std::views::take(1) |
                          io::shared_codec::endian::ReadBigEndianAdaptor<std::uint8_t>{};
-        const auto REP_TYPE = shared_codec::detect_representation_hpack(REP);
+        const auto REP_TYPE = shared_codec::PrefixDetector::hpack(REP);
 
         // Indexed Field and Dynamic Table Size Update have no "new name" variant, so
         // only check the zero-bits-below-prefix condition for the other types.
@@ -709,7 +709,7 @@ private:
                 // it reaches the sink, which only deals in strings.
                 if constexpr (std::is_same_v<FieldType, interfaces::io::HeaderField<true>>) {
                     m_target.get().add_header(
-                        interfaces::io::types::token_to_string(ptr->get_name()),
+                        interfaces::io::types::TokenCodec::to_string(ptr->get_name()),
                         ptr->get_value()
                     );
                 } else {
@@ -1027,7 +1027,7 @@ public:
 
     void add_header(interfaces::io::types::Token token, std::string_view value)
     {
-        add_header(interfaces::io::types::token_to_string(token), value);
+        add_header(interfaces::io::types::TokenCodec::to_string(token), value);
     }
 
     [[nodiscard]] const std::vector<std::pair<std::string, std::string>>&
@@ -1287,7 +1287,7 @@ suite<"HpackTableSizeUpdateAdaptor"> hpack_table_size_update_adaptor_suite = []
 //                     const auto value = ptr->get_value();
 //
 //                     const EncodePolicy policy =
-//                         use_auto_encoding_policy ? policy_for(name) :
+//                         use_auto_encoding_policy ? HeaderPolicy::for_name(name) :
 //                         EncodePolicy::WITH_INDEXING;
 //
 //                     shared_codec::SearchResult result = m_encoding_table.get().search(name,
@@ -1368,7 +1368,7 @@ suite<"HpackTableSizeUpdateAdaptor"> hpack_table_size_update_adaptor_suite = []
 //     std::uint8_t> data,
 //                                                                         std::size_t &pos) {
 //         std::uint8_t rep = data[pos];
-//         auto rep_type = shared_codec::detect_representation_hpack(rep);
+//         auto rep_type = shared_codec::PrefixDetector::hpack(rep);
 //         bool new_variant = false;
 //
 //         // IndexedField and DynamicTableSizeUpdate have no new-variant form.
