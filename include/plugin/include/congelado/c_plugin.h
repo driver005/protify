@@ -20,28 +20,29 @@ extern "C"
 #define CONGELADO_CAP_OPENAPI               128u
 #define CONGELADO_CAP_SEARCH                256u
 #define CONGELADO_CAP_EVENTS                512u
-#define CONGELADO_CAP_CACHE                 1024u
-#define CONGELADO_CAP_CRON                  2048u
-#define CONGELADO_CAP_WORKER_MANAGER        4096u
-#define CONGELADO_CAP_WORKER                8192u
-#define CONGELADO_CAP_APP_DEFS              16384u
-#define CONGELADO_CAP_WORKER_ORCHESTRATOR   32768u
-#define CONGELADO_CAP_WORKFLOW_ORCHESTRATOR 65536u
-#define CONGELADO_CAP_PAYLOAD_STORAGE       131072u
-#define CONGELADO_CAP_QUEUE                 262144u
+#define CONGELADO_CAP_CACHE                 1'024u
+#define CONGELADO_CAP_CRON                  2'048u
+#define CONGELADO_CAP_WORKER_MANAGER        4'096u
+#define CONGELADO_CAP_WORKER                8'192u
+#define CONGELADO_CAP_APP_DEFS              16'384u
+#define CONGELADO_CAP_WORKER_ORCHESTRATOR   32'768u
+#define CONGELADO_CAP_WORKFLOW_ORCHESTRATOR 65'536u
+#define CONGELADO_CAP_PAYLOAD_STORAGE       131'072u
+#define CONGELADO_CAP_QUEUE                 262'144u
 
-#define CONGELADO_SERVICE_ROUTER_CONTEXT     100u
-#define CONGELADO_SERVICE_CONTRACT_GROUP     101u
-#define CONGELADO_SERVICE_CONTRACT_REGISTRY  102u
-#define CONGELADO_SERVICE_LEVERAGER          103u
-#define CONGELADO_SERVICE_CONFIG             104u
-#define CONGELADO_SERVICE_DATABASE           105u
-#define CONGELADO_SERVICE_CACHE              106u
-#define CONGELADO_SERVICE_QUEUE              107u
-#define CONGELADO_SERVICE_SEARCH             108u
-#define CONGELADO_SERVICE_CRON               109u
-#define CONGELADO_SERVICE_OPENAPI            110u
-#define CONGELADO_SERVICE_PROTOCOL           111u
+#define CONGELADO_SERVICE_ROUTER_CONTEXT    100u
+#define CONGELADO_SERVICE_CONTRACT_GROUP    101u
+#define CONGELADO_SERVICE_CONTRACT_REGISTRY 102u
+#define CONGELADO_SERVICE_LEVERAGER         103u
+#define CONGELADO_SERVICE_CONFIG            104u
+#define CONGELADO_SERVICE_DATABASE          105u
+#define CONGELADO_SERVICE_CACHE             106u
+#define CONGELADO_SERVICE_QUEUE             107u
+#define CONGELADO_SERVICE_SEARCH            108u
+#define CONGELADO_SERVICE_CRON              109u
+#define CONGELADO_SERVICE_OPENAPI           110u
+#define CONGELADO_SERVICE_PROTOCOL          111u
+#define CONGELADO_SERVICE_SERDE             112u
 
     typedef struct
     {
@@ -71,6 +72,7 @@ extern "C"
     {
         uint32_t tag;
         uint32_t flags;
+
         union
         {
             int32_t b;
@@ -146,12 +148,14 @@ extern "C"
 #ifdef __cplusplus
 }
 
-#define CONGELADO_CPP_PLUGIN(T)                                                                    \
-    extern "C" const CongeladoPluginVTable* congelado_plugin_entry(std::uint32_t host_abi_version) \
-    {                                                                                              \
-        return host_abi_version == CONGELADO_PLUGIN_ABI_VERSION                                     \
-                   ? plugin::CppPluginVTable<T>::entry()                                            \
-                   : nullptr;                                                                      \
-    }
+    #define CONGELADO_CPP_PLUGIN(T)                                                                \
+        extern "C" const CongeladoPluginVTable* congelado_plugin_entry(                            \
+            std::uint32_t host_abi_version                                                         \
+        )                                                                                          \
+        {                                                                                          \
+            return host_abi_version == CONGELADO_PLUGIN_ABI_VERSION                                \
+                       ? plugin::CppPluginVTable<T>::entry()                                       \
+                       : nullptr;                                                                  \
+        }
 #endif
 // NOLINTEND

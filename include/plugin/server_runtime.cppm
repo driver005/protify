@@ -20,7 +20,7 @@ export namespace plugin {
 
 class ServerRuntimeOptions
 {
-    public:
+public:
     std::filesystem::path config_path{"deploy/config/congelado.toml"};
     std::filesystem::path plugin_directory{"plugins"};
     bool recursive_plugins{false};
@@ -75,6 +75,7 @@ public:
         m_host.bind_handle(CONGELADO_SERVICE_CONTRACT_REGISTRY, &m_contract_registry);
         m_host.bind_handle(CONGELADO_SERVICE_LEVERAGER, &m_leverager);
         m_host.bind_handle(CONGELADO_SERVICE_CONFIG, &m_config);
+        m_host.bind_handle(CONGELADO_SERVICE_SERDE, &m_serde_registry);
 
         install_health_route();
     }
@@ -89,10 +90,8 @@ public:
 
     int run()
     {
-        const std::size_t LOADED = m_plugins->load_directory(
-            m_options.plugin_directory,
-            m_options.recursive_plugins
-        );
+        const std::size_t LOADED =
+            m_plugins->load_directory(m_options.plugin_directory, m_options.recursive_plugins);
         telemetry::important(
             "server",
             "loaded {} plugin(s) from '{}'",
@@ -121,6 +120,7 @@ public:
             return;
         }
         m_stopped = true;
+        m_serde_registry.clear();
         m_plugins->shutdown();
         m_thread_pool.reset();
         m_log_record_registry.clear();
@@ -184,7 +184,9 @@ private:
 
     void install_health_route()
     {
-        const auto HANDLER = [](interfaces::io::IRequest&, interfaces::io::IResponse& res, std::function<void()> send)
+        const auto HANDLER = [](interfaces::io::IRequest&,
+                                interfaces::io::IResponse& res,
+                                std::function<void()> send)
         {
             constexpr std::string_view BODY = R"({"status":"ok"})";
             std::vector<std::byte> body;

@@ -8,53 +8,6 @@ import :converter;
 
 export namespace serde {
 
-/** @brief JSON text <-> reflected value, backed by reflect-cpp. */
-class JsonCodec
-{
-public:
-    template<typename T>
-    [[nodiscard]] std::string encode(const T& value) const
-    {
-        return rfl::json::write(value);
-    }
-
-    template<typename T>
-    [[nodiscard]] std::optional<T> decode(std::string_view text) const
-    {
-        auto result = rfl::json::read<T>(std::string{text});
-        if (!result) {
-            return std::nullopt;
-        }
-        return std::move(*result);
-    }
-};
-
-} // namespace serde
-
-export namespace serde {
-
-template<>
-class FieldConverter<RawJson>
-{
-public:
-    using rfl_type = rfl::Generic;
-
-    static rfl_type to_rfl(const RawJson& value)
-    {
-        const auto parsed = rfl::json::read<rfl::Generic>(value.json);
-        return parsed ? *parsed : rfl::Generic{};
-    }
-
-    static RawJson from_rfl(const rfl_type& value)
-    {
-        return RawJson{rfl::json::write(value)};
-    }
-};
-
-} // namespace serde
-
-export namespace serde {
-
 /// @brief The dynamic reflected-value type every format plugin's encode/decode crosses the ABI
 /// as. Re-exported from `interfaces::Value` (the real alias for `rfl::Generic`) rather than
 /// defined here — `interfaces:worker.cppm` needs this same type for `IWorker::execute`'s input,
@@ -108,6 +61,12 @@ public:
     get_formats() const noexcept
     {
         return m_formats;
+    }
+
+    /// @brief Drops every registered format, e.g. before unloading format plugins.
+    void clear() noexcept
+    {
+        m_formats.clear();
     }
 
     /**
