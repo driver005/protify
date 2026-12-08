@@ -1,5 +1,5 @@
 load("//bazel:build_defs.bzl", "congelado_cc_binary", "congelado_module_library")
-load("//tests:defs.bzl", "http2_sh_test")
+load("//test:defs.bzl", "e2e_sh_test")
 
 # Standalone SDK for the HTTP/2 stack: route builder, server lifecycle, and async client.
 congelado_module_library(
@@ -50,7 +50,7 @@ congelado_cc_binary(
     visibility = ["//visibility:public"],
 )
 
-http2_sh_test(
+e2e_sh_test(
     name = "sdk_e2e",
     size = "small",
     timeout = "moderate",
