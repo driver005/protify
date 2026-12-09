@@ -36,7 +36,7 @@ public:
 
     /**
      * @brief The wire content-type this format answers to (e.g. `"application/json"`) — this
-     * is the key `SerdeFormatRegistry` looks formats up by.
+     * is the key the global `plugin::PluginRegister` looks formats up by.
      * @return the content-type string.
      */
     [[nodiscard]] virtual std::string_view content_type() const noexcept = 0;

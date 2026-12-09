@@ -1,4 +1,8 @@
-load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
+load(
+    "//third_party/toolchain:build_defs.bzl",
+    "congelado_cxx26_copts",
+    "congelado_module_library",
+)
 
 congelado_module_library(
     name = "serde",
@@ -6,12 +10,15 @@ congelado_module_library(
     partitions = [
         "error_kind.cppm",
         "error.cppm",
-        "format/json_codec.cppm",
+        "format/serde_facade.cppm",
         "format/serializer.cppm",
         "cache/cache.cppm",
     ],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
         "//include/interfaces:interfaces",
+        "//include/plugin:plugin_abi",
+        "//include/plugin:plugin_register",
         "//include/serde/core:serde_core",
         "//plugin/serde_model:serde_model",
         "@reflect_cpp//:reflect-cpp",  # rfl.hpp / rfl/*.hpp

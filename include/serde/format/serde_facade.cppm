@@ -1,10 +1,12 @@
 module;
+#include <congelado/c_plugin.h>
 #include <rfl/json.hpp>
-export module serde:json_codec;
+export module serde:serde_facade;
 
 import std;
 import interfaces;
 import serde_core;
+import plugin_register;
 
 export namespace serde {
 
@@ -16,90 +18,30 @@ export namespace serde {
 using Value = interfaces::Value;
 
 /**
- * @brief Holds every registered wire-format plugin (JSON, TOML, ...) for one process, keyed by
- * content-type — mirrors `telemetry::LoggerRegistry` exactly. Instance-owned (not a static
- * singleton) — exactly one lives inside `congelado::heart::AppContext` (the engine) or a local
- * variable in the worker's `main()`, and `set_active()` points the ambient `Ser::serialize`/
- * `deserialize` facade (dozens of call sites across engine handlers, deliberately kept
- * untouched) at it. Only `s_active` — a single pointer, not the format data itself — is
- * process-global. A format only becomes usable once its plugin actually registers here;
- * nothing is compiled in by default.
+ * @brief Finds the serde-format handle for `content_type` in the one process-wide
+ * `plugin::PluginRegister`. No format loaded for that content-type means the format genuinely
+ * isn't available — no silent fallback.
+ * @param content_type the wire content-type to match (e.g. `"application/json"`).
+ * @return the matching format, or `nullptr` if no loaded plugin registered for it.
  */
-class SerdeFormatRegistry
+[[nodiscard]] inline interfaces::ISerdeFormat*
+find_serde_format(std::string_view content_type) noexcept
 {
-public:
-    /**
-     * @brief Registers a loaded format plugin. No-op if `format` is null.
-     * @param format the format instance to add.
-     */
-    void add_format(std::shared_ptr<interfaces::ISerdeFormat> format)
-    {
-        if (format) {
-            m_formats.push_back(std::move(format));
+    for (void* handle:
+         plugin::PluginRegister::instance().all_with_capability(CONGELADO_CAP_SERDE)) {
+        auto* format = static_cast<interfaces::ISerdeFormat*>(handle);
+        if (format != nullptr && format->content_type() == content_type) {
+            return format;
         }
     }
-
-    /**
-     * @brief Looks up a registered format by content-type.
-     * @param content_type the wire content-type to match (e.g. `"application/json"`).
-     * @return the matching format, or `nullptr` if no plugin registered for it — i.e. the
-     * format plugin simply isn't loaded.
-     */
-    [[nodiscard]] interfaces::ISerdeFormat* find(std::string_view content_type) const noexcept
-    {
-        for (auto& format: m_formats) {
-            if (format->content_type() == content_type) {
-                return format.get();
-            }
-        }
-        return nullptr;
-    }
-
-    /// @brief Gets every registered format. @return all registered formats, in registration
-    /// order.
-    [[nodiscard]] const std::vector<std::shared_ptr<interfaces::ISerdeFormat>>&
-    get_formats() const noexcept
-    {
-        return m_formats;
-    }
-
-    /// @brief Drops every registered format, e.g. before unloading format plugins.
-    void clear() noexcept
-    {
-        m_formats.clear();
-    }
-
-    /**
-     * @brief Points the ambient `Ser` facade at this instance — call once, right after
-     * constructing the process's one `SerdeFormatRegistry`, before any `Ser::serialize`/
-     * `deserialize` call.
-     * @param registry the instance to make active, or `nullptr` to clear it.
-     */
-    static void set_active(SerdeFormatRegistry* registry) noexcept
-    {
-        s_active = registry;
-    }
-
-    /**
-     * @brief Gets the currently active registry, if one was set.
-     * @return the active `SerdeFormatRegistry`, or `nullptr` if `set_active()` was never
-     * called.
-     */
-    [[nodiscard]] static SerdeFormatRegistry* get_active() noexcept
-    {
-        return s_active;
-    }
-
-private:
-    std::vector<std::shared_ptr<interfaces::ISerdeFormat>> m_formats;
-    static inline SerdeFormatRegistry* s_active{nullptr};
-};
+    return nullptr;
+}
 
 // ─── SerBase / Ser ────────────────────────────────────────────────────────────
 //
 // Runtime wire-format dispatch. Reads the Accept / Content-Type header value and dispatches
-// to whatever format plugin is registered in SerdeFormatRegistry for it — no plugin loaded
-// for that content-type means the format genuinely isn't available, no silent fallback.
+// to whatever format plugin is registered in the global plugin::PluginRegister for it — no plugin
+// loaded for that content-type means the format genuinely isn't available, no silent fallback.
 //
 // To add a new wire format: ship a plugin implementing interfaces::ISerdeFormat; nothing to
 // change here.
@@ -165,14 +107,14 @@ public:
     /**
      * @brief Runs every FieldOptions validation rule on `value`.
      * @note Declared with a deduced return type: the definition lives in :serializer so this
-     * partition need not import :error (which already imports :json_codec).
+     * partition need not import :error (which already imports :serde_facade).
      */
     template<typename T>
     [[nodiscard]] static auto validate(const T& value);
 
     /**
      * @brief Serializes a single value, dispatching to whichever format plugin is registered
-     * in `SerdeFormatRegistry` for `accept`.
+     * in the global `plugin::PluginRegister` for `accept`.
      * @note Any `T` works here, not just `ISerializable` ones — `rfl::to_generic` reduces it
      * to an `rfl::Generic` first (using the `Reflector<T>` specialization `converter.cppm`
      * already provides for `ISerializable` types, or rfl's own native reflection otherwise),
@@ -190,8 +132,7 @@ public:
     template<typename T>
     [[nodiscard]] static std::vector<std::byte> serialize(std::string_view accept, const T& value)
     {
-        auto* registry = SerdeFormatRegistry::get_active();
-        auto* format = registry != nullptr ? registry->find(accept) : nullptr;
+        auto* format = find_serde_format(accept);
         if (format == nullptr) {
             return serialize_error(accept, std::format("no format plugin loaded for '{}'", accept));
         }
@@ -204,7 +145,7 @@ public:
 
     /**
      * @brief Deserializes raw bytes into T, dispatching to whichever format plugin is
-     * registered in `SerdeFormatRegistry` for `content_type`.
+     * registered in the global `plugin::PluginRegister` for `content_type`.
      * @tparam T the type being decoded into.
      * @param content_type the wire content-type (e.g. a Content-Type header value) used to
      * pick which registered format's `decode` runs.
@@ -219,8 +160,7 @@ public:
     [[nodiscard]] static std::expected<T, std::string>
     deserialize(std::string_view content_type, std::string_view data)
     {
-        auto* registry = SerdeFormatRegistry::get_active();
-        auto* format = registry != nullptr ? registry->find(content_type) : nullptr;
+        auto* format = find_serde_format(content_type);
         if (format == nullptr) {
             return std::unexpected{std::format("no format plugin loaded for '{}'", content_type)};
         }
@@ -323,8 +263,7 @@ public:
     [[nodiscard]] static std::expected<Value, std::string>
     decode_generic(std::string_view content_type, std::string_view data)
     {
-        auto* registry = SerdeFormatRegistry::get_active();
-        auto* format = registry != nullptr ? registry->find(content_type) : nullptr;
+        auto* format = find_serde_format(content_type);
         if (format == nullptr) {
             return std::unexpected{std::format("no format plugin loaded for '{}'", content_type)};
         }
@@ -332,7 +271,7 @@ public:
     }
 
     /**
-     * @brief JSON-encodes `value` directly via `rfl::json::write` — always JSON, no registry
+     * @brief JSON-encodes `value` directly via `rfl::json::write` — always JSON, no plugin
      * lookup, no `accept` parameter. For callers that need JSON specifically as an internal
      * storage/embedding format (e.g. `Cache::cache_value`, `connector::Sql`'s
      * `json_populate_record` payloads) rather than a content-negotiated wire format; those
@@ -382,8 +321,8 @@ public:
  * actually parse or represent is rejected up front with the right status instead of being run
  * and then handed a success status carrying a `{"error":...}` body it couldn't serialize.
  *
- * Two checks, exact-match against `SerdeFormatRegistry` (no wildcard/fallback — the server only
- * speaks the formats a plugin registered):
+ * Two checks, exact-match against the registered serde plugins (no wildcard/fallback — the server
+ * only speaks the formats a plugin registered):
  *   - inbound: if the request carries a body, its `Content-Type` must name a registered format,
  *     else `415 Unsupported Media Type`;
  *   - outbound: the `Accept` header must name a registered format, else `406 Not Acceptable`
@@ -392,7 +331,7 @@ public:
  * `execute_wrapping`) skips the handler entirely. On a clean match it calls `next` to continue.
  *
  * Must be a plain free function: `interfaces::MiddlewareFn` is a function pointer, so this
- * can't capture — it reads the process-global `SerdeFormatRegistry::get_active()` instead.
+ * can't capture — it reads the process-global `plugin::PluginRegister` instead.
  * @param req the inbound request; its `content-type`/`accept` headers and body are read.
  * @param res the response — set to 415/406 with an error body on a rejection.
  * @param next the continuation into the rest of dispatch; called only on the accept path.
@@ -405,12 +344,9 @@ inline void content_negotiation_middleware(
     std::function<void()> send
 )
 {
-    auto* registry = SerdeFormatRegistry::get_active();
-
     // inbound body format — only meaningful when there actually is a body to parse
     auto content_type = req.find_header("content-type");
-    if (!req.get_body().empty() &&
-        (registry == nullptr || registry->find(content_type) == nullptr)) {
+    if (!req.get_body().empty() && find_serde_format(content_type) == nullptr) {
         res.set_body(
             Ser::serialize_error(
                 content_type,
@@ -424,7 +360,7 @@ inline void content_negotiation_middleware(
 
     // outbound response format
     auto accept = req.find_header("accept");
-    if (registry == nullptr || registry->find(accept) == nullptr) {
+    if (find_serde_format(accept) == nullptr) {
         res.set_body(
             Ser::serialize_error(
                 accept,

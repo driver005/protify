@@ -1,9 +1,10 @@
+#include <congelado/c_plugin.h>
 #include <gtest/gtest.h>
-
 #include <rfl/json.hpp>
 
 import std;
 import interfaces;
+import plugin_register;
 import serde;
 
 namespace serde::test_support {
@@ -110,54 +111,47 @@ public:
     }
 };
 
-TEST(SerdeFormatRegistry, FindReturnsNullptrWhenNoFormatIsRegistered)
+TEST(PluginRegister, EmptyRegisterHasNoSerdeFormats)
 {
-    serde::SerdeFormatRegistry registry;
+    plugin::PluginRegister::instance().clear();
 
-    EXPECT_EQ(registry.find("application/json"), nullptr);
+    EXPECT_TRUE(
+        plugin::PluginRegister::instance().all_with_capability(CONGELADO_CAP_SERDE).empty()
+    );
 }
 
-TEST(SerdeFormatRegistry, AddFormatRegistersFindableFormat)
+TEST(PluginRegister, SetInterfaceRegistersCapabilityHandle)
 {
-    serde::SerdeFormatRegistry registry;
-    registry.add_format(std::make_shared<serde::test_support::MockJsonFormat>());
+    plugin::PluginRegister::instance().clear();
+    serde::test_support::MockJsonFormat format;
 
-    EXPECT_NE(registry.find("application/json"), nullptr);
-    EXPECT_EQ(registry.find("application/toml"), nullptr);
+    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
+
+    EXPECT_EQ(plugin::PluginRegister::instance().find_capability(CONGELADO_CAP_SERDE), &format);
+    EXPECT_EQ(
+        plugin::PluginRegister::instance().all_with_capability(CONGELADO_CAP_SERDE).size(),
+        1U
+    );
+
+    plugin::PluginRegister::instance().clear();
 }
 
-TEST(SerdeFormatRegistry, AddNullFormatIsANoOp)
+TEST(PluginRegister, RemoveDropsEntry)
 {
-    serde::SerdeFormatRegistry registry;
-    registry.add_format(nullptr);
+    plugin::PluginRegister::instance().clear();
+    serde::test_support::MockJsonFormat format;
+    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
 
-    EXPECT_TRUE(registry.get_formats().empty());
-}
+    plugin::PluginRegister::instance().remove("mock-json");
 
-TEST(SerdeFormatRegistry, GetFormatsReflectsRegistrationCount)
-{
-    serde::SerdeFormatRegistry registry;
-    registry.add_format(std::make_shared<serde::test_support::MockJsonFormat>());
-
-    EXPECT_EQ(registry.get_formats().size(), 1U);
-}
-
-TEST(SerdeFormatRegistry, ActivePointerRoundTripsIncludingClearingWithNullptr)
-{
-    serde::SerdeFormatRegistry registry;
-
-    EXPECT_EQ(serde::SerdeFormatRegistry::get_active(), nullptr);
-
-    serde::SerdeFormatRegistry::set_active(&registry);
-    EXPECT_EQ(serde::SerdeFormatRegistry::get_active(), &registry);
-
-    serde::SerdeFormatRegistry::set_active(nullptr);
-    EXPECT_EQ(serde::SerdeFormatRegistry::get_active(), nullptr);
+    EXPECT_TRUE(
+        plugin::PluginRegister::instance().all_with_capability(CONGELADO_CAP_SERDE).empty()
+    );
 }
 
 TEST(Ser, SerializeReturnsErrorPayloadWhenNoFormatRegistered)
 {
-    serde::SerdeFormatRegistry::set_active(nullptr);
+    plugin::PluginRegister::instance().clear();
 
     auto bytes = serde::Ser::serialize("application/json", std::string{"hi"});
     std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
@@ -168,20 +162,20 @@ TEST(Ser, SerializeReturnsErrorPayloadWhenNoFormatRegistered)
 
 TEST(Ser, SerializeDispatchesToRegisteredFormatEncode)
 {
-    serde::SerdeFormatRegistry registry;
-    registry.add_format(std::make_shared<serde::test_support::MockJsonFormat>());
-    serde::SerdeFormatRegistry::set_active(&registry);
+    plugin::PluginRegister::instance().clear();
+    serde::test_support::MockJsonFormat format;
+    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
 
     auto bytes = serde::Ser::serialize("application/json", std::string{"hi"});
     std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 
     EXPECT_EQ(text, R"("hi")");
-    serde::SerdeFormatRegistry::set_active(nullptr);
+    plugin::PluginRegister::instance().clear();
 }
 
 TEST(Ser, DeserializeReturnsErrorWhenNoFormatRegistered)
 {
-    serde::SerdeFormatRegistry::set_active(nullptr);
+    plugin::PluginRegister::instance().clear();
 
     auto result = serde::Ser::deserialize<std::string>("application/json", R"("hi")");
 
@@ -190,21 +184,20 @@ TEST(Ser, DeserializeReturnsErrorWhenNoFormatRegistered)
 
 TEST(Ser, DeserializeDispatchesToRegisteredFormatDecode)
 {
-    serde::SerdeFormatRegistry registry;
-    registry.add_format(std::make_shared<serde::test_support::MockJsonFormat>());
-    serde::SerdeFormatRegistry::set_active(&registry);
+    plugin::PluginRegister::instance().clear();
+    serde::test_support::MockJsonFormat format;
+    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
 
     auto result = serde::Ser::deserialize<std::string>("application/json", R"("hi")");
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(*result, "hi");
 
-    serde::SerdeFormatRegistry::set_active(nullptr);
+    plugin::PluginRegister::instance().clear();
 }
 
 TEST(Ser, FromMapPopulatesFieldsPresentInInputMap)
 {
-    auto result =
-        serde::Ser::from_map<serde::test_support::CoreTestRecord>({{"id", "abc123"}});
+    auto result = serde::Ser::from_map<serde::test_support::CoreTestRecord>({{"id", "abc123"}});
 
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->get_id(), "abc123");

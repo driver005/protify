@@ -42,7 +42,6 @@ extern "C"
 #define CONGELADO_SERVICE_CRON              109u
 #define CONGELADO_SERVICE_OPENAPI           110u
 #define CONGELADO_SERVICE_PROTOCOL          111u
-#define CONGELADO_SERVICE_SERDE             112u
 
     typedef struct
     {

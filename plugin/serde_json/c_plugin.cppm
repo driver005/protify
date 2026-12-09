@@ -7,45 +7,10 @@ export module serde_json_plugin;
 
 import std;
 import interfaces;
-import serde;
 
 namespace {
 
-class JsonFormat final : public interfaces::ISerdeFormat
-{
-public:
-    [[nodiscard]] std::string_view content_type() const noexcept override
-    {
-        return "application/json";
-    }
-
-    [[nodiscard]] std::string_view format_name() const noexcept override
-    {
-        return "json";
-    }
-
-    [[nodiscard]] std::expected<std::string, std::string>
-    encode(const rfl::Generic& value) const override
-    {
-        try {
-            return rfl::json::write(value);
-        } catch (const std::exception& error) {
-            return std::unexpected(error.what());
-        }
-    }
-
-    [[nodiscard]] std::expected<rfl::Generic, std::string>
-    decode(std::string_view data) const override
-    {
-        auto result = rfl::json::read<rfl::Generic>(std::string{data});
-        if (!result) {
-            return std::unexpected(std::string{result.error().what()});
-        }
-        return std::move(*result);
-    }
-};
-
-class JsonSerdePlugin final : public plugin::CppPlugin
+class JsonSerdePlugin final : public plugin::CppPlugin, public interfaces::ISerdeFormat
 {
 public:
     static std::string_view plugin_name()
@@ -78,29 +43,61 @@ public:
         return plugin_capabilities();
     }
 
-    std::int32_t on_ready() override
+    // ─── interfaces::ISerdeFormat ────────────────────────────────────────────
+
+    [[nodiscard]] std::string_view content_type() const noexcept override
     {
-        auto* registry = static_cast<serde::SerdeFormatRegistry*>(service(CONGELADO_SERVICE_SERDE));
-        if (registry == nullptr) {
-            return -1;
-        }
-        registry->add_format(std::make_shared<JsonFormat>());
-        return 0;
+        return "application/json";
     }
 
-private:
-    [[nodiscard]] void* service(std::uint32_t id) const
+    [[nodiscard]] std::string_view format_name() const noexcept override
     {
-        const auto* host = this->host();
-        if (host == nullptr) {
-            return nullptr;
+        return "json";
+    }
+
+    [[nodiscard]] std::expected<std::string, std::string>
+    encode(const rfl::Generic& value) const override
+    {
+        try {
+            return rfl::json::write(value);
+        } catch (const std::exception& error) {
+            return std::unexpected(error.what());
         }
-        CongeladoValue out{};
-        if (host->service_call(host->ctx, id, 0, nullptr, 0, &out) != 0 ||
-            out.tag != CONGELADO_VALUE_HANDLE) {
-            return nullptr;
+    }
+
+    [[nodiscard]] std::expected<rfl::Generic, std::string>
+    decode(std::string_view data) const override
+    {
+        auto result = rfl::json::read<rfl::Generic>(std::string{data});
+        if (!result) {
+            return std::unexpected(std::string{result.error().what()});
         }
-        return out.ptr;
+        return std::move(*result);
+    }
+
+    // ─── plugin ABI ──────────────────────────────────────────────────────────
+
+    /**
+     * @brief Operation 0 hands the host this plugin's capability interface.
+     *
+     * `PluginRuntime` stores that handle in the process-wide `PluginRegister`, keyed by the
+     * plugin's capability bits. The pointer is converted to `ISerdeFormat*` inside the plugin
+     * image (where the multiple-inheritance offset is known), never on the host side.
+     */
+    std::int32_t call(
+        std::uint32_t operation,
+        const CongeladoValue* /*args*/,
+        std::size_t /*arg_count*/,
+        CongeladoValue* out
+    ) override
+    {
+        if (operation != 0 || out == nullptr) {
+            return -1;
+        }
+        out->tag = CONGELADO_VALUE_HANDLE;
+        out->flags = 0;
+        out->ptr = static_cast<interfaces::ISerdeFormat*>(this);
+        return 0;
     }
 };
 

@@ -11,7 +11,6 @@ import config;
 import telemetry;
 import router;
 import contract;
-import serde;
 import io_base_leverage;
 import plugin_host_services;
 import plugin_runtime;
@@ -45,7 +44,6 @@ public:
         m_thread_pool.emplace(m_contract_group, THREADS);
 
         telemetry::LoggerRegistry::set_active(&m_logger_registry);
-        serde::SerdeFormatRegistry::set_active(&m_serde_registry);
         telemetry::TracerRegistry::set_active(&m_tracer_registry);
         telemetry::MeterRegistry::set_active(&m_meter_registry);
         telemetry::LogRecordRegistry::set_active(&m_log_record_registry);
@@ -75,7 +73,6 @@ public:
         m_host.bind_handle(CONGELADO_SERVICE_CONTRACT_REGISTRY, &m_contract_registry);
         m_host.bind_handle(CONGELADO_SERVICE_LEVERAGER, &m_leverager);
         m_host.bind_handle(CONGELADO_SERVICE_CONFIG, &m_config);
-        m_host.bind_handle(CONGELADO_SERVICE_SERDE, &m_serde_registry);
 
         install_health_route();
     }
@@ -120,12 +117,10 @@ public:
             return;
         }
         m_stopped = true;
-        m_serde_registry.clear();
         m_plugins->shutdown();
         m_thread_pool.reset();
         m_log_record_registry.clear();
         telemetry::LoggerRegistry::set_active(nullptr);
-        serde::SerdeFormatRegistry::set_active(nullptr);
         telemetry::TracerRegistry::set_active(nullptr);
         telemetry::MeterRegistry::set_active(nullptr);
         telemetry::LogRecordRegistry::set_active(nullptr);
@@ -206,7 +201,6 @@ private:
     config::Config m_config;
     router::RouterContext<> m_router;
     telemetry::LoggerRegistry m_logger_registry;
-    serde::SerdeFormatRegistry m_serde_registry;
     telemetry::TracerRegistry m_tracer_registry;
     telemetry::MeterRegistry m_meter_registry;
     telemetry::LogRecordRegistry m_log_record_registry;

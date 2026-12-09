@@ -9,6 +9,13 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+cc_library(
+    name = "plugin_abi",
+    hdrs = ["include/congelado/c_plugin.h"],
+    includes = ["include/plugin"],
+    visibility = ["//visibility:public"],
+)
+
 # Plugin base classes and CONGELADO_CAP_* helpers, used by every plugin backend.
 
 congelado_module_library(
@@ -43,6 +50,13 @@ congelado_module_library(
 
 
 congelado_module_library(
+    name = "plugin_register",
+    primary_interface = "register.cppm",
+    copts = congelado_cxx26_copts(),
+    visibility = ["//visibility:public"],
+)
+
+congelado_module_library(
     name = "plugin_runtime",
     primary_interface = "runtime.cppm",
     hdrs = ["include/congelado/c_plugin.h"],
@@ -50,6 +64,7 @@ congelado_module_library(
     deps = [
         ":plugin_host_services",
         ":plugin_loader",
+        ":plugin_register",
         "//include/config:config",
     ],
     visibility = ["//visibility:public"],
@@ -67,7 +82,6 @@ congelado_module_library(
         "//include/contract:contract",
         "//include/telemetry:telemetry",
         "//include/router:router",
-        "//include/serde:serde",
         "//include/interfaces:interfaces",
         "//include/io/base/leverage:io_base_leverage",
     ],

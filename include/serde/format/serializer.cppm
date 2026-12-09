@@ -9,7 +9,7 @@ import std;
 import interfaces;
 import serde_core;
 import serde_model;
-import :json_codec;
+import :serde_facade;
 import :error;
 
 namespace serializer_detail {
@@ -567,7 +567,7 @@ public:
 };
 
 // ─── Ser facade validation ────────────────────────────────────────────────────
-// Declared in :json_codec with a deduced return type (that partition cannot import
+// Declared in :serde_facade with a deduced return type (that partition cannot import
 // :error without a cycle); defined here where AppError is reachable.
 
 template<typename T>

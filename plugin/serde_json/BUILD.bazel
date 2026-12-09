@@ -9,7 +9,6 @@ cc_library(
     deps = [
         "//include/interfaces:interfaces",
         "//include/plugin:plugin_cpp",
-        "//include/serde:serde",
         "@reflect_cpp//:reflect-cpp",
         "@system_libstdcxx//:std",
     ],

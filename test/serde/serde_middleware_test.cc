@@ -1,10 +1,11 @@
+#include <congelado/c_plugin.h>
 #include <gtest/gtest.h>
-
 #include <rfl/json.hpp>
 
 import std;
 import interfaces;
 import io_layer_http2;
+import plugin_register;
 import serde;
 
 namespace serde::test_support {
@@ -44,7 +45,7 @@ public:
 
 TEST(ContentNegotiationMiddleware, RejectsUnregisteredContentTypeAs415)
 {
-    serde::SerdeFormatRegistry::set_active(nullptr);
+    plugin::PluginRegister::instance().clear();
 
     io::layer::http2::HttpRequest req{1};
     io::layer::http2::HttpResponse res{1};
@@ -74,9 +75,9 @@ TEST(ContentNegotiationMiddleware, RejectsUnregisteredContentTypeAs415)
 
 TEST(ContentNegotiationMiddleware, RejectsUnregisteredAcceptAs406)
 {
-    serde::SerdeFormatRegistry registry;
-    registry.add_format(std::make_shared<serde::test_support::MockJsonFormat>());
-    serde::SerdeFormatRegistry::set_active(&registry);
+    plugin::PluginRegister::instance().clear();
+    serde::test_support::MockJsonFormat format;
+    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
 
     io::layer::http2::HttpRequest req{1};
     io::layer::http2::HttpResponse res{1};
@@ -101,14 +102,14 @@ TEST(ContentNegotiationMiddleware, RejectsUnregisteredAcceptAs406)
     EXPECT_TRUE(send_called);
     EXPECT_EQ(res.get_status(), interfaces::io::types::Status::NOT_ACCEPTABLE);
 
-    serde::SerdeFormatRegistry::set_active(nullptr);
+    plugin::PluginRegister::instance().clear();
 }
 
 TEST(ContentNegotiationMiddleware, CallsNextWhenBodylessRequestHasRegisteredAccept)
 {
-    serde::SerdeFormatRegistry registry;
-    registry.add_format(std::make_shared<serde::test_support::MockJsonFormat>());
-    serde::SerdeFormatRegistry::set_active(&registry);
+    plugin::PluginRegister::instance().clear();
+    serde::test_support::MockJsonFormat format;
+    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
 
     io::layer::http2::HttpRequest req{1};
     io::layer::http2::HttpResponse res{1};
@@ -127,5 +128,5 @@ TEST(ContentNegotiationMiddleware, CallsNextWhenBodylessRequestHasRegisteredAcce
 
     EXPECT_TRUE(next_called);
 
-    serde::SerdeFormatRegistry::set_active(nullptr);
+    plugin::PluginRegister::instance().clear();
 }

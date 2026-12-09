@@ -8,13 +8,14 @@ export module plugin_runtime;
 import std;
 import plugin_loader;
 import plugin_host_services;
+import plugin_register;
 import config;
 
 export namespace plugin {
 
 class PluginInfo
 {
-    public:
+public:
     std::string stem{};
     std::string path{};
     std::string name{};
@@ -49,7 +50,8 @@ public:
 
         std::vector<std::filesystem::path> paths;
         if (recursive) {
-            for (const auto& entry: std::filesystem::recursive_directory_iterator(directory, error)) {
+            for (const auto& entry:
+                 std::filesystem::recursive_directory_iterator(directory, error)) {
                 if (entry.is_regular_file() && is_shared_library(entry.path())) {
                     paths.push_back(entry.path());
                 }
@@ -91,11 +93,9 @@ public:
                 }
             );
             m_loaded.push_back(
-                std::make_unique<Loaded>(
-                    Loaded{
-                        .loader = std::move(loader),
-                    }
-                )
+                std::make_unique<Loaded>(Loaded{
+                    .loader = std::move(loader),
+                })
             );
             ++loaded;
         }
@@ -118,17 +118,13 @@ public:
                 continue;
             }
             auto config = make_config(m_plugins[i]);
-            loaded.instance = vtable->create(
-                m_host->vtable(),
-                config.has_value() ? &*config : nullptr
-            );
+            loaded.instance =
+                vtable->create(m_host->vtable(), config.has_value() ? &*config : nullptr);
             if (loaded.instance == nullptr) {
-                std::println(
-                    stderr,
-                    "[plugin] create failed for '{}'",
-                    m_plugins[i].stem
-                );
+                std::println(stderr, "[plugin] create failed for '{}'", m_plugins[i].stem);
+                continue;
             }
+            register_loaded(m_plugins[i], loaded);
         }
 
         // Route-registering plugins must run before protocol plugins, because the
@@ -139,17 +135,12 @@ public:
                 if (loaded.instance == nullptr) {
                     continue;
                 }
-                const bool is_protocol =
-                    (m_plugins[i].capabilities & CONGELADO_CAP_PROTOCOL) != 0;
+                const bool is_protocol = (m_plugins[i].capabilities & CONGELADO_CAP_PROTOCOL) != 0;
                 if (is_protocol != protocol_pass) {
                     continue;
                 }
                 if (loaded.loader.vtable()->on_ready(loaded.instance) != 0) {
-                    std::println(
-                        stderr,
-                        "[plugin] on_ready failed for '{}'",
-                        m_plugins[i].stem
-                    );
+                    std::println(stderr, "[plugin] on_ready failed for '{}'", m_plugins[i].stem);
                 }
             }
         }
@@ -171,13 +162,15 @@ public:
                 loaded.loader.vtable()->on_shutdown(loaded.instance);
             }
         }
-        for (auto it = m_loaded.rbegin(); it != m_loaded.rend(); ++it) {
-            auto& loaded = **it;
+        for (std::size_t i = m_loaded.size(); i-- > 0;) {
+            auto& loaded = *m_loaded[i];
             if (loaded.instance != nullptr && loaded.loader.vtable() != nullptr) {
+                PluginRegister::instance().remove(m_plugins[i].name);
                 loaded.loader.vtable()->destroy(loaded.instance);
                 loaded.instance = nullptr;
             }
         }
+        PluginRegister::instance().clear();
     }
 
     [[nodiscard]] std::span<const PluginInfo> plugins() const noexcept
@@ -230,13 +223,7 @@ public:
             if (loaded.instance == nullptr || loaded.loader.vtable() == nullptr) {
                 return -1;
             }
-            return loaded.loader.vtable()->call(
-                loaded.instance,
-                operation,
-                args,
-                arg_count,
-                out
-            );
+            return loaded.loader.vtable()->call(loaded.instance, operation, args, arg_count, out);
         }
         return -1;
     }
@@ -244,10 +231,45 @@ public:
 private:
     class Loaded
     {
-        public:
+    public:
         PluginLoader loader;
         void* instance{nullptr};
     };
+
+    /**
+     * @brief Publishes a created plugin in the one process-wide `PluginRegister`.
+     *
+     * The plugin's capability interface is asked for through ABI operation 0, so the
+     * multiple-inheritance pointer adjustment happens inside the plugin image where the
+     * concrete type is known. Plugins that do not expose an interface are still registered
+     * with their raw instance.
+     */
+    static void register_loaded(const PluginInfo& info, Loaded& loaded)
+    {
+        if (loaded.instance == nullptr) {
+            return;
+        }
+
+        void* handle = loaded.instance;
+        CongeladoValue out{};
+        if (loaded.loader.vtable() != nullptr &&
+            loaded.loader.vtable()->call(loaded.instance, 0, nullptr, 0, &out) == 0 &&
+            out.tag == CONGELADO_VALUE_HANDLE && out.ptr != nullptr) {
+            handle = out.ptr;
+        }
+
+        PluginEntry entry{};
+        entry.name = info.name.empty() ? info.stem : info.name;
+        entry.version = info.version;
+        entry.capabilities = info.capabilities;
+        entry.instance = loaded.instance;
+        for (std::uint32_t bit = 1; bit != 0; bit <<= 1) {
+            if ((info.capabilities & bit) != 0) {
+                entry.interfaces[bit] = handle;
+            }
+        }
+        PluginRegister::instance().add(std::move(entry));
+    }
 
     [[nodiscard]] static bool is_shared_library(const std::filesystem::path& path)
     {
