@@ -3,6 +3,33 @@ load("//third_party/toolchain:build_defs.bzl", "congelado_cc_test")
 package(default_visibility = ["//visibility:public"])
 
 congelado_cc_test(
+    name = "node",
+    srcs = ["node_test.cc"],
+    deps = [
+        "//include/utils/queue:queue",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "consts",
+    srcs = ["consts_test.cc"],
+    deps = [
+        "//include/utils/queue:queue",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "page",
+    srcs = ["page_test.cc"],
+    deps = [
+        "//include/utils/queue:queue",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
     name = "atomic_list",
     srcs = ["atomic_list_test.cc"],
     deps = [
