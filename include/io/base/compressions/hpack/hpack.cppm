@@ -12,6 +12,7 @@ import interfaces;
 import :shared;
 import :shared_endian;
 import interfaces;
+
 export namespace io::codec::hpack {
 
 enum class HpackFlushReason : bool
@@ -28,20 +29,13 @@ public:
     using FlushCallback = std::function<void(std::span<const std::byte>, HpackFlushReason)>;
 
     /**
-     * @brief Wires up an HPACK encoder over a fixed header list — nothing gets emitted until
-     * operator() actually runs, this constructor just stashes the config. Bet.
-     * @param table the encoding-side dynamic table; entries indexed or inserted while encoding
-     * mutate this table in place, so it must stay in sync with the decoder's view.
-     * @param headers the header entries to encode, in order.
-     * @param max_frame_size the internal buffer's flush threshold in bytes — once `m_buf` fills
-     * up mid-encode, `on_flush` gets called with HpackFlushReason::OVERFLOW.
-     * @param on_flush callback invoked with the buffered bytes whenever the buffer overflows or
-     * encoding finishes (HpackFlushReason::END).
-     * @param use_auto_policy when true, per-field indexing policy is derived from HeaderPolicy::for_name()
-     * (never-index sensitive headers like `cookie`/`authorization`); when false, everything
-     * gets WithIndexing.
-     * @param use_huffman when true, string literals get Huffman-coded; when false, they're
-     * emitted raw.
+     * @brief Configures an encoder over a fixed header list; nothing is emitted yet.
+     * @param table encoding-side table, mutated in place and kept in sync with the decoder.
+     * @param headers header entries to encode, in order.
+     * @param max_frame_size flush threshold for the internal buffer, in bytes.
+     * @param on_flush callback receiving buffered bytes on overflow or at the end.
+     * @param use_auto_policy true derives indexing policy per header name.
+     * @param use_huffman true Huffman-codes string literals.
      */
     explicit HpackEncoder(
         HPackTable& table,
@@ -60,12 +54,7 @@ public:
     {
     }
 
-    /**
-     * @brief Encodes every header entry into the internal buffer, flushing on overflow, then
-     * fires a final END flush with whatever's left over — this is the whole encode run in one
-     * call. Straight motion, no partial-state footguns since the buffer position resets before
-     * and after.
-     */
+    /** @brief Encodes every header, flushing on overflow and once at the end. */
     void operator()() const
     {
         // Fresh run, fresh buffer — reset the cursor before touching anything.
@@ -81,12 +70,8 @@ public:
 
 private:
     /**
-     * @brief Pushes a single encoded byte into the internal buffer, auto-flushing (with
-     * HpackFlushReason::OVERFLOW) the instant the buffer hits `m_flush_size` — this is the one
-     * choke point every encode_* helper drains through, so buffer bounds never actually get
-     * violated. `m_buf` is fixed at 16384 bytes; `m_flush_size` just has to stay at or under
-     * that or you're cooked.
-     * @param byte the single byte to append.
+     * @brief Appends one byte, flushing as soon as the buffer fills.
+     * @param byte byte to append.
      */
     void emit(std::byte byte) const
     {
@@ -101,10 +86,9 @@ private:
     }
 
     /**
-     * @brief Feeds every byte of a range through emit(), one at a time — the shared plumbing
-     * every encode_* helper below rides on top of.
-     * @tparam R the range type; must yield std::byte elements.
-     * @param range the byte range to drain into the buffer.
+     * @brief Feeds a byte range through `emit()`, one byte at a time.
+     * @tparam R byte range type.
+     * @param range bytes to drain.
      */
     template<typename R>
     void drain(R&& range) const
@@ -119,10 +103,9 @@ private:
     }
 
     /**
-     * @brief Reinterprets a string_view's chars as a lazy range of std::byte, no copy involved
-     * — just a views::transform over the same backing storage.
-     * @param view the string to view as bytes.
-     * @return a lazy byte range over `view`'s characters.
+     * @brief Views a string's characters as bytes, no copy.
+     * @param view string to view.
+     * @return lazy byte range over the same storage.
      */
     [[nodiscard]] static auto string_view_to_byte(std::string_view view) noexcept
     {
@@ -135,10 +118,9 @@ private:
     }
 
     /**
-     * @brief Wraps a string literal in HPACK's string encoding (RFC 7541 §5.2) — length prefix
-     * plus the raw or Huffman-coded payload, picked by `m_use_huffman`.
-     * @param view the string literal to encode.
-     * @return a lazy range of the encoded bytes (length prefix + payload), ready to drain().
+     * @brief Encodes a string as an HPACK string (RFC 7541 §5.2).
+     * @param view literal to encode.
+     * @return lazy range of length prefix and payload.
      */
     // FIXME(clang-tidy): bugprone-exception-escape — returns a lazy views::transform +
     // EncodeStringAdaptor pipeline; not confident every path through the adaptor's
@@ -151,10 +133,8 @@ private:
     }
 
     /**
-     * @brief Emits an Indexed Field representation (RFC 7541 §6.1, pattern `1xxxxxxx`) — a
-     * single integer, no value string needed, since both name and value already live in a
-     * table.
-     * @param idx the 1-based unified table index the field is fully found at.
+     * @brief Emits an indexed field (RFC 7541 §6.1).
+     * @param idx 1-based unified table index.
      */
     void encode_indexed(UInt idx) const
     {
@@ -167,12 +147,9 @@ private:
     }
 
     /**
-     * @brief Emits a Literal Header Field with Incremental Indexing, name-indexed form
-     * (RFC 7541 §6.2.1, pattern `01xxxxxx`) — the name comes from an existing table entry, the
-     * value's a fresh literal, and the resulting pair gets inserted into the dynamic table so
-     * later fields can reference it as a full match.
-     * @param idx the 1-based unified table index the name is found at.
-     * @param value the header value to encode as a literal and index.
+     * @brief Emits an incremental-indexing literal with an indexed name.
+     * @param idx 1-based unified index of the name.
+     * @param value literal value, also inserted into the table.
      */
     void encode_incremental(UInt idx, std::string_view value) const
     {
@@ -198,11 +175,9 @@ private:
     }
 
     /**
-     * @brief Emits a Literal Header Field with Incremental Indexing, new-name form
-     * (RFC 7541 §6.2.1, pattern `01000000`) — both name and value are fresh literals, and the
-     * pair gets inserted into the dynamic table for future reuse.
-     * @param name the header name to encode as a literal and index.
-     * @param value the header value to encode as a literal and index.
+     * @brief Emits an incremental-indexing literal with a new name.
+     * @param name literal name, inserted into the table.
+     * @param value literal value, inserted into the table.
      */
     void encode_incremental_new(std::string_view name, std::string_view value) const
     {
@@ -224,11 +199,9 @@ private:
     }
 
     /**
-     * @brief Emits a Literal Header Field without Indexing, name-indexed form
-     * (RFC 7541 §6.2.2, pattern `0000xxxx`) — no dynamic table mutation, this field's lowkey
-     * not worth caching (one-off values, typically).
-     * @param idx the 1-based unified table index the name is found at.
-     * @param value the header value to encode as a literal.
+     * @brief Emits an unindexed literal with an indexed name.
+     * @param idx 1-based unified index of the name.
+     * @param value literal value; the table stays untouched.
      */
     void encode_without_indexing(UInt idx, std::string_view value) const
     {
@@ -245,10 +218,9 @@ private:
     }
 
     /**
-     * @brief Emits a Literal Header Field without Indexing, new-name form (RFC 7541 §6.2.2,
-     * pattern `00000000`) — fresh name and value, neither gets cached in the dynamic table.
-     * @param name the header name to encode as a literal.
-     * @param value the header value to encode as a literal.
+     * @brief Emits an unindexed literal with a new name.
+     * @param name literal name.
+     * @param value literal value; the table stays untouched.
      */
     void encode_without_indexing_new(std::string_view name, std::string_view value) const
     {
@@ -266,13 +238,9 @@ private:
     }
 
     /**
-     * @brief Emits a Literal Header Field Never Indexed, name-indexed form (RFC 7541 §6.2.3,
-     * pattern `0001xxxx`) — same wire shape as encode_without_indexing but flagged so
-     * intermediaries must forward it unindexed too. This is the encoding path for sensitive
-     * headers like `authorization`/`cookie` that HeaderPolicy::for_name() flags — no cap, don't skip this
-     * for secrets.
-     * @param idx the 1-based unified table index the name is found at.
-     * @param value the header value to encode as a literal.
+     * @brief Emits a never-indexed literal with an indexed name.
+     * @param idx 1-based unified index of the name.
+     * @param value sensitive literal value; intermediaries must not index it.
      */
     void encode_never_indexed(UInt idx, std::string_view value) const
     {
@@ -289,11 +257,9 @@ private:
     }
 
     /**
-     * @brief Emits a Literal Header Field Never Indexed, new-name form (RFC 7541 §6.2.3,
-     * pattern `00010000`) — fresh name and value, both flagged never-index for sensitive data
-     * that shouldn't get cached anywhere along the chain.
-     * @param name the header name to encode as a literal.
-     * @param value the header value to encode as a literal.
+     * @brief Emits a never-indexed literal with a new name.
+     * @param name sensitive literal name.
+     * @param value sensitive literal value; never cached anywhere.
      */
     void encode_never_indexed_new(std::string_view name, std::string_view value) const
     {
@@ -311,11 +277,8 @@ private:
     }
 
     /**
-     * @brief Splits a `cookie` header's crumbs on `"; "` and encodes each one as its own
-     * separate `cookie` field — RFC 7541 §7.2.1's recommended cookie-splitting so individual
-     * crumbs can be indexed and reused independently instead of the whole cookie string having
-     * to match byte-for-byte on every request. Empty crumbs get silently skipped.
-     * @param value the raw, unsplit Cookie header value.
+     * @brief Splits a `cookie` header on `"; "` and encodes each crumb separately.
+     * @param value raw, unsplit cookie value.
      */
     void encode_cookies(std::string_view value) const
     {
@@ -343,16 +306,11 @@ private:
     }
 
     /**
-     * @brief Dispatches a single name/value pair to the right wire representation based on its
-     * EncodePolicy and what search() already found for it — full match goes indexed, name-only
-     * match goes literal-with-indexed-name, no match goes literal-with-new-name. This is the
-     * decision table every field's encoding funnels through.
-     * @param name the header name to encode.
-     * @param value the header value to encode.
-     * @param policy which representation family to use (WithIndexing / WithoutIndexing /
-     * NeverIndexed).
-     * @param result the table search result for `name`/`value`, used to pick indexed vs.
-     * literal forms.
+     * @brief Dispatches one field to the cheapest representation available.
+     * @param name header name to encode.
+     * @param value header value to encode.
+     * @param policy representation family to use.
+     * @param result table search result for the pair.
      */
     void encode_hpack_field(
         std::string_view name,
@@ -396,11 +354,8 @@ private:
     }
 
     /**
-     * @brief Encodes one HeaderEntry end-to-end — resolves its name (translating well-known
-     * Tokens to strings for static fields), special-cases `cookie` to go through
-     * encode_cookies() instead of a normal field encode, then picks an EncodePolicy (auto or
-     * forced WithIndexing) and hands off to encode_hpack_field().
-     * @param entry the header entry (static-token or dynamic-string field) to encode.
+     * @brief Encodes one entry, cookie splitting included.
+     * @param entry entry to encode.
      */
     void encode_entry(const interfaces::io::HeaderEntry& entry) const
     {
@@ -454,9 +409,8 @@ class HpackTableSizeUpdateAdaptor :
 {
 public:
     /**
-     * @brief Wires up a range adaptor that applies a dynamic table size update as a side
-     * effect of encoding it.
-     * @param table the table to resize when the adaptor is invoked.
+     * @brief Binds a table to resize when the adaptor runs.
+     * @param table table to resize.
      */
     explicit HpackTableSizeUpdateAdaptor(HPackTable& table) noexcept :
         m_table{table}
@@ -464,11 +418,9 @@ public:
     }
 
     /**
-     * @brief Resizes `m_table` to `size` and emits the corresponding Dynamic Table Size Update
-     * representation (RFC 7541 §6.3, pattern `001xxxxx`) — table and wire stay in lockstep
-     * since the resize happens right here, no separate call needed.
-     * @param size the new dynamic table max size in bytes.
-     * @return a lazy range of the encoded update bytes.
+     * @brief Resizes the table and emits the matching size update.
+     * @param size new max size in bytes.
+     * @return lazy range of encoded bytes.
      */
     [[nodiscard]] auto operator()(UInt size) const
     {
@@ -495,11 +447,9 @@ class HpackDecoderAdapter :
 {
 public:
     /**
-     * @brief Wires up an HPACK decoder over a fixed table and header sink — decoding writes
-     * headers straight into `target` as it goes, no intermediate buffer of decoded fields.
-     * @param table the decoding-side dynamic table, mutated in place as indexed/literal fields
-     * get inserted.
-     * @param target the request or response that decoded headers get pushed into via add_header().
+     * @brief Binds a decoder to its table and header sink.
+     * @param table decoding-side table, mutated in place.
+     * @param target sink receiving decoded headers.
      */
     explicit HpackDecoderAdapter(HPackTable& table, Target& target) noexcept :
         m_table{table},
@@ -508,14 +458,11 @@ public:
     }
 
     /**
-     * @brief Walks a byte range field-by-field, detecting each representation type and
-     * dispatching to the matching decode_* helper until the whole range is consumed. Every
-     * field push flows straight into `m_request`.
-     * @tparam R a viewable range whose elements are std::byte.
-     * @param range the encoded HPACK byte range to decode.
-     * @return the total number of bytes consumed across all decoded fields.
-     * @throws error::http::DecodeError if a byte's high bits don't match any known HPACK
-     * representation type.
+     * @brief Decodes a whole field block into the target.
+     * @tparam R viewable range of `std::byte`.
+     * @param range encoded bytes to decode.
+     * @return total bytes consumed.
+     * @throws error::http::DecodeError on an unknown representation byte.
      */
     template<std::ranges::viewable_range R>
         requires std::same_as<std::ranges::range_value_t<R>, std::byte>
@@ -586,14 +533,10 @@ public:
 
 private:
     /**
-     * @brief Peeks the first byte of a field to classify its representation type and whether
-     * it's the "new name" variant (literal name follows) versus the "indexed name" variant —
-     * new-name detection works because those forms zero out every bit below the prefix mask,
-     * so `!(byte & ~prefix_mask)` flags it. Doesn't consume anything; that's on the caller.
-     * @tparam R a viewable range whose first element is the representation byte.
-     * @param range the byte range starting at the field to classify.
-     * @return the detected PrefixHelper representation type paired with whether it's the
-     * new-name variant.
+     * @brief Classifies the next field's representation byte.
+     * @tparam R viewable range of bytes.
+     * @param range bytes starting at the field.
+     * @return representation type and whether a new name follows.
      */
     template<std::ranges::viewable_range R>
     [[nodiscard]] std::pair<shared_codec::PrefixHelper, bool> detect(R&& range) const
@@ -615,15 +558,10 @@ private:
     }
 
     /**
-     * @brief Resolves a name-indexed field to its literal value and either indexes it into the
-     * dynamic table (adding it to the request afterward) or just pushes it straight to the
-     * request unindexed — the fork that literal-with-indexing vs.
-     * literal-without-indexing/never-indexed decoding needs.
-     * @tparam Indexable when true, the name/value pair also gets inserted into the dynamic
-     * table before being added to the request; when false, it's added directly with no table
-     * mutation.
-     * @param idx the 1-based unified table index the name is found at; 0 is never valid.
-     * @param value the decoded header value.
+     * @brief Pushes a name-indexed literal, indexing it when asked.
+     * @tparam Indexable true also inserts the pair into the dynamic table.
+     * @param idx 1-based unified name index.
+     * @param value decoded header value.
      * @throws error::http::InvalidIndexError<UInt> if `idx` is 0.
      */
     template<bool Indexable = true>
@@ -657,12 +595,10 @@ private:
     }
 
     /**
-     * @brief Same fork as push_helper(), but for the new-name variants where both name and
-     * value arrived as fresh literals rather than a table lookup.
-     * @tparam Indexable when true, the pair gets inserted into the dynamic table before being
-     * added to the request; when false, it's added directly.
-     * @param name the decoded header name.
-     * @param value the decoded header value.
+     * @brief Pushes a new-name literal, indexing the pair when asked.
+     * @tparam Indexable true also inserts the pair into the dynamic table.
+     * @param name decoded header name.
+     * @param value decoded header value.
      * @throws error::http::EmptyNameError if `name` is empty.
      */
     template<bool Indexable = true>
@@ -689,10 +625,8 @@ private:
     }
 
     /**
-     * @brief Pushes a resolved header entry onto the target, translating well-known Tokens
-     * back to their string form for static fields since the sink deals in strings either way —
-     * bet, no reason to leak the Token enum past this boundary.
-     * @param entry the header entry (static-token or dynamic-string field) to add.
+     * @brief Adds a resolved entry to the target, tokens stringified.
+     * @param entry entry to add.
      */
     void add_field(const interfaces::io::HeaderEntry& entry) const
     {
@@ -717,12 +651,11 @@ private:
 
     // 1xxxxxxx
     /**
-     * @brief Decodes an Indexed Field representation (RFC 7541 §6.1) — a single table index,
-     * pushed straight to the request via add_field(). No cap, simplest field in the format.
-     * @tparam R a viewable range starting at the representation byte.
-     * @param range the byte range to decode from.
-     * @return the number of bytes consumed by the integer.
-     * @throws error::http::InvalidIndexError<UInt> if the decoded index is 0.
+     * @brief Decodes an indexed field (RFC 7541 §6.1).
+     * @tparam R viewable range starting at the representation byte.
+     * @param range bytes to decode.
+     * @return bytes consumed by the index integer.
+     * @throws error::http::InvalidIndexError<UInt> if the index is 0.
      */
     template<std::ranges::viewable_range R>
     [[nodiscard]] std::size_t decode_indexed(R&& range) const
@@ -741,12 +674,10 @@ private:
 
     // 01xxxxxx + value
     /**
-     * @brief Decodes a Literal Header Field with Incremental Indexing, name-indexed form
-     * (RFC 7541 §6.2.1) — table-indexed name plus a literal value, indexed into the dynamic
-     * table via push_helper<true>().
-     * @tparam R a viewable range starting at the representation byte.
-     * @param range the byte range to decode from.
-     * @return the total bytes consumed (index integer + value string).
+     * @brief Decodes an incremental-indexing literal with an indexed name.
+     * @tparam R viewable range starting at the representation byte.
+     * @param range bytes to decode.
+     * @return bytes consumed, index integer plus value string.
      */
     template<std::ranges::viewable_range R>
     [[nodiscard]] std::size_t decode_incremental(R&& range) const
@@ -765,13 +696,10 @@ private:
 
     // 01000000 + name + value
     /**
-     * @brief Decodes a Literal Header Field with Incremental Indexing, new-name form
-     * (RFC 7541 §6.2.1) — both name and value arrive as literals and get indexed together via
-     * push_helper_new<true>().
-     * @tparam R a viewable range starting at the representation byte.
-     * @param range the byte range to decode from.
-     * @return the total bytes consumed (name string + value string, including the leading
-     * prefix byte folded into the name's count).
+     * @brief Decodes an incremental-indexing literal with a new name.
+     * @tparam R viewable range starting at the representation byte.
+     * @param range bytes to decode.
+     * @return bytes consumed, name plus value strings.
      */
     template<std::ranges::viewable_range R>
     [[nodiscard]] std::size_t decode_incremental_new(R&& range) const
@@ -794,17 +722,12 @@ private:
 
     // 0000xxxx / 0001xxxx + value
     /**
-     * @brief Decodes a Literal Header Field without Indexing or Never Indexed, name-indexed
-     * form (RFC 7541 §6.2.2/§6.2.3) — table-indexed name plus a literal value, pushed to the
-     * request unindexed via push_helper<false>(). Shared between both variants since they only
-     * differ in prefix width and semantics, not wire shape.
-     * @tparam Indexable forwarded to push_helper — always false for both callers of this
-     * function.
-     * @tparam R a viewable range starting at the representation byte.
-     * @param range the byte range to decode from.
-     * @param prefix_bits the integer prefix width for the index (4 bits for both variants
-     * here).
-     * @return the total bytes consumed (index integer + value string).
+     * @brief Decodes an unindexed or never-indexed literal with an indexed name.
+     * @tparam Indexable forwarded to `push_helper`, always false here.
+     * @tparam R viewable range starting at the representation byte.
+     * @param range bytes to decode.
+     * @param prefix_bits index prefix width, 4 bits for both variants.
+     * @return bytes consumed, index integer plus value string.
      */
     template<bool Indexable, std::ranges::viewable_range R>
     [[nodiscard]] std::size_t decode_literal(R&& range, std::uint8_t prefix_bits) const
@@ -822,13 +745,11 @@ private:
 
     // 00000000 / 00010000 + name + value
     /**
-     * @brief Decodes a Literal Header Field without Indexing or Never Indexed, new-name form
-     * (RFC 7541 §6.2.2/§6.2.3) — both name and value arrive as literals, pushed to the request
-     * unindexed via push_helper_new<Indexable>().
-     * @tparam Indexable forwarded to push_helper_new — always false for both callers here.
-     * @tparam R a viewable range starting at the representation byte.
-     * @param range the byte range to decode from.
-     * @return the total bytes consumed (name string + value string).
+     * @brief Decodes an unindexed or never-indexed literal with a new name.
+     * @tparam Indexable forwarded to `push_helper_new`, always false here.
+     * @tparam R viewable range starting at the representation byte.
+     * @param range bytes to decode.
+     * @return bytes consumed, name plus value strings.
      */
     template<bool Indexable, std::ranges::viewable_range R>
     [[nodiscard]] std::size_t decode_literal_new(R&& range) const
@@ -849,14 +770,11 @@ private:
 
     // 001xxxxx
     /**
-     * @brief Decodes a Dynamic Table Size Update instruction (RFC 7541 §6.3) and applies it —
-     * the peer is telling us to shrink (or re-grow up to the negotiated max) the decoding
-     * table's byte budget, evicting oldest entries as needed.
-     * @tparam R a viewable range starting at the representation byte.
-     * @param data the byte range to decode from.
-     * @return the number of bytes consumed by the size integer.
-     * @throws error::http::TableSizeError if the requested size exceeds the table's configured
-     * maximum — the peer isn't allowed to grow past what was negotiated.
+     * @brief Applies a dynamic table size update (RFC 7541 §6.3).
+     * @tparam R viewable range starting at the representation byte.
+     * @param data bytes to decode.
+     * @return bytes consumed by the size integer.
+     * @throws error::http::TableSizeError if the size exceeds the negotiated max.
      */
     template<std::ranges::viewable_range R>
     [[nodiscard]] std::size_t decode_table_size_update(R&& data) const
@@ -883,17 +801,13 @@ class Hpack
 {
 public:
     /**
-     * @brief Wires up the top-level HPACK codec facade — separate encoding/decoding tables
-     * since a connection's send and receive directions each track their own dynamic table
-     * state independently, per RFC 7541.
-     * @param decoding_table the dynamic table used when decoding inbound headers.
-     * @param encoding_table the dynamic table used when encoding outbound headers.
-     * @param req the request that decoded headers get written into (server-side inbound).
-     * @param res the response whose headers get encoded on outbound, and the target decoded
-     * headers get written into on the client side (inbound responses).
-     * @param is_server true on a server session (inbound headers decode into `req`); false on a
-     * client session (inbound headers decode into `res`).
-     * @param use_huffman when true, encoded string literals get Huffman-coded.
+     * @brief Builds the codec facade with separate send and receive tables.
+     * @param decoding_table table used for inbound headers.
+     * @param encoding_table table used for outbound headers.
+     * @param req sink for inbound headers on a server.
+     * @param res response whose headers get encoded, and client-side inbound sink.
+     * @param is_server true decodes inbound headers into `req`.
+     * @param use_huffman true Huffman-codes encoded string literals.
      */
     explicit Hpack(
         HPackTable& decoding_table,
@@ -913,15 +827,11 @@ public:
     }
 
     /**
-     * @brief Builds an HpackEncoder over the response's current headers — call the returned
-     * range-adaptor-closure to actually run the encode.
-     * @tparam R unused range parameter (kept for interface symmetry with decode(), the encoder
-     * pulls headers from `m_response` directly).
-     * @param on_flush callback invoked with encoded bytes whenever the internal buffer
-     * overflows or the encode finishes.
-     * @param use_auto_policy when true, indexing policy is auto-derived per header
-     * (never-index sensitive headers); when false, everything is WithIndexing.
-     * @return a configured HpackEncoder, ready to invoke.
+     * @brief Builds an encoder over the response's current headers.
+     * @tparam R unused, kept for symmetry with `decode()`.
+     * @param on_flush callback receiving encoded bytes on flush.
+     * @param use_auto_policy true derives indexing policy per header name.
+     * @return a configured encoder, ready to invoke.
      */
     template<std::ranges::range R>
     [[nodiscard]] auto
@@ -937,12 +847,11 @@ public:
     }
 
     /**
-     * @brief Decodes a full HPACK byte block into the role-appropriate sink — `m_request` on a
-     * server, `m_response` on a client — using the decoding table for index resolution and inserts.
-     * @tparam R a viewable range whose elements are std::byte.
-     * @param data the encoded HPACK bytes to decode.
-     * @return the total number of bytes consumed.
-     * @throws error::http::DecodeError if a representation byte doesn't match any known type.
+     * @brief Decodes a block into the role's sink: request on server, response on client.
+     * @tparam R viewable range of `std::byte`.
+     * @param data encoded bytes to decode.
+     * @return total bytes consumed.
+     * @throws error::http::DecodeError on an unknown representation byte.
      */
     template<std::ranges::viewable_range R>
         requires std::same_as<std::ranges::range_value_t<R>, std::byte>
@@ -963,17 +872,12 @@ public:
     }
 
     /**
-     * @brief Decodes a full HPACK byte block into an arbitrary caller-supplied request instead
-     * of `m_request` — same shared decoding table (so dynamic-table state stays in sync with
-     * the peer regardless of which request object the fields land in), just a different write
-     * target. The seam a claimed HTTP/2 stream's trailers block decodes through, since
-     * `m_request` is already the stream's primary (already-dispatched) request by the time
-     * trailers arrive.
-     * @tparam R a viewable range whose elements are std::byte.
-     * @param target the request to decode the header fields into.
-     * @param data the encoded HPACK bytes to decode.
-     * @return the total number of bytes consumed.
-     * @throws error::http::DecodeError if a representation byte doesn't match any known type.
+     * @brief Decodes a block into a caller-supplied request.
+     * @tparam R viewable range of `std::byte`.
+     * @param target request receiving the decoded fields.
+     * @param data encoded bytes to decode.
+     * @return total bytes consumed.
+     * @throws error::http::DecodeError on an unknown representation byte.
      */
     template<std::ranges::viewable_range R>
         requires std::same_as<std::ranges::range_value_t<R>, std::byte>
@@ -984,10 +888,9 @@ public:
     }
 
     /**
-     * @brief Resizes the encoding table and produces the matching Dynamic Table Size Update
-     * wire bytes so the peer's decoder stays in sync.
-     * @param size the new dynamic table max size in bytes.
-     * @return a lazy range of the encoded update bytes.
+     * @brief Resizes the encoding table and emits the size update bytes.
+     * @param size new max size in bytes.
+     * @return lazy range of encoded bytes.
      */
     [[nodiscard]] auto encode_table_size_update(UInt size)
     {
@@ -1004,7 +907,6 @@ private:
 };
 
 } // namespace io::codec::hpack
-
 
 // export namespace io::codec::hpack {
 // static constexpr std::string COOKIE_SEPARATOR = "; ";

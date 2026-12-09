@@ -10,10 +10,9 @@ class BufferWriter
 {
 public:
     /**
-     * @brief Sets up sizing bounds — starts predicting chunks at `min_size`, never predicts
-     * bigger than `max_size`. Keeps the allocator from going full send on chunk size, bet.
-     * @param min_size the smallest chunk size this writer will ever predict/allocate.
-     * @param max_size the largest chunk size this writer will ever predict/allocate.
+     * @brief Sets the predicted chunk-size bounds.
+     * @param min_size smallest chunk this writer will predict.
+     * @param max_size largest chunk this writer will predict.
      */
     explicit BufferWriter(
         std::size_t min_size = 8ULL * 1'024ULL,
@@ -25,36 +24,22 @@ public:
     {
     }
 
-    /**
-     * @brief Default dtor — the underlying `BufferReader` member cleans itself up.
-     */
+    /** @brief Default destructor; the reader member cleans itself up. */
     ~BufferWriter() = default;
 
-    /**
-     * @brief Deleted — no copying, this owns a live buffer chain.
-     */
+    /** @brief Deleted; the writer owns a live buffer chain. */
     BufferWriter(const BufferWriter&) = delete;
-    /**
-     * @brief Deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     BufferWriter& operator=(const BufferWriter&) = delete;
-    /**
-     * @brief Deleted — not movable either.
-     */
+    /** @brief Deleted; the writer is not movable. */
     BufferWriter(BufferWriter&&) = delete;
-    /**
-     * @brief Deleted, same reasoning as the move ctor.
-     */
+    /** @brief Deleted; same reasoning as the move ctor. */
     BufferWriter& operator=(BufferWriter&&) = delete;
 
     /**
-     * @brief Grabs a writable slot — reuses the current tail node if it's still got room, or
-     * allocates a fresh `BufferNode` sized at the current prediction and appends it otherwise.
-     * @note Whatever comes back is already acquire()'d (either by the fresh append or by the
-     * explicit acquire() on the reused tail) — pair it with notify_read()'s implicit release(),
-     * don't just drop it on the floor or that's a leaked reference, straight L for whoever's
-     * debugging that later.
-     * @return a `NodeReader` slot with room to write into.
+     * @brief Returns a writable slot holding an acquired reference.
+     * @note Pair it with `notify_read()` or `release()`; dropping it leaks the ref.
+     * @return slot with room to write.
      */
     [[nodiscard]] NodeReader* acquire() noexcept
     {
@@ -87,9 +72,8 @@ public:
     }
 
     /**
-     * @brief Pushes an already-built `BufferNode` onto the chain directly, bypassing the
-     * acquire()-then-write flow.
-     * @param node the node to move in and append.
+     * @brief Appends an already-built node, bypassing `acquire()`.
+     * @param node node moved in and appended.
      */
     void push(BufferNode node) noexcept
     {
@@ -105,15 +89,10 @@ public:
     }
 
     /**
-     * @brief Reports back how many bytes actually landed in a slot from acquire(), folding that
-     * into the reader chain's size and releasing the reference acquire() handed out. Also feeds
-     * the size predictor: a full read (`bytes_read == m_current_size`) doubles the next
-     * prediction (clamped), anything less shrinks the prediction down toward what actually got
-     * read — no cap, it's just chasing whatever the last real read looked like.
-     * @note Silently no-ops on a null `node` — safe to call even if acquire() somehow didn't hand
-     * back anything usable.
-     * @param node the slot previously returned by acquire().
-     * @param bytes_read how many bytes actually got written into `node`.
+     * @brief Records bytes written and releases the slot's reference.
+     * @note No-ops on a null `node`.
+     * @param node slot previously returned by `acquire()`.
+     * @param bytes_read bytes actually written into it.
      */
     void notify_read(NodeReader* node, std::size_t bytes_read) noexcept
     {
@@ -138,12 +117,9 @@ public:
     }
 
     /**
-     * @brief Drops the reference acquire() handed out for a slot that ended up carrying no read
-     * (would-block, error). Unlike notify_read() it folds nothing into the chain and leaves the
-     * size predictor untouched — nothing was actually read, so the allocation sizing must not
-     * move.
-     * @note No-ops on a null node, same as notify_read().
-     * @param node the slot previously returned by acquire().
+     * @brief Drops the slot's reference when a read carried nothing.
+     * @note No-ops on a null `node`.
+     * @param node slot previously returned by `acquire()`.
      */
     void release(NodeReader* node) noexcept
     {
@@ -154,8 +130,8 @@ public:
     }
 
     /**
-     * @brief Grabs the current size prediction for the next allocated chunk.
-     * @return the predicted next chunk size, in bytes.
+     * @brief Returns the predicted next chunk size.
+     * @return size in bytes.
      */
     [[nodiscard]] std::size_t get_predicted_size() const noexcept
     {
@@ -163,8 +139,8 @@ public:
     }
 
     /**
-     * @brief Grabs the underlying reader chain this writer feeds into.
-     * @return a mutable reference to the backing `BufferReader`.
+     * @brief Returns the backing reader chain.
+     * @return the reader.
      */
     [[nodiscard]] BufferReader& get_view() noexcept
     {

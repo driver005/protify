@@ -24,32 +24,24 @@ public:
     using OnAcceptCallback = std::move_only_function<void(socket::Socket<Protocol>)>;
 
     /**
-     * @brief Builds a server-side base socket bound to `leverager`'s io context — doesn't
-     * actually bind/listen yet, that's on start()/build().
-     * @param end the endpoint to eventually bind and listen on.
-     * @param leverager the io_uring leverager backing this socket.
+     * @brief Builds a server-side base socket; bind and listen come later.
+     * @param end endpoint to bind and listen on.
+     * @param leverager leverager backing this socket.
      */
     ServerBaseSocket(socket::Endpoint end, Leverager& leverager) :
         m_socket{socket::Socket<Protocol, true>{std::move(end), std::ref(leverager)}} {};
 
-    /**
-     * @brief Default dtor — no special teardown, on_released() handles socket close.
-     */
+    /** @brief Default destructor; `on_released()` closes the socket. */
     ~ServerBaseSocket() override = default;
 
-    /**
-     * @brief Copy ctor deleted — sockets aren't copyable, straight up.
-     */
+    /** @brief Deleted; sockets are not copyable. */
     ServerBaseSocket(const ServerBaseSocket&) = delete;
-    /**
-     * @brief Copy assignment deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     ServerBaseSocket& operator=(const ServerBaseSocket&) = delete;
 
     /**
-     * @brief Move ctor — steals the underlying socket, accept callback, and closed flag off
-     * `other`, leaving it in a moved-from state.
-     * @param other the socket to move from.
+     * @brief Steals socket, callback, and closed flag.
+     * @param other socket moved from.
      */
     ServerBaseSocket(ServerBaseSocket&& other) noexcept :
         m_socket{std::move(other.m_socket)},
@@ -61,8 +53,8 @@ public:
     }
 
     /**
-     * @brief Move assignment — self-assignment guarded, steals `other`'s state.
-     * @param other the socket to move from.
+     * @brief Move-assign, guarding self-assignment.
+     * @param other socket moved from.
      * @return `*this`.
      */
     ServerBaseSocket& operator=(ServerBaseSocket&& other) noexcept
@@ -79,8 +71,7 @@ public:
     };
 
     /**
-     * @brief Points the TLS material at the given files instead of the `./server.crt` /
-     * `./server.key` defaults. Missing files still get minted by `generate_certificate()`.
+     * @brief Points TLS at these files instead of the defaults.
      * @param cert_path PEM certificate chain path.
      * @param key_path PEM private key path.
      */
@@ -91,8 +82,8 @@ public:
     }
 
     /**
-     * @brief Wires the callback invoked every time a new connection gets accepted.
-     * @param on_accept the accept callback.
+     * @brief Sets the accept callback.
+     * @param on_accept accept callback.
      */
     void add_on_accept(OnAcceptCallback on_accept) &
     {
@@ -100,9 +91,8 @@ public:
     }
 
     /**
-     * @brief Validates the accept callback is set, then kicks off start() — bind, listen, TLS
-     * cert generation/load, the whole startup sequence.
-     * @throws std::runtime_error if the accept callback hasn't been set yet.
+     * @brief Validates the accept callback and starts the socket.
+     * @throws std::runtime_error if the callback is unset.
      */
     void build() &
     {
@@ -117,10 +107,8 @@ public:
     }
 
     /**
-     * @brief Runs the actual server bring-up sequence: registers the h2 ALPN proto, flips
-     * non-blocking, binds, starts listening, then generates and loads a TLS cert/key pair.
-     * @warning Cert/key paths are hardcoded (`"./server.crt"`, `"server.key"`) — no way to
-     * configure these from outside right now.
+     * @brief Brings the server up: ALPN, non-blocking, bind, listen, TLS.
+     * @warning Cert and key paths are still hardcoded here.
      */
     void start()
     {
@@ -136,19 +124,15 @@ public:
         m_socket.load_certificate(m_cert_path, m_key_path);
     }
 
-    /**
-     * @brief Marks this socket closed — resume() becomes a permanent no-op after this.
-     */
+    /** @brief Marks the socket closed, making `resume()` a no-op. */
     void set_closed()
     {
         m_closed = true;
     }
 
     /**
-     * @brief Blocks on a sync accept and, if a connection actually landed, flips it non-blocking
-     * and forwards it to `m_on_accept`.
-     * @note A "no connection" accept result is silently swallowed — `accepted_socket` just has
-     * to be truthy for anything to happen, no error gets surfaced for the empty case.
+     * @brief Blocks on an accept and forwards new connections.
+     * @note An empty accept result is silently dropped.
      */
     void accept()
     {
@@ -168,8 +152,8 @@ public:
     }
 
     /**
-     * @brief Runs accept() if this socket isn't closed yet.
-     * @return true if still open and accept() ran, false if closed.
+     * @brief Runs `accept()` while open.
+     * @return true when open, false when closed.
      */
     bool resume()
     {
@@ -192,8 +176,8 @@ public:
     }
 
     /**
-     * @brief Gets this handler's display name for the controller.
-     * @return the fixed string `"ServerBaseSocket - Sync"`.
+     * @brief Returns the handler's display name.
+     * @return `"ServerBaseSocket - Sync"`.
      */
     [[nodiscard]] std::string_view get_name() const noexcept override
     {
@@ -201,9 +185,8 @@ public:
     }
 
     /**
-     * @brief Builds the work callback the controller runs each time this handler's turn comes up
-     * — resume()s and either reschedules or releases based on whether it's still open.
-     * @return the per-execution work callable.
+     * @brief Builds the per-turn work callback.
+     * @return resume-or-release callable.
      */
     shared::WorkerFunction on_execute() override
     {
@@ -219,8 +202,8 @@ public:
     }
 
     /**
-     * @brief Builds the cleanup callback for release — closes the underlying listening socket.
-     * @return the release callback.
+     * @brief Builds the release callback.
+     * @return callback that closes the listening socket.
      */
     shared::ReleaseFunction on_released() noexcept override
     {
@@ -230,46 +213,31 @@ public:
         };
     }
 
-    /**
-     * @brief Gets the listening socket's fd.
-     * @return the fd, read-only.
-     */
+    /** @brief Returns the listening fd. */
     [[nodiscard]] const socket::SOCKET& get_fd() const noexcept
     {
         return m_socket.get().get_fd();
     }
 
-    /**
-     * @brief Gets the listening socket's fd.
-     * @return the fd, mutable.
-     */
+    /** @brief Returns the listening fd. */
     socket::SOCKET& get_fd() noexcept
     {
         return m_socket.get().get_fd();
     }
 
-    /**
-     * @brief Gets the endpoint this socket is bound/listening on.
-     * @return the bound endpoint.
-     */
+    /** @brief Returns the bound endpoint. */
     [[nodiscard]] socket::Endpoint get_endpoint() const noexcept
     {
         return m_socket.get_endpoint();
     }
 
-    /**
-     * @brief Gets the endpoint this socket is bound/listening on.
-     * @return the bound endpoint.
-     */
+    /** @brief Returns the bound endpoint. */
     socket::Endpoint get_endpoint() noexcept
     {
         return m_socket.get_endpoint();
     }
 
-    /**
-     * @brief Gets the endpoint most recently accepted/received on this socket.
-     * @return the received endpoint.
-     */
+    /** @brief Returns the endpoint most recently accepted. */
     socket::Endpoint get_recived_endpoint() noexcept
     {
         return m_socket.get_recived_endpoint();
@@ -288,31 +256,24 @@ class ClientBaseSocket : public shared::HandlerBase
 {
 public:
     /**
-     * @brief Builds a client-side base socket bound to `leverager`'s io context — doesn't
-     * connect yet, that's on start()/build().
-     * @param end the endpoint to eventually connect to.
-     * @param leverager the io_uring leverager backing this socket.
+     * @brief Builds a client-side base socket; connect comes later.
+     * @param end endpoint to connect to.
+     * @param leverager leverager backing this socket.
      */
     ClientBaseSocket(socket::Endpoint end, Leverager& leverager) :
         m_socket{socket::Socket<Protocol, true>{std::move(end), std::ref(leverager)}} {};
 
-    /**
-     * @brief Default dtor — no special teardown, on_released() handles socket close.
-     */
+    /** @brief Default destructor; `on_released()` closes the socket. */
     ~ClientBaseSocket() override = default;
 
-    /**
-     * @brief Copy ctor deleted — sockets aren't copyable.
-     */
+    /** @brief Deleted; sockets are not copyable. */
     ClientBaseSocket(const ClientBaseSocket&) = delete;
-    /**
-     * @brief Copy assignment deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     ClientBaseSocket& operator=(const ClientBaseSocket&) = delete;
 
     /**
-     * @brief Move ctor — steals the underlying socket and closed flag off `other`.
-     * @param other the socket to move from.
+     * @brief Steals socket and closed flag.
+     * @param other socket moved from.
      */
     ClientBaseSocket(ClientBaseSocket&& other) noexcept :
         m_socket{std::move(other.m_socket)},
@@ -321,8 +282,8 @@ public:
     }
 
     /**
-     * @brief Move assignment — self-assignment guarded, steals `other`'s state.
-     * @param other the socket to move from.
+     * @brief Move-assign, guarding self-assignment.
+     * @param other socket moved from.
      * @return `*this`.
      */
     ClientBaseSocket& operator=(ClientBaseSocket&& other) noexcept
@@ -335,22 +296,15 @@ public:
         return *this;
     };
 
-    /**
-     * @brief Kicks off start() unconditionally, no cap — no callback validation needed on the
-     * client side since there's no accept callback to wait on.
-     */
+    /** @brief Starts the client socket; no callback to validate. */
     void build() &
     {
         start();
     }
 
     /**
-     * @brief Runs the actual client bring-up sequence: registers the h2 ALPN proto, loads a TLS
-     * cert/key pair, then attempts a sync connect. Only flips non-blocking on success.
-     * @warning If `sync_connect()` doesn't come back VALID, this logs an error and returns —
-     * silently. The socket's left in whatever half-connected state `sync_connect()` left it in,
-     * `set_non_blocking()` never runs, and there's no exception or return value telling the
-     * caller it failed. Check the logs, not the return type, because there isn't one.
+     * @brief Brings the client up: ALPN, TLS, sync connect, then non-blocking.
+     * @warning A failed connect only logs; state stays half-connected.
      */
     void start()
     {
@@ -376,54 +330,37 @@ public:
         m_socket.set_non_blocking();
     }
 
-    /**
-     * @brief Marks this socket closed.
-     */
+    /** @brief Marks the socket closed. */
     void set_closed()
     {
         m_closed = true;
     }
 
-    /**
-     * @brief Gets the underlying socket's fd.
-     * @return the fd, read-only.
-     */
+    /** @brief Returns the underlying fd. */
     [[nodiscard]] const socket::SOCKET& get_fd() const noexcept
     {
         return m_socket.get().get_fd();
     }
 
-    /**
-     * @brief Gets the underlying socket's fd.
-     * @return the fd, mutable.
-     */
+    /** @brief Returns the underlying fd. */
     socket::SOCKET& get_fd() noexcept
     {
         return m_socket.get().get_fd();
     }
 
-    /**
-     * @brief Gets the endpoint this socket connects to.
-     * @return the target endpoint.
-     */
+    /** @brief Returns the target endpoint. */
     [[nodiscard]] socket::Endpoint get_endpoint() const noexcept
     {
         return m_socket.get_endpoint();
     }
 
-    /**
-     * @brief Gets the endpoint this socket connects to.
-     * @return the target endpoint.
-     */
+    /** @brief Returns the target endpoint. */
     socket::Endpoint get_endpoint() noexcept
     {
         return m_socket.get_endpoint();
     }
 
-    /**
-     * @brief Gets the endpoint most recently received on this socket.
-     * @return the received endpoint.
-     */
+    /** @brief Returns the endpoint most recently received on. */
     socket::Endpoint get_recived_endpoint() noexcept
     {
         return m_socket.get_recived_endpoint();
@@ -441,32 +378,25 @@ public:
     using OnHandshakeComplete = std::function<void(socket::Socket<Protocol>)>;
 
     /**
-     * @brief Builds a connector wrapping an already-accepted/connected socket that still needs
-     * its TLS handshake driven to completion.
-     * @param socket the raw socket to handshake over.
-     * @param on_success invoked with the handshaked socket once the handshake lands.
+     * @brief Wraps a connected socket that still needs its TLS handshake.
+     * @param socket raw socket to handshake over.
+     * @param on_success callback with the handshaked socket.
      */
     ConnectorSocket(socket::Socket<Protocol> socket, OnHandshakeComplete on_success) :
         m_socket{std::move(socket)},
         m_on_success{std::move(on_success)} {};
 
-    /**
-     * @brief Default dtor — no special teardown, on_released() handles socket close.
-     */
+    /** @brief Default destructor; `on_released()` closes the socket. */
     ~ConnectorSocket() override = default;
 
-    /**
-     * @brief Copy ctor deleted — sockets aren't copyable.
-     */
+    /** @brief Deleted; sockets are not copyable. */
     ConnectorSocket(const ConnectorSocket&) = delete;
-    /**
-     * @brief Copy assignment deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     ConnectorSocket& operator=(const ConnectorSocket&) = delete;
 
     /**
-     * @brief Move ctor — steals the socket, success callback, and release hook off `other`.
-     * @param other the connector to move from.
+     * @brief Steals socket, success callback, and release hook.
+     * @param other connector moved from.
      */
     ConnectorSocket(ConnectorSocket&& other) noexcept :
         m_socket{std::move(other.m_socket)},
@@ -476,8 +406,8 @@ public:
     }
 
     /**
-     * @brief Move assignment — self-assignment guarded, steals `other`'s state.
-     * @param other the connector to move from.
+     * @brief Move-assign, guarding self-assignment.
+     * @param other connector moved from.
      * @return `*this`.
      */
     ConnectorSocket& operator=(ConnectorSocket&& other) noexcept
@@ -500,11 +430,8 @@ public:
 
     // Controll if should reshedule
     /**
-     * @brief Drives one step of the sync TLS handshake — on success, hands the now-encrypted
-     * socket off to `m_on_success` and moves it out of `m_socket`; on hard failure, just reports
-     * it; otherwise signals the caller to keep pumping.
-     * @return `SUCCESS` once the handshake completes and `m_on_success` has fired, `ERROR` on a
-     * hard handshake failure, `IN_PROGRESS` if it needs another pass.
+     * @brief Drives one step of the sync TLS handshake.
+     * @return `SUCCESS` when done, `ERROR` on failure, `IN_PROGRESS` otherwise.
      */
     ConnectResult handshake()
     {
@@ -532,8 +459,8 @@ public:
     }
 
     /**
-     * @brief Gets this handler's display name for the controller.
-     * @return the fixed string `"ConnectorSocket - Sync"`.
+     * @brief Returns the handler's display name.
+     * @return `"ConnectorSocket - Sync"`.
      */
     [[nodiscard]] std::string_view get_name() const noexcept override
     {
@@ -541,12 +468,8 @@ public:
     }
 
     /**
-     * @brief Builds the work callback the controller runs each time this handler's turn comes up
-     * — keeps pumping handshake() while IN_PROGRESS; on both SUCCESS and ERROR it releases the
-     * handler instead of tearing down directly here. release() only flags/reschedules the
-     * contract, so the actual close (in on_released()) happens later, once the controller is
-     * truly done with `this`.
-     * @return the per-execution work callable.
+     * @brief Builds the per-turn work callback, pumping the handshake.
+     * @return work callable.
      */
     shared::WorkerFunction on_execute() override
     {
@@ -570,18 +493,9 @@ public:
     }
 
     /**
-     * @brief Builds the cleanup callback for release — fires the "about to close" hook (see
-     * `set_on_released()`), which is what actually removes this connector from whichever
-     * container owns it (e.g. `ServerFlowSocket::m_pending_connectors`), destroying `this` in the
-     * process. No explicit socket close here: `~ConnectorSocket()`/`~Socket()` already close the
-     * underlying fd/SSL state automatically as part of that destruction, same as any other RAII
-     * teardown — see `Socket::~Socket()`. On SUCCESS, `m_socket` was already moved out to
-     * `m_on_success` in handshake() (left in its moved-from, `INVALID_SOCKET` state), so that
-     * destructor-time close is a documented no-op there too.
-     * @warning `m_on_released_extra()` is expected to destroy `this` (by dropping the owning
-     * container's entry) — it must stay the last statement here, nothing may touch `this`
-     * afterward.
-     * @return the release callback.
+     * @brief Builds the release callback; the hook destroys `this`.
+     * @warning The release hook must stay last; nothing may touch `this` after it.
+     * @return release callback.
      */
     shared::ReleaseFunction on_released() noexcept override
     {
@@ -594,31 +508,21 @@ public:
     }
 
     /**
-     * @brief Sets the callback that owns/removes this connector once its handshake is done —
-     * fired from `on_released()` once the controller is finished with it. The callback is
-     * expected to drop whatever container is holding this connector (e.g.
-     * `ServerFlowSocket::m_pending_connectors.erase(fd)`), which destroys `this` as a side effect
-     * and closes the socket via `~ConnectorSocket()`/`~Socket()`.
-     * @param callback the callback to fire; replaces whatever was set before.
+     * @brief Sets the hook that drops this connector when done.
+     * @param callback fired on release; it destroys `this`.
      */
     void set_on_released(std::function<void()> callback)
     {
         m_on_released_extra = std::move(callback);
     }
 
-    /**
-     * @brief Gets the underlying socket's fd.
-     * @return the fd, read-only.
-     */
+    /** @brief Returns the underlying fd. */
     [[nodiscard]] const socket::SOCKET& get_fd() const noexcept
     {
         return m_socket.get_fd();
     }
 
-    /**
-     * @brief Gets the underlying socket's fd.
-     * @return the fd, mutable.
-     */
+    /** @brief Returns the underlying fd. */
     socket::SOCKET& get_fd() noexcept
     {
         return m_socket.get_fd();
@@ -635,9 +539,8 @@ class WorkerSocket
 {
 public:
     /**
-     * @brief Builds a WorkerSocket with no callbacks wired up — sender/receiver both start
-     * blank, needs add_on_*() + build() before it's usable.
-     * @param socket the connected socket this worker reads/writes.
+     * @brief Builds a worker with no callbacks wired.
+     * @param socket connected socket this worker reads and writes.
      */
     WorkerSocket(socket::Socket<Protocol> socket) :
         m_socket{std::move(socket)},
@@ -647,11 +550,10 @@ public:
     }
 
     /**
-     * @brief Builds a WorkerSocket with send/receive error callbacks wired, but still needs a
-     * read callback via add_on_read() + build() before it's fully usable.
-     * @param socket the connected socket this worker reads/writes.
-     * @param on_send_error invoked with `(fd, error)` on a send failure.
-     * @param on_receive_error invoked with `(fd, error)` on a receive failure.
+     * @brief Builds a worker with both error callbacks wired.
+     * @param socket connected socket this worker reads and writes.
+     * @param on_send_error send-failure callback.
+     * @param on_receive_error receive-failure callback.
      */
     WorkerSocket(
         socket::Socket<Protocol> socket,
@@ -665,12 +567,11 @@ public:
     }
 
     /**
-     * @brief Builds a WorkerSocket fully wired up with read + both error callbacks and calls
-     * build() immediately — ready to go once this constructor returns.
-     * @param socket the connected socket this worker reads/writes.
-     * @param on_read invoked with the buffer view on every completed read.
-     * @param on_send_error invoked with `(fd, error)` on a send failure.
-     * @param on_receive_error invoked with `(fd, error)` on a receive failure.
+     * @brief Builds a fully wired worker and calls `build()`.
+     * @param socket connected socket this worker reads and writes.
+     * @param on_read read completion callback.
+     * @param on_send_error send-failure callback.
+     * @param on_receive_error receive-failure callback.
      */
     WorkerSocket(
         socket::Socket<Protocol> socket,
@@ -686,37 +587,24 @@ public:
         build();
     }
 
-    /**
-     * @brief Closes this worker's socket via close() on the way out — teardown's guaranteed even
-     * if nobody remembered to call close() manually.
-     */
+    /** @brief Closes the socket on the way out. */
     ~WorkerSocket()
     {
         close();
     }
 
-    /**
-     * @brief Copy ctor deleted — holds live sender/receiver state bound to one socket.
-     */
+    /** @brief Deleted; live sender and receiver state is bound to one socket. */
     WorkerSocket(const WorkerSocket&) = delete;
-    /**
-     * @brief Copy assignment deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     WorkerSocket& operator=(const WorkerSocket&) = delete;
-    /**
-     * @brief Move ctor deleted — `m_sender`/`m_receiver` hold references straight into
-     * `m_socket`, so moving this object would leave those references pointing at the old,
-     * moved-from socket's address instead of the new one. Deleted to dodge that whole mess.
-     */
+    /** @brief Deleted; sender and receiver reference `m_socket` by address. */
     WorkerSocket(WorkerSocket&& other) = delete;
-    /**
-     * @brief Move assignment deleted, same internal-reference reasoning as the move ctor.
-     */
+    /** @brief Deleted; same internal-reference reasoning as the move ctor. */
     WorkerSocket& operator=(WorkerSocket&& other) = delete;
 
     /**
-     * @brief Wires (or replaces) the receiver's read callback.
-     * @param on_read the new read callback.
+     * @brief Sets the read callback.
+     * @param on_read new read callback.
      */
     void add_on_read(shared::ReadCallback on_read) &
     {
@@ -724,8 +612,8 @@ public:
     }
 
     /**
-     * @brief Wires (or replaces) the sender's error callback.
-     * @param on_send_error the new send-error callback.
+     * @brief Sets the send-error callback.
+     * @param on_send_error new send-error callback.
      */
     void add_on_send_error(shared::ErrorCallback on_send_error) &
     {
@@ -733,8 +621,8 @@ public:
     }
 
     /**
-     * @brief Wires (or replaces) the receiver's error callback.
-     * @param on_receive_error the new receive-error callback.
+     * @brief Sets the receive-error callback.
+     * @param on_receive_error new receive-error callback.
      */
     void add_on_receive_error(shared::ErrorCallback on_receive_error) &
     {
@@ -742,9 +630,8 @@ public:
     }
 
     /**
-     * @brief Validates and finalizes both the sender and receiver.
-     * @throws std::runtime_error if either the sender or receiver is missing a required callback
-     * — see `Sender::build()`/`Receiver::build()`.
+     * @brief Validates and finalizes both sender and receiver.
+     * @throws std::runtime_error if either half lacks a callback.
      */
     void build() &
     {
@@ -754,10 +641,9 @@ public:
     }
 
     /**
-     * @brief Registers this worker's sender and receiver against a controller so they actually
-     * start getting scheduled.
-     * @tparam Controller the controller type, must satisfy `shared::HandlerController`.
-     * @param controller the controller to register against.
+     * @brief Registers sender and receiver against the controller.
+     * @tparam Controller handler controller type.
+     * @param controller controller to register with.
      */
     template<shared::HandlerController Controller>
     void start(Controller& controller)
@@ -768,10 +654,7 @@ public:
         m_receiver_contract.emplace(m_receiver.template create<Controller>(controller));
     }
 
-    /**
-     * @brief Tears this worker down — marks both sender and receiver closed, releases their
-     * contracts, then closes the underlying socket.
-     */
+    /** @brief Closes both halves, releases their contracts, then the socket. */
     void close()
     {
         // Mark both halves closed before actually tearing down the socket underneath them.
@@ -784,8 +667,7 @@ public:
         // only run after the callback returns — waiting on it here would just burn the timeout.
         // The *other* contract may still be mid-run on a different thread, and that one must be
         // waited for or `sync_close()` frees the SSL object under its feet.
-        const std::uint32_t CURRENT =
-            shared::this_handler::current_id;
+        const std::uint32_t CURRENT = shared::this_handler::current_id;
 
         // Release the sender/receiver contracts so the controller stops scheduling them, then
         // wait for the releaser: it runs after any in-flight worker() call returns, which is the
@@ -810,57 +692,39 @@ public:
         m_socket.sync_close();
     }
 
-    /**
-     * @brief Gets the sender bound to this worker's socket.
-     * @return the sender, read-only.
-     */
+    /** @brief Returns the sender. */
     [[nodiscard]] const Sender<socket::Socket<Protocol>, socket::SocketStatus>&
     get_sender() const noexcept
     {
         return m_sender;
     }
 
-    /**
-     * @brief Gets the sender bound to this worker's socket.
-     * @return the sender, mutable.
-     */
+    /** @brief Returns the sender. */
     Sender<socket::Socket<Protocol>, socket::SocketStatus>& get_sender()
     {
         return m_sender;
     }
 
-    /**
-     * @brief Gets the receiver bound to this worker's socket.
-     * @return the receiver, read-only.
-     */
+    /** @brief Returns the receiver. */
     [[nodiscard]] const Receiver<socket::Socket<Protocol>, socket::SocketStatus>&
     get_receiver() const noexcept
     {
         return m_receiver;
     }
 
-    /**
-     * @brief Gets the receiver bound to this worker's socket.
-     * @return the receiver, mutable.
-     */
+    /** @brief Returns the receiver. */
     Receiver<socket::Socket<Protocol>, socket::SocketStatus>& get_receiver() noexcept
     {
         return m_receiver;
     }
 
-    /**
-     * @brief Gets the underlying socket's fd.
-     * @return the fd, read-only.
-     */
+    /** @brief Returns the underlying fd. */
     [[nodiscard]] const socket::SOCKET& get_fd() const noexcept
     {
         return m_socket.get_fd();
     }
 
-    /**
-     * @brief Gets the underlying socket's fd.
-     * @return the fd, mutable.
-     */
+    /** @brief Returns the underlying fd. */
     socket::SOCKET& get_fd() noexcept
     {
         return m_socket.get_fd();
@@ -883,11 +747,10 @@ public:
         std::move_only_function<shared::ReadCallback(shared::SendCallback, shared::CloseCallback)>;
 
     /**
-     * @brief Builds a ServerFlowSocket wrapping a not-yet-listening base socket — nothing's
-     * actually started until build().
-     * @param end the endpoint to eventually bind and listen on.
-     * @param leverager the io_uring leverager backing the base socket.
-     * @param controller the controller every accepted worker/connector gets registered against.
+     * @brief Wraps a not-yet-listening base socket.
+     * @param end endpoint to bind and listen on.
+     * @param leverager leverager backing the base socket.
+     * @param controller controller workers are registered against.
      */
     ServerFlowSocket(socket::Endpoint end, Leverager& leverager, Controller& controller) :
         m_base_socket{std::move(end), leverager},
@@ -895,10 +758,7 @@ public:
         m_controller{controller},
         m_on_established{nullptr} {};
 
-    /**
-     * @brief Marks the base socket closed and closes out every still-live worker in `m_workers`
-     * — makes sure nothing's left dangling when this flow socket goes away.
-     */
+    /** @brief Closes the base socket and every live worker. */
     ~ServerFlowSocket()
     {
         // Stop accepting new connections first, then walk and close out every worker still
@@ -924,19 +784,14 @@ public:
         close_pending_connectors();
     }
 
-    /**
-     * @brief Copy ctor deleted — this thing owns live sockets and a worker map, no copying that.
-     */
+    /** @brief Deleted; owns live sockets and a worker map. */
     ServerFlowSocket(const ServerFlowSocket&) = delete;
-    /**
-     * @brief Copy assignment deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     ServerFlowSocket& operator=(const ServerFlowSocket&) = delete;
 
     /**
-     * @brief Move ctor — steals the base socket, leverager/controller refs, worker map, and
-     * established callback off `other`.
-     * @param other the flow socket to move from.
+     * @brief Steals base socket, refs, worker map, and callback.
+     * @param other flow socket moved from.
      */
     ServerFlowSocket(ServerFlowSocket&& other) noexcept :
         m_base_socket{std::move(other.m_base_socket)},
@@ -950,8 +805,8 @@ public:
     }
 
     /**
-     * @brief Move assignment — self-assignment guarded, steals `other`'s state.
-     * @param other the flow socket to move from.
+     * @brief Move-assign, guarding self-assignment.
+     * @param other flow socket moved from.
      * @return `*this`.
      */
     ServerFlowSocket& operator=(ServerFlowSocket&& other) noexcept
@@ -970,10 +825,8 @@ public:
     };
 
     /**
-     * @brief Wires the callback invoked once a connection finishes its handshake and gets a
-     * worker spun up for it — this is what connects application-level read handling to a live
-     * worker.
-     * @param established the connection-established callback.
+     * @brief Sets the connection-established callback.
+     * @param established callback.
      */
     void add_on_accept(ConnectionEstablishedCallback established) &
     {
@@ -981,8 +834,7 @@ public:
     }
 
     /**
-     * @brief Overrides the TLS material the base socket loads during `build()` — lets the
-     * plugin pass its configured cert/key instead of the `./server.crt` defaults.
+     * @brief Overrides the TLS material the base socket loads.
      * @param cert_path PEM certificate chain path.
      * @param key_path PEM private key path.
      */
@@ -992,9 +844,8 @@ public:
     }
 
     /**
-     * @brief Validates the established callback is set, wires up the base socket's accept
-     * pipeline via helper(), then starts it.
-     * @throws std::runtime_error if the established callback hasn't been set yet.
+     * @brief Validates the callback, wires the accept pipeline, then starts.
+     * @throws std::runtime_error if the callback is unset.
      */
     void build() &
     {
@@ -1009,9 +860,7 @@ public:
         start();
     }
 
-    /**
-     * @brief Registers the base socket against the controller so it actually starts accepting.
-     */
+    /** @brief Registers the base socket so it starts accepting. */
     void start()
     {
         telemetry::debug(
@@ -1022,10 +871,7 @@ public:
         m_base_socket_contract.emplace(m_base_socket.template create<Controller>(m_controller));
     }
 
-    /**
-     * @brief Stops accepting new connections — closes the listening socket, releases its contract,
-     * and clears any connectors still mid-handshake.
-     */
+    /** @brief Stops accepting: closes the listener and clears pending handshakes. */
     void stop_accepting()
     {
         m_base_socket.set_closed();
@@ -1039,10 +885,7 @@ public:
         }
     }
 
-    /**
-     * @brief Stops arming reads on every live worker immediately. Existing outbound sends still
-     * flush, but no more inbound data is read.
-     */
+    /** @brief Stops arming reads on every live worker. */
     void stop_receiving()
     {
         for (auto& [fd, worker]: m_workers) {
@@ -1050,17 +893,13 @@ public:
         }
     }
 
-    /**
-     * @brief Returns how many live worker connections are still held.
-     */
+    /** @brief Returns the live worker count. */
     [[nodiscard]] std::size_t active_connections() const noexcept
     {
         return m_workers.size();
     }
 
-    /**
-     * @brief Force-closes every live worker. Used as a drain-timeout fallback.
-     */
+    /** @brief Force-closes every live worker. */
     void close_all_workers()
     {
         for (auto& [fd, worker]: m_workers) {
@@ -1069,9 +908,8 @@ public:
     }
 
     /**
-     * @brief Waits until every live worker's sender queue is empty, then closes each worker.
-     * @note No timeout — this blocks until the connections naturally go idle. Call after
-     * the application layer has stopped producing new sends (e.g. after GOAWAY and session drain).
+     * @brief Waits for every sender queue to empty, then closes each worker.
+     * @note No timeout; call after the app stops producing sends.
      */
     void drain_senders() noexcept
     {
@@ -1102,11 +940,9 @@ public:
     }
 
     /**
-     * @brief Looks up the worker for `fd` and, if found, hands back a callback that sends
-     * straight through its sender.
-     * @param fd the socket fd to look up a worker for.
-     * @return a send callback bound to that worker's sender, or `nullptr` if no worker exists
-     * for `fd`.
+     * @brief Returns a send callback for the worker owning `fd`.
+     * @param fd socket fd to look up.
+     * @return callback, or `nullptr` when no worker exists.
      */
     shared::SendCallback on_send(socket::SOCKET socket_fd)
     {
@@ -1123,17 +959,8 @@ public:
 
 private:
     /**
-     * @brief Wires the base socket's accept callback: on every accepted connection, spins up a
-     * `ConnectorSocket` to drive the TLS handshake, and on handshake success builds a
-     * `WorkerSocket`, invokes `m_on_established` to get the application read callback, registers
-     * the worker against the controller, and stashes it in `m_workers`.
-     * @warning The nested lambdas here capture `this`, `worker` (a `shared_ptr`), and reach back
-     * into `m_workers`/`m_pending_connectors` from deep inside handshake/read/error callbacks. If
-     * this `ServerFlowSocket` gets destroyed while a handshake or worker is still mid-flight,
-     * those captured `this` pointers dangle — same class of footgun as the raw-`this` captures in
-     * the async Sender/Receiver `arm_write()`/`arm_read()`. `m_pending_connectors` (which owns
-     * every in-flight `ConnectorSocket` outright, see its own doc) keeps the connector itself
-     * alive across the handshake, but doesn't protect this `ServerFlowSocket` from an early death.
+     * @brief Wires accept to handshake, then spawns a worker.
+     * @warning Nested lambdas capture raw `this`; outlive in-flight handshakes.
      */
     void helper()
     {
@@ -1263,15 +1090,8 @@ private:
     }
 
     /**
-     * @brief Closes out every connection still stuck mid-handshake in `m_pending_connectors`.
-     * @note Plain `clear()` — destroying each entry's owned `ConnectorSocket` closes its socket
-     * automatically via `~ConnectorSocket()`/`~Socket()`, no explicit close call needed. `clear()`
-     * runs those destructors through its own internal sweep (not our own iteration), so there's
-     * no risk of the on-released erase-hook (only fired from the controller-driven path, never
-     * from plain destruction) invalidating anything mid-loop. Without this, a connection still
-     * mid-TLS-handshake when shutdown hits never gets a chance to run its normal on_released()
-     * path either (nothing's left to schedule it there), leaking its socket/SSL state —
-     * confirmed live under LeakSanitizer.
+     * @brief Clears connectors still mid-handshake, closing their sockets.
+     * @note Plain `clear()`; each destructor closes its own socket.
      */
     void close_pending_connectors()
     {
@@ -1296,13 +1116,11 @@ public:
         std::move_only_function<shared::ReadCallback(shared::SendCallback, shared::CloseCallback)>;
 
     /**
-     * @brief Builds a ClientFlowSocket targeting `end` — doesn't actually connect yet, that's on
-     * build()/helper().
-     * @param end the endpoint to eventually connect to.
-     * @param leverager the io_uring leverager backing the connection.
-     * @param controller the controller the connector/worker get registered against.
-     * @param verify_peer forwarded straight to `Socket::set_verify_peer()` before connecting —
-     * `false` when connecting to a self-signed/dev cert not in the system trust store.
+     * @brief Wraps a client flow socket; connect comes later.
+     * @param end endpoint to connect to.
+     * @param leverager leverager backing the connection.
+     * @param controller controller the connector registers with.
+     * @param verify_peer forwarded to `Socket::set_verify_peer()`.
      */
     ClientFlowSocket(
         socket::Endpoint end,
@@ -1318,7 +1136,7 @@ public:
     {
     }
 
-    /// @brief Closes out the live worker, if any.
+    /** @brief Closes out the live worker, if any. */
     ~ClientFlowSocket()
     {
         // m_worker is a single optional, not a range — close it directly if it's there.
@@ -1327,19 +1145,14 @@ public:
         }
     }
 
-    /**
-     * @brief Copy ctor deleted — owns a live socket/worker, no copying that.
-     */
+    /** @brief Deleted; owns a live socket and worker. */
     ClientFlowSocket(const ClientFlowSocket&) = delete;
-    /**
-     * @brief Copy assignment deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     ClientFlowSocket& operator=(const ClientFlowSocket&) = delete;
 
     /**
-     * @brief Move ctor — steals the endpoint, leverager/controller refs, worker, and established
-     * callback off `other`.
-     * @param other the flow socket to move from.
+     * @brief Steals endpoint, refs, worker, and callback.
+     * @param other flow socket moved from.
      */
     ClientFlowSocket(ClientFlowSocket&& other) noexcept :
         m_endpoint{std::move(other.m_endpoint)},
@@ -1353,8 +1166,8 @@ public:
     }
 
     /**
-     * @brief Move assignment — self-assignment guarded, steals `other`'s state.
-     * @param other the flow socket to move from.
+     * @brief Move-assign, guarding self-assignment.
+     * @param other flow socket moved from.
      * @return `*this`.
      */
     ClientFlowSocket& operator=(ClientFlowSocket&& other) noexcept
@@ -1373,8 +1186,8 @@ public:
     }
 
     /**
-     * @brief Wires the callback invoked once the handshake completes and a worker gets spun up.
-     * @param established the connection-established callback.
+     * @brief Sets the connection-established callback.
+     * @param established callback.
      */
     void add_on_accept(ConnectionEstablishedCallback established) &
     {
@@ -1382,10 +1195,8 @@ public:
     }
 
     /**
-     * @brief Validates the established callback is set, then drives the connect/handshake
-     * sequence via helper().
-     * @return success, or an error if the established callback hasn't been set yet, or if the
-     * synchronous portion of the attempt (create_socket()) fails.
+     * @brief Validates the callback, then runs the connect sequence.
+     * @return success, or an error string.
      */
     std::expected<void, std::string> build() &
     {
@@ -1401,8 +1212,8 @@ public:
     }
 
     /**
-     * @brief Hands back a callback that sends through the live worker's sender, if there is one.
-     * @return a send callback bound to the worker's sender, or `nullptr` if no worker exists yet.
+     * @brief Returns a send callback for the live worker.
+     * @return callback, or `nullptr` before a worker exists.
      */
     shared::SendCallback on_send()
     {
@@ -1419,10 +1230,8 @@ public:
     }
 
     /**
-     * @brief True once a worker or a pending connector actually exists — something is in
-     * flight. False means the flow is idle: either never started, or a previous attempt has
-     * fully settled (succeeded and later dropped, or failed and given up).
-     * @return whether this flow currently has a worker or a connector alive.
+     * @brief Reports whether a worker or connector is alive.
+     * @return true when something is in flight.
      */
     [[nodiscard]] bool is_running() const noexcept
     {
@@ -1430,14 +1239,8 @@ public:
     }
 
     /**
-     * @brief Retries the connect/handshake sequence. If nothing is currently connected or in
-     * flight, starts a fresh attempt immediately via helper(). If a handshake from a previous
-     * attempt is still in flight, defers instead of racing it — sets m_retry so that attempt's
-     * own set_on_released() (see helper()) starts the next attempt itself once it finishes,
-     * which is the only place this can safely happen without tearing down a connector that a
-     * pool thread might still be about to run.
-     * @return success, or an error if already connected, or if the synchronous portion of a
-     * fresh attempt (create_socket()) fails.
+     * @brief Retries connect, deferring while a handshake is in flight.
+     * @return success, or an error string.
      */
     std::expected<void, std::string> retry()
     {
@@ -1453,17 +1256,10 @@ public:
 
 private:
     /**
-     * @brief Builds a raw socket for `endpoint`, registers h2 ALPN, and attempts a sync connect
-     * — flips non-blocking only once connected.
-     * @note No cert/key gets loaded here — that's a server-side concern (presenting a cert to
-     * clients). `sync_connect()` handles the client-side TLS setup itself, internally, via
-     * `setup_tls()` once the raw TCP connect lands (ALPN + peer verification against the
-     * default trust store, no cert of its own to load).
-     * @param endpoint the target endpoint to connect to.
-     * @param verify_peer forwarded to `Socket::set_verify_peer()` before connecting.
-     * @return a socket connected and flipped non-blocking on success, or an error message if
-     * the sync connect fails — `helper()` checks this before touching the socket, so a failed
-     * connect can't produce a half-usable socket downstream.
+     * @brief Connects a raw socket and flips it non-blocking.
+     * @param endpoint target endpoint.
+     * @param verify_peer forwarded to `Socket::set_verify_peer()`.
+     * @return connected socket, or an error message.
      */
     static std::expected<socket::Socket<Protocol>, std::string>
     create_socket(socket::Endpoint endpoint, bool verify_peer)
@@ -1487,15 +1283,9 @@ private:
     }
 
     /**
-     * @brief Drives the full client connect sequence: builds the socket via create_socket(),
-     * spins up a `ConnectorSocket` for the TLS handshake, and on handshake success builds a
-     * `WorkerSocket`, invokes `m_on_established` for the application read callback, registers the
-     * worker against the controller, and stores it in `m_worker`.
-     * @warning Same nested-lambda `this`-capture lifetime concern as
-     * `ServerFlowSocket::helper()` — if this `ClientFlowSocket` dies while the handshake or
-     * worker setup is still in flight, the captured `this` in these callbacks dangles.
-     * @return success once the connector's registered and driving the handshake, or an error
-     * if the synchronous connect (create_socket()) fails.
+     * @brief Drives connect, handshake, then worker setup.
+     * @warning Nested lambdas capture raw `this`; outlive in-flight handshakes.
+     * @return success, or an error string.
      */
     std::expected<void, std::string> helper()
     {
@@ -1597,11 +1387,7 @@ private:
                     m_retry = false;
                     auto result = helper();
                     if (!result) {
-                        telemetry::warning(
-                            "io/flow",
-                            "retry connect failed: {}",
-                            result.error()
-                        );
+                        telemetry::warning("io/flow", "retry connect failed: {}", result.error());
                     }
                 }
             }

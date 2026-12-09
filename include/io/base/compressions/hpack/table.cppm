@@ -4,6 +4,7 @@ import std;
 import :shared;
 import interfaces;
 import :hpack_consts;
+
 export namespace io::codec::hpack {
 
 // TODO: make length a constant
@@ -263,10 +264,8 @@ class HPackTable
 {
 public:
     /**
-     * @brief Spins up an HPACK header table — the RFC 7541 static table is baked in for free,
-     * the dynamic table starts empty with `max_size` bytes to play with.
-     * @param max_size the dynamic table's byte budget (name + value + 32 bytes overhead per
-     * RFC 7541 §4.1 per live entry), defaults to DEFAULT_MAX_TABLE_SIZE.
+     * @brief Builds a table with the static entries and an empty dynamic half.
+     * @param max_size dynamic byte budget, `DEFAULT_MAX_TABLE_SIZE` by default.
      */
     explicit HPackTable(std::size_t max_size = DEFAULT_MAX_TABLE_SIZE) :
         m_dyn{max_size}
@@ -274,12 +273,9 @@ public:
     }
 
     /**
-     * @brief Resolves a 1-based HPACK index into its header, walking RFC 7541's unified index
-     * space — static entries (1..61) first, dynamic entries right after. No throwing, just a
-     * clean miss on bad input.
-     * @param idx the 1-based HPACK index; 0 is never valid in the spec.
-     * @return the resolved header entry, or std::nullopt if `idx` is 0 or out of range for both
-     * tables.
+     * @brief Resolves a 1-based index across static then dynamic entries.
+     * @param idx 1-based unified HPACK index.
+     * @return the entry, or `std::nullopt` when out of range.
      */
     [[nodiscard]] std::optional<interfaces::io::HeaderEntry>
     operator[](std::size_t idx) const noexcept
@@ -306,12 +302,10 @@ public:
     }
 
     /**
-     * @brief Same resolution as operator[], but throws instead of handing back an empty
-     * optional — reach for this when a miss means the peer sent a busted index, not a
-     * legitimate "not there".
-     * @param idx the 1-based HPACK index to resolve.
-     * @return the resolved header entry.
-     * @throws std::out_of_range if `idx` doesn't resolve in either table.
+     * @brief Resolves an index, throwing on a miss.
+     * @param idx 1-based unified HPACK index.
+     * @return the resolved entry.
+     * @throws std::out_of_range when the index resolves nowhere.
      */
     [[nodiscard]] interfaces::io::HeaderEntry at(std::size_t idx) const
     {
@@ -324,15 +318,10 @@ public:
     }
 
     /**
-     * @brief Searches both tables for a name/value pair, static first then dynamic, full match
-     * before name-only — the exact priority RFC 7541 wants so the encoder always picks the
-     * cheapest representation available. Dynamic hits get their index shifted by the static
-     * table size since HPACK indexing is unified, no separate address spaces here (that's
-     * QPACK's whole deal).
-     * @param name the header name to look for.
-     * @param value the header value to look for.
-     * @return a SearchResult describing the best match found (full match, name-only, or
-     * nothing) and its unified index.
+     * @brief Searches both tables, static first, full match before name-only.
+     * @param name header name to find.
+     * @param value header value to find.
+     * @return best match with its unified index.
      */
     [[nodiscard]] shared_codec::SearchResult
     search(std::string_view name, std::string_view value) const noexcept
@@ -379,14 +368,10 @@ public:
     }
 
     /**
-     * @brief Inserts a name/value pair at the front of the dynamic table, evicting the oldest
-     * entries first if it doesn't fit under the byte budget — straight RFC 7541 §4.4 eviction
-     * motion, no cap.
-     * @param name the header name to insert.
-     * @param value the header value to insert.
-     * @return the freshly-inserted entry's 0-based dynamic-table position (0 = most recent),
-     * not yet offset into HPACK's unified index space — callers add
-     * `HPackStatic::STATIC_SIZE + 1` themselves.
+     * @brief Inserts a name/value pair, evicting oldest entries to fit.
+     * @param name header name to insert.
+     * @param value header value to insert.
+     * @return 0-based dynamic position; callers add the static offset.
      */
     std::size_t insert(std::string_view name, std::string_view value)
     {
@@ -394,11 +379,10 @@ public:
     }
 
     /**
-     * @brief Same insert as the string_view overload, but takes a well-known Token for the
-     * name instead of a raw string — same eviction rules apply underneath.
-     * @param token the well-known header name token to insert.
-     * @param value the header value to insert.
-     * @return the freshly-inserted entry's 0-based dynamic-table position (0 = most recent).
+     * @brief Inserts a token/value pair under the same eviction rules.
+     * @param token well-known header name token.
+     * @param value header value to insert.
+     * @return 0-based dynamic position, newest first.
      */
     std::size_t insert(interfaces::io::types::Token token, std::string_view value)
     {
@@ -406,10 +390,8 @@ public:
     }
 
     /**
-     * @brief Resizes the dynamic table's byte budget, evicting the oldest entries until usage
-     * fits under the new cap — this is what a Dynamic Table Size Update instruction drives on
-     * the wire.
-     * @param new_max the new maximum size in bytes.
+     * @brief Resizes the budget, evicting until usage fits.
+     * @param new_max new maximum size in bytes.
      */
     void set_max_size(std::size_t new_max)
     {
@@ -417,8 +399,8 @@ public:
     }
 
     /**
-     * @brief Gets the dynamic table's configured byte budget.
-     * @return the max size in bytes.
+     * @brief Returns the dynamic byte budget.
+     * @return max size in bytes.
      */
     [[nodiscard]] std::size_t max_size() const noexcept
     {
@@ -426,8 +408,8 @@ public:
     }
 
     /**
-     * @brief Gets how many bytes the dynamic table is actually holding right now.
-     * @return the current size in bytes (sum of name + value + 32 overhead per live entry).
+     * @brief Returns current dynamic usage.
+     * @return bytes held, overhead included.
      */
     [[nodiscard]] std::size_t current_size() const noexcept
     {
@@ -435,8 +417,8 @@ public:
     }
 
     /**
-     * @brief Gets the number of entries currently alive in the dynamic table.
-     * @return the dynamic table's live entry count.
+     * @brief Returns the live dynamic entry count.
+     * @return entry count.
      */
     [[nodiscard]] std::size_t dynamic_count() const noexcept
     {
@@ -444,10 +426,8 @@ public:
     }
 
     /**
-     * @brief Gets the total addressable entry count across both tables combined — lowkey the
-     * number every valid HPACK index has to fit under.
-     * @return the static table size plus however many entries are currently alive in the
-     * dynamic table.
+     * @brief Returns the addressable count across both tables.
+     * @return static size plus live dynamic entries.
      */
     [[nodiscard]] std::size_t total_entries() const noexcept
     {
@@ -459,4 +439,3 @@ private:
 };
 
 } // namespace io::codec::hpack
-

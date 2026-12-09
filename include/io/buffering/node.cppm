@@ -45,6 +45,7 @@ public:
     }
 
 private:
+    /** @brief Builds one slab pool per size class. */
     NodePool()
     {
         m_buckets.push_back(std::make_unique<SlabPool>(1'024, 128));
@@ -62,9 +63,8 @@ class BufferNode
 {
 public:
     /**
-     * @brief Allocates `size` bytes on the heap, owned outright (default array delete). Starts
-     * empty — `m_written` is 0 until something actually writes into it.
-     * @param size how many bytes to allocate.
+     * @brief Allocates `size` heap bytes; nothing is written yet.
+     * @param size bytes to allocate.
      */
     explicit BufferNode(std::size_t size) :
         m_limit{size},
@@ -84,19 +84,14 @@ public:
                 }
             };
         } else {
-            m_data = decltype(m_data){
-                new std::byte[size],
-                std::default_delete<std::byte[]>()
-            };
+            m_data = decltype(m_data){new std::byte[size], std::default_delete<std::byte[]>()};
         }
     }
 
     /**
-     * @brief Wraps an externally-owned buffer instead of allocating — the no-op deleter means
-     * this node never frees `data`, that's on whoever handed it over. Also marks the whole thing
-     * as already written (`m_written == size`), since it's assumed to already hold real data.
-     * @param data the externally-owned bytes to wrap, not freed by this node.
-     * @param size how many bytes are available (and considered written) at `data`.
+     * @brief Wraps externally owned bytes without taking ownership.
+     * @param data borrowed bytes, never freed here.
+     * @param size bytes considered already written.
      */
     explicit BufferNode(std::byte* data, std::size_t size) :
         m_data{data, [](std::byte*) { /* no-op */ }},
@@ -107,10 +102,8 @@ public:
     }
 
     /**
-     * @brief Adopts a moved-in vector's buffer instead of copying — heap-owns the vector, points
-     * `m_data` at its `data()`, and stashes a deleter that frees the owning vector. O(1), no
-     * byte copy at any body size. The node is marked fully written (`m_written == size`).
-     * @param bytes the vector whose buffer this node takes ownership of.
+     * @brief Adopts a moved-in vector's buffer, no copy.
+     * @param bytes vector whose buffer this node takes.
      */
     explicit BufferNode(std::vector<std::byte>&& bytes) :
         BufferNode{bytes.size()}
@@ -120,10 +113,9 @@ public:
     }
 
     /**
-     * @brief Builds a node by copying an entire forward range in, byte by byte via push_back().
-     * Allocates exactly enough room for the range up front.
-     * @tparam R a forward range of bytes.
-     * @param range the source range to copy in.
+     * @brief Copies a forward range in, byte by byte.
+     * @tparam R forward byte range.
+     * @param range source bytes.
      */
     template<std::ranges::forward_range R>
     BufferNode(std::from_range_t /*unused*/, R&& range) :
@@ -136,28 +128,18 @@ public:
         }
     }
 
-    /**
-     * @brief Default dtor — the real cleanup work already lives in the deleter stashed inside
-     * `m_data`, nothing extra needed here.
-     */
+    /** @brief Default destructor; the stashed deleter does the cleanup. */
     ~BufferNode() = default;
 
-    /**
-     * @brief Deleted — no copying, this thing is meant to be shared through acquire()/release(),
-     * not duplicated. Copying would double-own the underlying bytes.
-     */
+    /** @brief Deleted; nodes are shared, never copied. */
     BufferNode(const BufferNode&) = delete;
-    /**
-     * @brief Deleted, same reasoning as the copy ctor — no copy assignment either.
-     */
+    /** @brief Deleted; same reason as the copy ctor. */
     BufferNode& operator=(const BufferNode&) = delete;
 
     // Custom Move Constructor needed because std::atomic is not trivially movable
     /**
-     * @brief Move ctor, needed by hand since `std::atomic` isn't trivially movable. Loads
-     * `other`'s atomics with relaxed ordering — fine since this assumes no concurrent access
-     * during the move itself, don't be moving a node another thread's still poking at.
-     * @param other the node to move from.
+     * @brief Hand-written move; atomics are not trivially movable.
+     * @param other node to move from.
      */
     BufferNode(BufferNode&& other) noexcept :
         m_slot{std::move(other.m_slot)},
@@ -169,9 +151,9 @@ public:
     }
 
     /**
-     * @brief Move assignment, same relaxed-load reasoning as the move ctor.
-     * @param other the node to move from.
-     * @return `*this`, now holding `other`'s state.
+     * @brief Move-assign with the same relaxed atomics.
+     * @param other node to move from.
+     * @return `*this`.
      */
     BufferNode& operator=(BufferNode&& other) noexcept
     {
@@ -186,10 +168,9 @@ public:
     }
 
     /**
-     * @brief Appends an entire input range one element at a time via push_back(). Straightforward
-     * loop, no batching trick.
-     * @tparam R an input range of bytes.
-     * @param range the bytes to append.
+     * @brief Appends a range one byte at a time.
+     * @tparam R input byte range.
+     * @param range bytes to append.
      */
     template<std::ranges::input_range R>
     void append_range(R&& range)
@@ -202,11 +183,10 @@ public:
     }
 
     /**
-     * @brief Indexes into the raw buffer.
-     * @warning Zero bounds checking against `m_limit` — go past it and it's straight UB, no
-     * safety net.
-     * @param index the byte offset to grab.
-     * @return a mutable reference to the byte at `index`.
+     * @brief Indexes the raw buffer.
+     * @warning Unchecked; out-of-range is UB.
+     * @param index byte offset.
+     * @return mutable reference to that byte.
      */
     [[nodiscard]] std::byte& operator[](std::size_t index) noexcept
     {
@@ -214,10 +194,10 @@ public:
     }
 
     /**
-     * @brief Const overload — same deal, look but don't touch.
-     * @warning Same unchecked-bounds situation as the non-const overload.
-     * @param index the byte offset to grab.
-     * @return a read-only reference to the byte at `index`.
+     * @brief Const indexing of the raw buffer.
+     * @warning Unchecked; out-of-range is UB.
+     * @param index byte offset.
+     * @return read-only reference to that byte.
      */
     [[nodiscard]] const std::byte& operator[](std::size_t index) const noexcept
     {
@@ -225,8 +205,8 @@ public:
     }
 
     /**
-     * @brief Start of the raw buffer.
-     * @return a pointer to the first byte.
+     * @brief Start of the buffer.
+     * @return pointer to the first byte.
      */
     [[nodiscard]] std::byte* begin() noexcept
     {
@@ -234,10 +214,8 @@ public:
     }
 
     /**
-     * @brief One-past-the-end of the buffer's full capacity — note this is `m_limit`, not
-     * `m_written`, so it walks past whatever's actually been written into if the buffer isn't
-     * full yet.
-     * @return a pointer just past the last allocated byte.
+     * @brief End of the capacity, not of the written data.
+     * @return one past the last byte.
      */
     [[nodiscard]] std::byte* end() noexcept
     {
@@ -245,8 +223,8 @@ public:
     }
 
     /**
-     * @brief Const overload of begin().
-     * @return a read-only pointer to the first byte.
+     * @brief Const start of the buffer.
+     * @return read-only first byte pointer.
      */
     [[nodiscard]] const std::byte* begin() const noexcept
     {
@@ -254,26 +232,23 @@ public:
     }
 
     /**
-     * @brief Const overload of end(), same `m_limit`-not-`m_written` caveat applies.
-     * @return a read-only pointer just past the last allocated byte.
+     * @brief Const end of the capacity, not of the written data.
+     * @return one past the last byte.
      */
     [[nodiscard]] const std::byte* end() const noexcept
     {
         return m_data.get() + m_limit;
     }
 
-    /**
-     * @brief Grabs the raw backing pointer.
-     * @return the raw byte pointer this node wraps.
-     */
+    /** @brief Returns the raw backing pointer. */
     [[nodiscard]] std::byte* get_data() const noexcept
     {
         return m_data.get();
     }
 
     /**
-     * @brief Grabs the total allocated capacity.
-     * @return the buffer's full capacity in bytes.
+     * @brief Returns the allocated capacity.
+     * @return capacity in bytes.
      */
     [[nodiscard]] std::size_t get_limit() const noexcept
     {
@@ -281,8 +256,8 @@ public:
     }
 
     /**
-     * @brief Grabs how many bytes have actually been written so far.
-     * @return the written byte count, read with acquire ordering.
+     * @brief Returns how many bytes were written.
+     * @return written count.
      */
     [[nodiscard]] std::size_t get_written() const noexcept
     {
@@ -290,7 +265,7 @@ public:
     }
 
     /**
-     * @brief Grabs the remaining unwritten capacity.
+     * @brief Returns the unwritten capacity.
      * @return `get_limit() - get_written()`.
      */
     [[nodiscard]] std::size_t get_remaining() const noexcept
@@ -299,13 +274,9 @@ public:
     }
 
     /**
-     * @brief Writes one byte at the current write position and bumps the write cursor forward.
-     * @warning No bounds check against `m_limit` — `fetch_add` just keeps incrementing the index
-     * no matter what. Call this more times than the node has capacity for and you're writing past
-     * the allocation, straight cooked. Safe for concurrent pushers to land on distinct indices
-     * (that's the whole point of `fetch_add`), but only if the total stays under `m_limit` —
-     * nothing here stops you from blowing past it.
-     * @param byte the byte to write.
+     * @brief Writes one byte and bumps the write cursor.
+     * @warning No bounds check; overfilling writes past the allocation.
+     * @param byte byte to write.
      */
     void push_back(std::byte byte) noexcept
     {
@@ -313,8 +284,8 @@ public:
     }
 
     /**
-     * @brief Directly sets the written-byte count, bypassing push_back() entirely.
-     * @param size the new written-byte count.
+     * @brief Sets the written count directly.
+     * @param size new written count.
      */
     void set_written(std::size_t size) noexcept
     {
@@ -322,30 +293,23 @@ public:
     }
 
     /**
-     * @brief Bumps the written-byte count up by `size` atomically, for when bytes landed in the
-     * buffer through some path other than push_back() (bulk I/O reads, for instance).
-     * @param size how many bytes to add to the written count.
+     * @brief Adds `size` to the written count atomically.
+     * @param size bytes to add.
      */
     void expand_written(std::size_t size) noexcept
     {
         m_written.fetch_add(size, std::memory_order_release);
     }
 
-    /**
-     * @brief Bumps the ref count. Pair every acquire() with a release(), no exceptions, or this
-     * node either leaks or gets freed while someone's still holding it.
-     */
+    /** @brief Bumps the ref count; every call needs a matching `release()`. */
     void acquire() noexcept
     {
         m_refs.fetch_add(1, std::memory_order_relaxed);
     }
 
     /**
-     * @brief Drops the ref count and self-destructs (`delete this`) once it hits zero.
-     * @warning Classic intrusive-refcount self-deletion — once this returns and the count hit
-     * zero, `this` is a dangling pointer, full stop. Don't touch the node after calling release()
-     * unless you know for a fact another reference is still alive. No cap, this is the kind of
-     * bug that only shows up under load.
+     * @brief Drops the ref count and `delete this` at zero.
+     * @warning `this` dangles after the last release; touch it no more.
      */
     void release() noexcept
     {

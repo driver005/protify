@@ -9,6 +9,7 @@ import error;
 import :shared_endian;
 import :shared_types;
 import :shared_huffman;
+
 export namespace io::shared_codec::lowlevel {
 
 template<std::unsigned_integral UInt = std::uint32_t>
@@ -17,24 +18,22 @@ class EncodeIntView : public std::ranges::view_interface<EncodeIntView<UInt>>
 public:
     class Iterator
     {
-        public:
+    public:
         using iterator_category = std::forward_iterator_tag;
         using iterator_concept = std::forward_iterator_tag;
         using value_type = std::byte;
         using reference = std::byte;
         using difference_type = std::ptrdiff_t;
 
-        /** @brief Builds a sentinel/empty iterator — for `= default` scenarios only. */
+        /** @brief Default ctor for sentinel/empty iterators only. */
         Iterator() = default;
 
         /**
-         * @brief Positions the iterator at octet `pos` of the lazily-computed prefix-int
-         * encoding — each `*` computes its octet on demand, nothing's precomputed or stored.
-         * @param data the integer value being encoded.
-         * @param prefix_size how many bits of the first octet are prefix bits.
-         * @param prefix the fixed high bits to OR into the first octet.
-         * @param pos which octet this iterator currently points at (0 = begin(), size() =
-         * end()).
+         * @brief Points at octet `pos` of the lazily computed prefix-int encoding.
+         * @param data integer value being encoded.
+         * @param prefix_size prefix width in bits.
+         * @param prefix fixed high bits OR'd into the first octet.
+         * @param pos octet this iterator points at; 0 is begin().
          */
         Iterator(UInt data, std::uint8_t prefix_size, std::uint8_t prefix, std::size_t pos = 0) :
             m_data{data},
@@ -45,10 +44,8 @@ public:
         }
 
         /**
-         * @brief Computes and returns the octet at the current position — first octet holds the
-         * prefix (+ inline value if it fits), every octet after is a 7-bit continuation chunk
-         * with the high bit set unless it's the last one.
-         * @return the computed byte at `m_pos`.
+         * @brief Computes the octet at the current position.
+         * @return byte at `m_pos`.
          */
         reference operator*() const noexcept
         {
@@ -74,8 +71,10 @@ public:
                         : static_cast<std::byte>(remainder & 0x7FU);
         }
 
-        /** @brief Advances to the next octet position. @return `*this`, one octet further
-         * along. */
+        /**
+         * @brief Steps to the next octet.
+         * @return `*this`.
+         */
         Iterator& operator++() noexcept
         {
             ++m_pos;
@@ -83,8 +82,8 @@ public:
         }
 
         /**
-         * @brief Postfix increment — returns a copy of the pre-increment state.
-         * @return the iterator's prior position.
+         * @brief Postfix step.
+         * @return the pre-step copy.
          */
         Iterator operator++(int) noexcept
         {
@@ -94,10 +93,9 @@ public:
         }
 
         /**
-         * @brief Position equality — only `m_pos` matters since both iterators share the same
-         * fixed encoding parameters.
-         * @param other the iterator to compare against.
-         * @return true if both point at the same octet index.
+         * @brief Compares positions; encoding parameters are shared.
+         * @param other iterator to compare against.
+         * @return true on the same octet index.
          */
         bool operator==(const Iterator& other) const noexcept
         {
@@ -112,14 +110,12 @@ public:
     };
 
     /**
-     * @brief Builds a lazy view over the prefix-int encoding of `data` — no bytes get
-     * materialized up front, `begin()`/`end()` just hand out an Iterator that computes octets
-     * on demand.
-     * @tparam PrefixType type of `prefix_data` — must be castable to `std::uint8_t`.
-     * @param data the integer value to encode.
-     * @param prefix_size how many bits of the first octet belong to the prefix — must be 1-8.
-     * @param prefix_data the fixed high bits to OR into the first octet.
-     * @throws std::invalid_argument if `prefix_size` is outside [1,8].
+     * @brief Lazily views the prefix-int encoding of `data`.
+     * @tparam PrefixType prefix tag type, castable to `std::uint8_t`.
+     * @param data integer to encode.
+     * @param prefix_size prefix width in bits, 1 through 8.
+     * @param prefix_data fixed high bits OR'd into the first octet.
+     * @throws std::invalid_argument if `prefix_size` is outside [1, 8].
      */
     template<typename PrefixType>
         requires CastableToUint8<PrefixType>
@@ -138,8 +134,8 @@ public:
     }
 
     /**
-     * @brief Gets an iterator at the first (prefix) octet.
-     * @return an Iterator positioned at octet 0.
+     * @brief Iterator at the prefix octet.
+     * @return iterator at octet 0.
      */
     [[nodiscard]] Iterator begin() const noexcept
     {
@@ -147,8 +143,8 @@ public:
     }
 
     /**
-     * @brief Gets the end iterator, positioned one past the last computed octet.
-     * @return an Iterator at `m_size`.
+     * @brief Iterator one past the last octet.
+     * @return iterator at `m_size`.
      */
     [[nodiscard]] Iterator end() const noexcept
     {
@@ -156,8 +152,8 @@ public:
     }
 
     /**
-     * @brief Gets the total encoded length, precomputed at construction.
-     * @return octet count of the full encoding.
+     * @brief Reports the total encoded length.
+     * @return octet count.
      */
     [[nodiscard]] std::size_t size() const noexcept
     {
@@ -171,12 +167,10 @@ private:
     std::size_t m_size;
 
     /**
-     * @brief Works out how many octets `data` will take once prefix-int encoded, without
-     * actually encoding it — same math as encode_int(), just counting instead of writing.
-     * @param data the value being sized up.
-     * @param prefix_size how many bits of the first octet belong to the prefix.
-     * @return total octet count of the encoding: 1 if `data` fits the prefix outright,
-     * otherwise 1 + however many 7-bit continuation octets the remainder needs.
+     * @brief Counts the octets `data` needs without encoding it.
+     * @param data value being sized up.
+     * @param prefix_size prefix width in bits.
+     * @return total octet count, prefix plus continuations.
      */
     static constexpr std::size_t compute_size(UInt data, std::uint8_t prefix_size) noexcept
     {
@@ -220,11 +214,10 @@ class EncodeIntAdaptor : public std::ranges::range_adaptor_closure<EncodeIntAdap
 {
 public:
     /**
-     * @brief Stashes the prefix params so `operator()` can be reused across multiple values —
-     * bet, one adaptor, many pipes.
-     * @tparam PrefixType type of `prefix_data` — must be castable to `std::uint8_t`.
-     * @param prefix_size how many bits of the first octet belong to the prefix.
-     * @param prefix_data the fixed high bits to OR into the first octet.
+     * @brief Stashes the prefix parameters for reuse.
+     * @tparam PrefixType prefix tag type, castable to `std::uint8_t`.
+     * @param prefix_size prefix width in bits.
+     * @param prefix_data fixed high bits OR'd into the first octet.
      */
     template<typename PrefixType>
         requires CastableToUint8<PrefixType>
@@ -235,9 +228,9 @@ public:
     }
 
     /**
-     * @brief Pipe-adaptor call: turns `data | EncodeIntAdaptor{...}` into a lazy EncodeIntView.
-     * @param data the value to encode.
-     * @return an EncodeIntView over `data` with this adaptor's stashed prefix params.
+     * @brief Turns `data` into a lazy encoded view.
+     * @param data value to encode.
+     * @return view using this adaptor's stashed prefix parameters.
      */
     [[nodiscard]] EncodeIntView<UInt> operator()(UInt data) const
     {
@@ -265,8 +258,8 @@ class DecodeIntAdaptor :
 {
 public:
     /**
-     * @brief Stashes the prefix size so `operator()` can be reused across multiple decodes.
-     * @param prefix_size how many bits of the first octet belong to the prefix.
+     * @brief Stashes the prefix size for reuse.
+     * @param prefix_size prefix width in bits.
      */
     explicit constexpr DecodeIntAdaptor(std::uint8_t prefix_size) noexcept :
         m_prefix_size{prefix_size}
@@ -274,19 +267,13 @@ public:
     }
 
     /**
-     * @brief Pipe-adaptor call: turns `range | DecodeIntAdaptor<UInt, PrefixOffset>{...}` into
-     * a decoded prefix-int, no cursor needed since it works off `std::ranges` primitives
-     * instead of raw pointers.
-     * @tparam R the viewable range type piped in.
-     * @param data the `std::byte` range to decode from — only as much as needed gets consumed.
-     * @return the decoded value, prefix metadata (if `PrefixOffset > 0`), and how many bytes
-     * were consumed.
-     * @throws std::invalid_argument if `m_prefix_size` is outside [1,8].
+     * @brief Decodes a prefix-int straight from a piped byte range.
+     * @tparam R viewable byte range type.
+     * @param data encoded bytes; only what the encoding needs is consumed.
+     * @return decoded value, prefix metadata, and consumed byte count.
+     * @throws std::invalid_argument if `m_prefix_size` is outside [1, 8].
      * @throws error::http::TruncatedDataError if `data` is empty.
-     * @throws error::http::IntegerDecodeError if the continuation bytes overflow `UInt`'s bit
-     * width, or if the range runs out before a terminal byte (MSB clear) shows up — strict
-     * decode, no silent wraparound or truncation tolerance. Untrusted wire data in, hard
-     * failure on anything malformed.
+     * @throws error::http::IntegerDecodeError on overflow or a missing terminal byte.
      */
     template<std::ranges::viewable_range R>
         requires std::same_as<std::ranges::range_value_t<R>, std::byte>
@@ -305,8 +292,8 @@ public:
         }
 
         // Pull the first byte and mask out the prefix metadata bits (if the caller wants them).
-        const auto FIRST_BYTE =
-            all | std::views::take(1) | io::shared_codec::endian::ReadBigEndianAdaptor<std::uint8_t>{};
+        const auto FIRST_BYTE = all | std::views::take(1) |
+                                io::shared_codec::endian::ReadBigEndianAdaptor<std::uint8_t>{};
 
         std::size_t consumed = 1;
 
@@ -373,11 +360,9 @@ class EncodeStringAdaptor : public std::ranges::range_adaptor_closure<EncodeStri
 {
 public:
     /**
-     * @brief Stashes the encoding params for reuse across multiple strings.
-     * @param huffman_encode intended to select Huffman vs. raw encoding — see the @warning
-     * below, this flag doesn't actually do anything right now.
-     * @param prefix_size how many bits of the length's first octet belong to the length prefix;
-     * defaults to 7.
+     * @brief Stashes the string encoding parameters.
+     * @param huffman_encode requested Huffman mode; currently ignored.
+     * @param prefix_size length-prefix width in bits, 7 by default.
      */
     explicit constexpr EncodeStringAdaptor(
         bool huffman_encode,
@@ -389,15 +374,11 @@ public:
     }
 
     /**
-     * @brief Pipe-adaptor call: turns `range | EncodeStringAdaptor{...}` into a length-prefixed
-     * encoded view — concatenates the length prefix with the (currently always raw) body.
-     * @warning The Huffman-encoding branch is commented out in the body — `m_huffman` is stored
-     * but never actually checked here, so this unconditionally falls through to the raw
-     * (`HUFFMAN_DISABLED`) path no matter what was passed to the constructor. Don't rely on
-     * this for compression yet; it's a raw-only encoder in its current state.
-     * @tparam R the forward range type piped in.
-     * @param data the char/byte range to encode.
-     * @return a concatenated view: length-prefix octets followed by `data`'s raw bytes.
+     * @brief Encodes `data` as a length-prefixed, always-raw byte view.
+     * @warning The Huffman branch is disabled, so `huffman_encode` has no effect yet.
+     * @tparam R forward range type piped in.
+     * @param data bytes to encode.
+     * @return length prefix followed by the raw bytes.
      */
     template<std::ranges::forward_range R>
         requires std::convertible_to<std::ranges::range_value_t<R>, std::byte>
@@ -434,27 +415,17 @@ template<int Width>
 class DecodeStringAdaptor : public std::ranges::range_adaptor_closure<DecodeStringAdaptor<Width>>
 {
 public:
-    /**
-     * @brief Stateless adaptor, defaulted ctor — nothing to configure, `Width` covers Huffman
-     * decode width.
-     */
+    /** @brief Stateless adaptor; `Width` sets the Huffman decode width. */
     explicit constexpr DecodeStringAdaptor() noexcept = default;
 
     /**
-     * @brief Pipe-adaptor call: turns `range | DecodeStringAdaptor<Width>{}` into a decoded
-     * length-prefixed string, Huffman-decoding the body if the H-bit's set.
-     * @warning `data` gets forwarded into `all` via `std::views::all(std::forward<R>(data))`,
-     * but then `data` gets read again a few lines later (`data | std::views::take(1) | ...`) to
-     * check the H-bit. If `R` binds to an owning type where `std::forward` triggers a move
-     * (e.g. an rvalue `std::vector<std::byte>`), that second read is off an already-moved-from
-     * `data` — that's a real footgun, not a hypothetical one. Pass an lvalue/view-backed range
-     * in, not a temporary owning container, or this can read garbage.
-     * @tparam R the viewable range type piped in.
-     * @param data the `std::byte` range to decode from.
-     * @return the decoded string plus how many bytes were consumed (length prefix + body).
+     * @brief Decodes a length-prefixed string, Huffman when the H-bit is set.
+     * @warning `data` is forwarded then read again; pass a view, never a temporary owner.
+     * @tparam R viewable byte range type.
+     * @param data encoded string bytes.
+     * @return decoded string and consumed byte count.
      * @throws error::http::TruncatedDataError if `data` is empty.
-     * @throws error::http::StringDecodeError if the decoded length exceeds `MAX_LENGTH` (65536)
-     * or the body would run past the end of `data`.
+     * @throws error::http::StringDecodeError if the length or body is out of bounds.
      */
     template<std::ranges::viewable_range R>
         requires std::same_as<std::ranges::range_value_t<R>, std::byte>
@@ -468,9 +439,9 @@ public:
         }
 
         // Peek the H-bit off the first byte to decide raw vs. Huffman decode further down.
-        const bool H_FLAG =
-            (data | std::views::take(1) | io::shared_codec::endian::ReadBigEndianAdaptor<std::uint8_t>{}) &
-            0x80U;
+        const bool H_FLAG = (data | std::views::take(1) |
+                             io::shared_codec::endian::ReadBigEndianAdaptor<std::uint8_t>{}) &
+                            0x80U;
 
         // Decode the 7-bit-prefixed length, then validate it against both the sanity cap and
         // what's actually left in the range before trusting it for slicing.
@@ -516,4 +487,3 @@ private:
 };
 
 } // namespace io::shared_codec::lowlevel
-

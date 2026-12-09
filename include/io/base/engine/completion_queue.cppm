@@ -18,12 +18,20 @@ public:
 
     ~CompletionQueue() = default;
 
+    /**
+     * @brief Pushes a completion under the mutex.
+     * @param completion completion to enqueue.
+     */
     void push(IoCompletion completion)
     {
         std::scoped_lock lock{m_mutex};
         m_completions.push_back(completion);
     }
 
+    /**
+     * @brief Pops the oldest completion if one exists.
+     * @return the completion, or nullopt.
+     */
     [[nodiscard]] std::optional<IoCompletion> try_pop()
     {
         std::scoped_lock lock{m_mutex};
@@ -35,12 +43,14 @@ public:
         return completion;
     }
 
+    /** @brief Reports whether the queue is empty, under the mutex. */
     [[nodiscard]] bool empty() const
     {
         std::scoped_lock lock{m_mutex};
         return m_completions.empty();
     }
 
+    /** @brief Returns the queued completion count, under the mutex. */
     [[nodiscard]] std::size_t size() const
     {
         std::scoped_lock lock{m_mutex};

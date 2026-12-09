@@ -16,10 +16,9 @@ class Flow
 {
 public:
     /**
-     * @brief Builds a Flow bound to a leverager and controller — starts with an empty recipe
-     * tuple, nothing's actually instantiated until build() gets called.
-     * @param lev the leverager handed to every recipe when it's eventually invoked.
-     * @param ctrl the controller handed to every recipe when it's eventually invoked.
+     * @brief Binds a flow to its leverager and controller; recipes start empty.
+     * @param lev leverager handed to every recipe.
+     * @param ctrl controller handed to every recipe.
      */
     Flow(leverage::Leverager<leverage::Context>& lev, Controller ctrl) :
         m_leverager(lev),
@@ -28,17 +27,12 @@ public:
     }
 
     /**
-     * @brief Builder-chain add — queues up a new `T` recipe (constructed lazily at build()
-     * time) and returns a fresh `Flow` whose type pack now includes it. Bet: this doesn't
-     * mutate
-     * `*this`, it hands back a brand-new `Flow<Controller, Ts..., decltype(recipe)>` instead,
-     * so each `.add()` call in a chain changes the static type.
-     * @tparam T the flow component type to add, must satisfy `shared::FlowBase` for this
-     * Controller/Leverager pair.
-     * @tparam Args extra constructor args forwarded to `T`'s constructor at build() time.
-     * @param shared the read callback shared with the new component.
-     * @param args extra args forwarded straight through to `T`'s constructor.
-     * @return a new `Flow` with the recipe for `T` appended to its type pack.
+     * @brief Appends a lazily built `T` recipe and returns a new flow.
+     * @tparam T component type to add.
+     * @tparam Args arguments forwarded to `T`'s constructor.
+     * @param shared read callback shared with the new component.
+     * @param args extra constructor arguments.
+     * @return a new `Flow` whose type pack includes `T`.
      */
     template<typename T, typename... Args>
         requires ::shared::FlowBase<T, Controller, leverage::Leverager<leverage::Context>>
@@ -60,11 +54,8 @@ public:
 
     // Build: Triggers instantiation
     /**
-     * @brief Actually instantiates every queued recipe, in order, against the stored leverager
-     * and controller — this is where all that lazy `.add()` chaining finally turns into real
-     * objects. No cap, this is the whole payoff of the builder pattern up top.
-     * @return a tuple holding one constructed instance per queued component, same order they
-     * were added in.
+     * @brief Instantiates every queued recipe, in order.
+     * @return a tuple of components, in insertion order.
      */
     auto build()
     {
@@ -80,12 +71,10 @@ public:
 private:
     // Private constructor for internal builder transitions
     /**
-     * @brief Internal ctor used by add() to hand back a new Flow carrying the previous recipes
-     * plus the freshly appended one — lowkey just plumbing, not meant to be called directly
-     * outside the builder chain.
-     * @param lev the leverager to carry forward.
-     * @param ctrl the controller to carry forward.
-     * @param recipes the concatenated recipe tuple (previous recipes + the new one).
+     * @brief Internal builder ctor carrying the old recipes plus the new one.
+     * @param lev leverager to carry forward.
+     * @param ctrl controller to carry forward.
+     * @param recipes concatenated recipe tuple.
      */
     Flow(leverage::Leverager<leverage::Context>& lev, Controller ctrl, auto recipes) :
         m_leverager(lev),
@@ -103,4 +92,3 @@ private:
 };
 
 } // namespace io::base::flow
-

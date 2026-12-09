@@ -3,6 +3,7 @@ export module io_base_compressions:shared_types;
 import std;
 import :shared_consts;
 import error;
+
 export namespace io::shared_codec {
 
 enum class IndexCalculation : std::uint8_t
@@ -17,7 +18,7 @@ public:
     static constexpr std::size_t NPOS = std::numeric_limits<std::size_t>::max();
 
     // Default constructor (initializes to NPOS)
-    /** @brief Builds a "not found" result by default — `m_value` starts at NPOS, no motion. */
+    /** @brief Builds a not-found result, index `NPOS`. */
     constexpr SearchResult() noexcept :
         m_value(NPOS)
     {
@@ -25,12 +26,10 @@ public:
 
     // Main constructor to replace sr_make
     /**
-     * @brief Packs an index plus static/full-match flags into one word — two high bits stolen
-     * for flags, the rest is the index. This is the whole encoding scheme for the type.
-     * @param idx the table index this result points at.
-     * @param is_static true if the entry lives in the static table, false (default) for
-     * dynamic.
-     * @param is_full true if it's a full name+value match, false (default) for name-only.
+     * @brief Packs an index and the match flags into one word.
+     * @param idx table index this result points at.
+     * @param is_static true when the entry lives in the static table.
+     * @param is_full true for a full name+value match, false for name-only.
      */
     constexpr SearchResult(std::size_t idx, bool is_static = false, bool is_full = false) noexcept :
         m_value((is_static ? STATIC_BIT : 0) | (is_full ? FULL_BIT : 0) | (idx & INDEX_MASK))
@@ -38,8 +37,7 @@ public:
     }
 
     // Static helper for "Not Found"
-    /** @brief Gets a "not found" result. @return a SearchResult equivalent to the default ctor.
-     */
+    /** @brief Returns a not-found result. */
     static constexpr SearchResult none() noexcept
     {
         return {};
@@ -47,8 +45,8 @@ public:
 
     // Status checks
     /**
-     * @brief Checks whether this result represents an actual hit.
-     * @return true unless `m_value` is NPOS.
+     * @brief Reports whether this result is a hit.
+     * @return true unless the index is `NPOS`.
      */
     [[nodiscard]] constexpr bool found() const noexcept
     {
@@ -56,8 +54,8 @@ public:
     }
 
     /**
-     * @brief Checks the static-table flag.
-     * @return true if this is a found result pointing into the static table.
+     * @brief Reports the static-table flag.
+     * @return true for a hit in the static table.
      */
     [[nodiscard]] constexpr bool is_static() const noexcept
     {
@@ -65,9 +63,8 @@ public:
     }
 
     /**
-     * @brief Checks the full-match flag.
-     * @return true if this is a found result representing a full name+value match, as opposed
-     * to name-only.
+     * @brief Reports the full-match flag.
+     * @return true for a full name+value match.
      */
     [[nodiscard]] constexpr bool is_full_match() const noexcept
     {
@@ -76,11 +73,9 @@ public:
 
     // Data retrieval
     /**
-     * @brief Gets the packed table index, flag bits masked off.
-     * @warning No `found()` check here — call this on a not-found result and you get whatever
-     * `NPOS & INDEX_MASK` happens to be, not a sentinel that screams "invalid." Check found()
-     * first, don't trust index() alone.
-     * @return the table index.
+     * @brief Returns the packed table index with the flag bits masked off.
+     * @warning No `found()` check; an unfound result yields `NPOS & INDEX_MASK`.
+     * @return table index.
      */
     [[nodiscard]] constexpr std::size_t index() const noexcept
     {
@@ -88,7 +83,10 @@ public:
     }
 
     // Optional: Implicit conversion to bool for easy "if (result)" checks
-    /** @brief Explicit bool conversion for `if (result)` checks. @return same as found(). */
+    /**
+     * @brief Truthy when the lookup found something.
+     * @return same as `found()`.
+     */
     constexpr explicit operator bool() const noexcept
     {
         return found();
@@ -107,14 +105,10 @@ class DecodeIntResult
 {
 public:
     /**
-     * @brief Bundles a decoded integer with the prefix metadata bits and byte count that came
-     * along with it — everything Atom::decode_int()/DecodeIntAdaptor need to hand back in one
-     * shot.
-     * @param value the decoded integer.
-     * @param prefix_bits the bits sitting before the integer prefix in the first octet
-     * (representation-type flags); only meaningful when `PrefixOffset > 0` was used to decode.
-     * @param consumed how many bytes the decode consumed; defaults to 0 for callers (like
-     * Atom::decode_int()) that track position externally instead.
+     * @brief Bundles a decoded integer with its prefix metadata and byte count.
+     * @param value decoded integer.
+     * @param prefix_bits representation bits above the prefix; valid when `PrefixOffset > 0`.
+     * @param consumed bytes the decode used, or 0 when the caller tracks position itself.
      */
     DecodeIntResult(UInt value, std::uint8_t prefix_bits, std::size_t consumed = 0) :
         m_value{value},
@@ -123,35 +117,32 @@ public:
     {
     }
 
-    /** @brief Trivial dtor — nothing owned here beyond plain value types. */
+    /** @brief Trivial destructor; only plain values are owned. */
     ~DecodeIntResult() = default;
-    /** @brief Trivially copyable — plain value types only. */
+    /** @brief Trivially copyable; plain value types only. */
     DecodeIntResult(const DecodeIntResult&) = default;
-    /** @brief Trivially copyable — plain value types only. */
+    /** @brief Trivially copy-assignable; plain value types only. */
     DecodeIntResult& operator=(const DecodeIntResult&) = default;
-    /** @brief Trivially movable — plain value types only. */
+    /** @brief Trivially movable; plain value types only. */
     DecodeIntResult(DecodeIntResult&&) noexcept = default;
-    /** @brief Trivially movable — plain value types only. */
+    /** @brief Trivially move-assignable; plain value types only. */
     DecodeIntResult& operator=(DecodeIntResult&&) noexcept = default;
 
-    /** @brief Gets the decoded integer value. @return the value. */
+    /** @brief Returns the decoded integer. */
     [[nodiscard]] constexpr UInt value() const noexcept
     {
         return m_value;
     }
 
-    /**
-     * @brief Gets how many bytes the decode consumed.
-     * @return byte count, or 0 if the caller tracks position itself.
-     */
+    /** @brief Returns bytes consumed, or 0 when position is tracked externally. */
     [[nodiscard]] constexpr std::size_t consumed() const noexcept
     {
         return m_consumed;
     }
 
     /**
-     * @brief Checks the "never indexed" bit (HPACK §6.2.3 literal representation flag).
-     * @return true if that bit's set.
+     * @brief Reports the HPACK never-indexed bit.
+     * @return true when set.
      */
     [[nodiscard]] constexpr bool is_never_indexed() const noexcept
     {
@@ -159,8 +150,8 @@ public:
     }
 
     /**
-     * @brief Checks the "static table" bit in the prefix metadata.
-     * @return true if that bit's set.
+     * @brief Reports the static-table metadata bit.
+     * @return true when set.
      */
     [[nodiscard]] constexpr bool is_static() const noexcept
     {
@@ -350,4 +341,3 @@ constexpr std::uint8_t operator&(std::uint8_t lhs, PrefixHelper rhs)
 }
 
 } // namespace io::shared_codec
-

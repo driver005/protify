@@ -47,15 +47,9 @@ class SSLAutoInitializer
 {
 public:
     /**
-     * @brief Bet, this is the whole reason the class exists — fires `OPENSSL_init_ssl`/
-     * `OPENSSL_init_crypto` once, at static-init time, via the file-scope `AUTO_INIT` instance
-     * below. Every `Socket<TLS>`/`Socket<QUIC>` downstream just rides on OpenSSL already being
-     * warmed up by the time `main()` runs.
-     * @throws std::runtime_error if either `OPENSSL_init_ssl` or `OPENSSL_init_crypto` returns 0.
-     * @warning If this throws, it's during static initialization — that's an L with basically no
-     * good recovery story, the program's toast before `main()` even starts. Also note the
-     * `ERR_print_errors_fp` call sits *after* the `throw`, so it's unreachable dead code, not an
-     * actual diagnostic on failure.
+     * @brief Initializes OpenSSL once, before `main()` runs.
+     * @throws std::runtime_error if either init call fails.
+     * @warning A throw here happens during static init; there is no recovery path.
      */
     // noexcept: every throwing path below is caught internally and turned into an explicit,
     // logged std::terminate() (see the try/catch), so this constructor genuinely cannot let an
@@ -140,17 +134,16 @@ struct WaitModeInfo
 class AddressInfo
 {
 public:
-    /** @brief Zero-value default — empty sockaddr storage, size 0. */
+    /** @brief Zero-value address storage. */
     AddressInfo() :
         m_adrinf{}
     {
     }
 
     /**
-     * @brief Sets both the raw address bytes and their length in one shot — this is what
-     * Socket::sync_receive() feeds the peer address into for UDP reads.
-     * @param adrinf the raw sockaddr storage to copy in.
-     * @param sock_size the actual length of the address within `adrinf`.
+     * @brief Stores address bytes and their length together.
+     * @param adrinf raw storage to copy in.
+     * @param sock_size actual length within `adrinf`.
      */
     void set(const sockaddr_storage& adrinf, socklen_t& sock_size)
     {
@@ -159,8 +152,8 @@ public:
     }
 
     /**
-     * @brief Sets just the raw address bytes, leaving the stored size untouched.
-     * @param adrinf the raw sockaddr storage to copy in.
+     * @brief Stores only the address bytes.
+     * @param adrinf raw storage to copy in.
      */
     void set_data(const sockaddr_storage& adrinf)
     {
@@ -168,47 +161,33 @@ public:
     }
 
     /**
-     * @brief Sets just the stored address length, leaving the raw bytes untouched.
-     * @param sock_size the new length to store.
+     * @brief Stores only the address length.
+     * @param sock_size new length.
      */
     void set_size(const socklen_t& sock_size)
     {
         m_sock_size = sock_size;
     }
 
-    /**
-     * @brief Grabs the raw address bytes.
-     * @return a const reference to the stored `sockaddr_storage`.
-     */
+    /** @brief Returns the raw address bytes. */
     [[nodiscard]] const sockaddr_storage& get_data() const noexcept
     {
         return m_adrinf;
     }
 
-    /**
-     * @brief Mutable overload of get_data() — lets callers (e.g. `recvfrom`) write straight into
-     * the stored storage.
-     * @return a mutable reference to the stored `sockaddr_storage`.
-     */
+    /** @brief Returns mutable address storage. */
     sockaddr_storage& get_data() noexcept
     {
         return m_adrinf;
     }
 
-    /**
-     * @brief Grabs the stored address length.
-     * @return a const reference to the stored `socklen_t`.
-     */
+    /** @brief Returns the stored address length. */
     [[nodiscard]] const socklen_t& get_size() const noexcept
     {
         return m_sock_size;
     }
 
-    /**
-     * @brief Mutable overload of get_size() — lets callers write the length directly (e.g. as an
-     * in/out param to `recvfrom`).
-     * @return a mutable reference to the stored `socklen_t`.
-     */
+    /** @brief Returns mutable address length. */
     socklen_t& get_size() noexcept
     {
         return m_sock_size;
@@ -229,15 +208,15 @@ enum class Event : std::uint8_t
 class Endpoint
 {
 public:
-    /** @brief Zero-value default — empty address, port 0. */
+    /** @brief Builds an empty endpoint, port 0. */
     Endpoint() :
         m_port{0}
     {
     }
 
     /**
-     * @brief Builds straight from an already-split address and port — no parsing motion here.
-     * @param address host/IP portion.
+     * @brief Builds from an already-split address and port.
+     * @param address host or IP portion.
      * @param port port number.
      */
     Endpoint(std::string_view address, std::uint16_t port) :
@@ -247,14 +226,9 @@ public:
     }
 
     /**
-     * @brief Parses a combined `"host:port"` string into its two parts.
-     * @param address the combined address string, split on the last `:`.
-     * @warning Doesn't throw on a bad address — every failure path (`no ':'`, missing port,
-     * unparseable port, out-of-range port) routes through `telemetry::fatal`, which per this
-     * codebase's logger convention terminates the process. Bad input here is a straight crash,
-     * not a recoverable error. Also note this constructor doesn't handle bracketed IPv6 literals
-     * (`[::1]:port`) — it just splits on the *last* `:`, which works for IPv6 addresses that have
-     * no port suffix but would mis-split anything with a real `:port` after a raw IPv6 literal.
+     * @brief Parses `"host:port"`, splitting on the last colon.
+     * @param address combined address string.
+     * @warning Bad input terminates the process; bracketed IPv6 is unsupported.
      */
     Endpoint(std::string_view address)
     {
@@ -300,14 +274,9 @@ public:
     }
 
     /**
-     * @brief Builds from a raw platform sockaddr — reverse of the string ctor, this is what
-     * Socket::sync_accept()/async_accept() use to turn a freshly-accepted peer address into an
-     * `Endpoint`.
-     * @param address pointer to a `sockaddr` (IPv4 or IPv6) to decode — caller-owned, only read
-     * during the call.
-     * @warning Null and unsupported-family inputs both route through `telemetry::fatal`
-     * (process-terminating) rather than returning an error state — same crash-on-bad-input
-     * pattern as the string ctor.
+     * @brief Decodes a raw platform sockaddr.
+     * @param address caller-owned sockaddr, read during the call.
+     * @warning Null or unsupported family terminates the process.
      */
     Endpoint(const SOCKADDR* address)
     {
@@ -360,11 +329,8 @@ public:
     }
 
     /**
-     * @brief Formats back into the combined `"host:port"` form.
-     * @return the formatted `"{address}:{port}"` string, or a `"<endpoint format failed: ...>"`
-     * placeholder carrying the failure reason if `std::format` itself throws (e.g. allocation
-     * failure) — every call site of this feeds straight into logging/event calls that are
-     * `noexcept`, so this stays `noexcept` too rather than letting that throw escape into them.
+     * @brief Formats back to `"host:port"`.
+     * @return the string, or a placeholder when formatting throws.
      */
     [[nodiscard]] std::string to_string() const noexcept
     {
@@ -377,19 +343,13 @@ public:
         }
     }
 
-    /**
-     * @brief Grabs the host/IP portion.
-     * @return a const reference to the stored address string.
-     */
+    /** @brief Returns the host portion. */
     [[nodiscard]] const std::string& get_address() const noexcept
     {
         return m_address;
     }
 
-    /**
-     * @brief Grabs the port number.
-     * @return a const reference to the stored port.
-     */
+    /** @brief Returns the port. */
     [[nodiscard]] const std::uint16_t& get_port() const noexcept
     {
         return m_port;
@@ -412,17 +372,15 @@ enum class VALUES : std::int8_t
 class SocketStatus
 {
 public:
-    /** @brief Default's pessimistic on purpose — no value given means ERRORED, not some
-     * uninitialized/valid-looking state. */
+    /** @brief Defaults to ERRORED, not a valid-looking zero state. */
     SocketStatus() :
         m_value(VALUES::ERRORED)
     {
     }
 
     /**
-     * @brief Bool-to-status shorthand — collapses the common "did it work" case down to just
-     * VALID/ERRORED, skipping the finer-grained states.
-     * @param is_valid `true` maps to VALID, `false` maps to ERRORED.
+     * @brief Collapses success to VALID or ERRORED.
+     * @param is_valid true maps to VALID.
      */
     SocketStatus(bool is_valid) :
         m_value(is_valid ? VALUES::VALID : VALUES::ERRORED)
@@ -430,9 +388,8 @@ public:
     }
 
     /**
-     * @brief Direct wrap of a specific status value — the one to reach for when you need the
-     * finer-grained states (TIMED_OUT, WOULD_HAVE_BLOCKED, etc.), not just pass/fail.
-     * @param value the exact status to wrap.
+     * @brief Wraps an exact status value.
+     * @param value status to wrap.
      */
     SocketStatus(VALUES value) :
         m_value(value)
@@ -440,12 +397,9 @@ public:
     }
 
     /**
-     * @brief Wrap a status alongside the real OS/SSL error code that produced it — what
-     * `get_value()` gives back is just the `VALUES` tag (e.g. `ERRORED == 0`), which is useless
-     * for diagnostics; this carries the actual `errno`/`SSL_get_error()` code so callers can log
-     * something meaningful instead of the tag.
-     * @param value the status tag.
-     * @param error_code the OS errno or SSL error code behind it, 0 if not applicable.
+     * @brief Wraps a status plus the real OS or SSL error code.
+     * @param value status tag.
+     * @param error_code errno or SSL code, 0 if unknown.
      */
     SocketStatus(VALUES value, int error_code) :
         m_value(value),
@@ -453,12 +407,12 @@ public:
     {
     }
 
-    /** @brief Trivial value type, default dtor's all that's needed. */
+    /** @brief Trivial value type; the destructor is all it needs. */
     ~SocketStatus() = default;
 
-    /** @brief Trivially copyable — just the status tag plus an int error code under the hood. */
+    /** @brief Trivially copyable; just a tag plus an int. */
     SocketStatus(const SocketStatus&) = default;
-    /** @brief Trivially movable — same deal as the copy ctor. */
+    /** @brief Trivially movable; same as the copy ctor. */
     SocketStatus(SocketStatus&&) = default;
     /** @brief Trivially copy-assignable. */
     SocketStatus& operator=(const SocketStatus&) = default;
@@ -466,108 +420,78 @@ public:
     SocketStatus& operator=(SocketStatus&&) = default;
 
     /**
-     * @brief Bool-conversion shorthand — bet, this is what makes `if (status)` work at call
-     * sites without spelling out `is_valid()`.
-     * @return `true` for any status with a positive underlying value (currently just VALID —
-     * every other VALUES entry is 0 or would-be-blocked/timed-out/etc., all non-positive or
-     * treated as falsy here). Don't assume this means "operation succeeded" for every non-VALID
-     * state, it specifically tracks the underlying enum's numeric sign.
+     * @brief Truthy for positive status values.
+     * @return true only for positive states such as VALID.
      */
     operator bool() const noexcept
     {
         return std::to_underlying(m_value) > 0;
     }
 
-    /**
-     * @brief Grabs the raw underlying enum value as an int8.
-     * @return the numeric `VALUES` code.
-     */
+    /** @brief Returns the raw status code. */
     [[nodiscard]] std::int8_t get_value() const noexcept
     {
         return std::to_underlying(m_value);
     }
 
     /**
-     * @brief Direct equality against a raw `VALUES` — lets call sites write
-     * `status == VALUES::TIMED_OUT` without unwrapping first.
-     * @param val the status value to compare against.
-     * @return `true` if this status wraps exactly `val`.
+     * @brief Compares against an exact `VALUES`.
+     * @param val status to compare against.
+     * @return true on an exact match.
      */
     bool operator==(VALUES val) const noexcept
     {
         return m_value == val;
     }
 
-    /**
-     * @brief Checks for the clean-success state specifically (not just "truthy").
-     * @return `true` if this status is exactly VALID.
-     */
+    /** @brief Reports exact success. */
     [[nodiscard]] bool is_valid() const noexcept
     {
         return m_value == VALUES::VALID;
     }
 
-    /**
-     * @brief Checks for the hard-failure state.
-     * @return `true` if this status is exactly ERRORED.
-     */
+    /** @brief Reports a hard failure. */
     [[nodiscard]] bool is_errored() const noexcept
     {
         return m_value == VALUES::ERRORED;
     }
 
-    /**
-     * @brief Checks for a graceful peer disconnect (as opposed to an actual error).
-     * @return `true` if this status is exactly CLEANLY_DISCONNECTED.
-     */
+    /** @brief Reports a graceful peer disconnect. */
     [[nodiscard]] bool is_cleanly_disconnected() const noexcept
     {
         return m_value == VALUES::CLEANLY_DISCONNECTED;
     }
 
     /**
-     * @brief Checks whether a non-blocking op would've blocked — the "come back later" signal
-     * for retry/re-arm logic (see Socket::sync_handshake()'s `wait_for_write` out-param, which
-     * only gets meaningful values alongside this state).
-     * @return `true` if this status is exactly NON_BLOCKING_WOULD_HAVE_BLOCKED.
+     * @brief Reports a would-block result.
+     * @return true when retry or re-arm is needed.
      */
     [[nodiscard]] bool would_have_blocked() const noexcept
     {
         return m_value == VALUES::NON_BLOCKING_WOULD_HAVE_BLOCKED;
     }
 
-    /**
-     * @brief Checks for the timeout state specifically.
-     * @return `true` if this status is exactly TIMED_OUT.
-     */
+    /** @brief Reports a timeout. */
     [[nodiscard]] bool is_timed_out() const noexcept
     {
         return m_value == VALUES::TIMED_OUT;
     }
 
-    /**
-     * @brief Grabs the wrapped status enum directly.
-     * @return a const reference to the underlying `VALUES`.
-     */
+    /** @brief Returns the wrapped status enum. */
     [[nodiscard]] const VALUES& get_status() const noexcept
     {
         return m_value;
     }
 
-    /**
-     * @brief Mutable overload of get_status().
-     * @return a mutable reference to the underlying `VALUES`.
-     */
+    /** @brief Returns a mutable status enum. */
     VALUES& get_status() noexcept
     {
         return m_value;
     }
 
     /**
-     * @brief Grabs the real OS errno / `SSL_get_error()` code behind this status, if one was
-     * given — use this for logging/diagnostics instead of get_value(), which only returns the
-     * `VALUES` tag (e.g. every plain ERRORED without a code attached reads back as `0`).
-     * @return the wrapped error code, or 0 if this status was built without one.
+     * @brief Returns the OS or SSL error code behind the status.
+     * @return the code, or 0 when none was attached.
      */
     [[nodiscard]] int get_error_code() const noexcept
     {
@@ -584,9 +508,8 @@ class Socket
 {
 public:
     /**
-     * @brief Empty/invalid socket — every handle field zeroed or nulled, no address resolution,
-     * no leverager. Mostly here so sync_accept()/async_accept() have something to hand back on a
-     * would-block/failure path without needing `std::optional<Socket>`.
+     * @brief Builds an invalid, empty socket.
+     * @note Gives accept paths something to return on failure.
      */
     Socket() :
         m_socket{INVALID_SOCKET},
@@ -606,19 +529,10 @@ public:
     }
 
     /**
-     * @brief The main client-side ctor — resolves `endpoint` via `getaddrinfo` and opens a raw
-     * socket against the first address family that succeeds. This is the one you reach for
-     * before calling sync_connect()/async_connect().
-     * @param endpoint the host:port to resolve and prep a socket for.
-     * @param leverager optional async I/O engine reference — required for every `async_*` method
-     * on this socket; leave it `std::nullopt` for sync-only usage.
-     * @note Skips `AI_ADDRCONFIG` in the resolver hints for well-known loopback names/addresses
-     * (localhost, ::1, 127.0.0.1, etc.) — works around a known glibc resolver quirk where
-     * `AI_ADDRCONFIG` can spuriously drop loopback results, see the referenced Fedora wiki page
-     * in the source comment.
-     * @warning Resolution/socket-creation failures go through `telemetry::error`, not an
-     * exception or return code — check is_valid() after construction if you need to know whether
-     * this actually got a live socket.
+     * @brief Resolves `endpoint` and opens a raw socket.
+     * @param endpoint host and port to resolve.
+     * @param leverager async engine, required for every `async_*` call.
+     * @warning Failures only log; check `is_valid()` afterwards.
      */
     Socket(
         Endpoint endpoint,
@@ -687,11 +601,10 @@ public:
     }
 
     /**
-     * @brief Wraps an already-open plain (non-SSL) native socket — this is what
-     * Socket::sync_accept()/async_accept() use to wrap a freshly-accepted TCP client fd.
-     * @param nativ the already-open socket handle to take ownership of.
-     * @param endpoint the peer endpoint associated with this socket.
-     * @param leverager optional async I/O engine reference for `async_*` methods.
+     * @brief Wraps an already-open plain socket.
+     * @param nativ handle whose ownership moves in.
+     * @param endpoint peer endpoint.
+     * @param leverager async engine, optional.
      */
     Socket(
         SOCKET nativ,
@@ -725,13 +638,11 @@ public:
     }
 
     /**
-     * @brief Wraps an already-open native socket plus a pre-built SSL object — what
-     * Socket::sync_accept()/async_accept() use to wrap a freshly-accepted TLS client.
-     * @param nativ the already-open socket handle to take ownership of.
-     * @param ssl the SSL object already associated with `nativ` — this Socket takes ownership
-     * and frees it in sync_close()/async_close().
-     * @param endpoint the peer endpoint associated with this socket.
-     * @param leverager optional async I/O engine reference for `async_*` methods.
+     * @brief Wraps a socket plus its built SSL object.
+     * @param nativ handle whose ownership moves in.
+     * @param ssl SSL object owned from here on.
+     * @param endpoint peer endpoint.
+     * @param leverager async engine, optional.
      */
     Socket(
         SOCKET nativ,
@@ -766,19 +677,11 @@ public:
     }
 
     /**
-     * @brief QUIC-flavored accepted-connection ctor — no `Endpoint` param since QUIC connections
-     * ride over a shared UDP socket, there's no dedicated per-connection fd/peer-address pairing
-     * the way TCP/TLS accept gives you.
-     * @warning Actual bug: `m_endpoint{nullptr}` resolves to `Endpoint(const SOCKADDR *)`, and
-     * that constructor treats a null pointer as fatal — it calls `telemetry::fatal("SocketLib",
-     * "Null address passed to Endpoint")` immediately, which per this codebase's logger
-     * convention terminates the process. Every QUIC socket built through this ctor crashes on
-     * construction as written, it's not just an edge case. Straight L, needs a real fix
-     * upstream (either a genuinely-empty `Endpoint` default or dropping this init entirely).
-     * @param nativ the (typically shared) socket handle this QUIC connection rides on.
-     * @param ssl the SSL object for this QUIC connection — ownership taken, freed in
-     * sync_close()/async_close().
-     * @param leverager optional async I/O engine reference for `async_*` methods.
+     * @brief Wraps a QUIC connection over a shared UDP fd.
+     * @warning `m_endpoint{nullptr}` terminates the process, so this always crashes.
+     * @param nativ shared socket handle.
+     * @param ssl SSL object owned from here on.
+     * @param leverager async engine, optional.
      */
     Socket(
         SOCKET nativ,
@@ -805,17 +708,14 @@ public:
         telemetry::debug("SocketLib", "socket {} created (QUIC, shared UDP)", nativ);
     }
 
-    /** @brief Deleted — a Socket owns a raw fd plus SSL/BIO handles, copying it would double-own
-     * (and double-close) OS resources. Move it instead. */
+    /** @brief Deleted; copying would double-own and double-close the fd. */
     Socket(const Socket&) = delete;
-    /** @brief Deleted — mirrors the copy ctor. */
+    /** @brief Deleted; mirrors the copy ctor. */
     Socket& operator=(const Socket&) = delete;
 
     /**
-     * @brief Steals every handle/field from `other` and resets `other` back to an invalid,
-     * empty state so its dtor won't double-close anything this Socket now owns.
-     * @param other the socket to move from — left invalid (`INVALID_SOCKET`, null SSL/BIO/addr
-     * pointers) after the move.
+     * @brief Steals every handle and leaves `other` invalid.
+     * @param other socket moved from.
      */
     Socket(Socket&& other) noexcept :
         m_socket{other.m_socket},
@@ -842,17 +742,10 @@ public:
     }
 
     /**
-     * @brief Move-assigns every handle/field from `other`, then resets `other` to invalid —
-     * mirrors the move ctor's steal-and-reset shape.
-     * @warning This does not release `this`'s own resources before overwriting them. If `this`
-     * already owned a live socket/SSL/SSL_CTX/BIO/addrinfo before the assignment, those all get
-     * silently overwritten and leaked — there's no `sync_close()`/`freeaddrinfo()` call on the
-     * old state here, unlike what the dtor does. Move-assigning over an already-valid Socket is
-     * a real leak, not just theoretical; only safe to do onto a freshly-default-constructed or
-     * already-moved-from instance.
-     * @param other the socket to move from — left invalid after the move (self-assignment is a
-     * guarded no-op).
-     * @return a reference to `*this`.
+     * @brief Move-assign, leaving `other` invalid.
+     * @warning Does not release existing resources first, so this leaks onto a live socket.
+     * @param other socket moved from.
+     * @return `*this`.
      */
     Socket& operator=(Socket&& other) noexcept
     {
@@ -888,11 +781,8 @@ public:
     }
 
     /**
-     * @brief Closes the socket (and frees the SSL/BIO/addrinfo chain) via sync_close(), unless
-     * this is a non-root QUIC connection sharing its fd with another Socket instance.
-     * @note QUIC connections that aren't the root socket skip cleanup here entirely — they ride
-     * on a shared UDP fd owned by the root, so closing it here would pull the rug out from under
-     * every other connection multiplexed on that socket.
+     * @brief Closes the socket and frees SSL, BIO, and addrinfo state.
+     * @note Non-root QUIC connections share the fd and skip cleanup.
      */
     ~Socket()
     {
@@ -907,9 +797,8 @@ public:
     }
 
     /**
-     * @brief Toggles O_NONBLOCK/FIONBIO on the underlying socket via the platform
-     * `set_non_blocking_impl`.
-     * @param non_blocking `true` to enable non-blocking mode, `false` to go back to blocking.
+     * @brief Toggles non-blocking mode.
+     * @param non_blocking true enables it.
      */
     void set_non_blocking(bool non_blocking = true) const
     {
@@ -917,8 +806,8 @@ public:
     }
 
     /**
-     * @brief Sets/clears `SO_REUSEADDR`.
-     * @param reuse `true` to allow rebinding an address still in TIME_WAIT.
+     * @brief Sets or clears `SO_REUSEADDR`.
+     * @param reuse true allows rebinding a TIME_WAIT address.
      */
     void set_reuse_address(bool reuse = true) const
     {
@@ -947,8 +836,8 @@ public:
     }
 
     /**
-     * @brief Sets/clears `SO_BROADCAST`.
-     * @param broadcast `true` to allow sending to a broadcast address.
+     * @brief Sets or clears `SO_BROADCAST`.
+     * @param broadcast true allows broadcast sends.
      */
     void set_broadcast(bool broadcast = true) const
     {
@@ -976,9 +865,8 @@ public:
     }
 
     /**
-     * @brief Sets/clears `TCP_NODELAY` (disables/enables Nagle's algorithm) — a compile-time
-     * no-op for anything but TCP/TLS.
-     * @param no_delay `true` to disable Nagle's algorithm (send small writes immediately).
+     * @brief Sets or clears `TCP_NODELAY`, a no-op off TCP.
+     * @param no_delay true disables Nagle's algorithm.
      */
     void set_tcp_no_delay(bool no_delay = true) const
     {
@@ -1011,15 +899,9 @@ public:
     }
 
     /**
-     * @brief Queries `SO_ERROR` off the socket to check for a pending async error.
-     * @warning Actual bug: this function is declared to return `SocketStatus` and marked
-     * `[[nodiscard]]`, but the body has no `return` statement at all — it just logs `error` and
-     * falls off the end. Falling off the end of a value-returning function is undefined behavior
-     * in C++; whatever `SocketStatus` a caller gets back here is garbage, not a real status. This
-     * needs a real fix (probably `return {error == 0};` at the end), don't trust this method's
-     * return value as written.
-     * @return undefined — see the warning, the function never actually constructs/returns a
-     * `SocketStatus`.
+     * @brief Queries `SO_ERROR` for a pending async error.
+     * @warning Falls off the end without returning, so the result is undefined.
+     * @return undefined; see the warning.
      */
     [[nodiscard]] SocketStatus get_status() const
     {
@@ -1046,15 +928,10 @@ public:
     }
 
     /**
-     * @brief Shells out to the `openssl` CLI to generate a self-signed cert+key pair, skipping
-     * generation entirely if both files already exist.
-     * @warning Builds and runs a shell command via `std::system()` with `key_path`/`cert_path`
-     * interpolated straight into the command string, unquoted-escape-wise beyond the format
-     * string's own literal quotes. If either path is ever attacker-influenced (not just
-     * hardcoded config), this is a command-injection footgun — no cap, don't feed this untrusted
-     * input.
-     * @param cert_path where to write the generated cert. Also checked for pre-existence.
-     * @param key_path where to write the generated private key. Also checked for pre-existence.
+     * @brief Generates a self-signed cert and key via the `openssl` CLI.
+     * @warning Interpolates paths into `std::system()`; never feed untrusted input.
+     * @param cert_path cert destination.
+     * @param key_path key destination.
      */
     void generate_certificate(std::string_view cert_path, std::string_view key_path)
     {
@@ -1092,18 +969,11 @@ public:
     }
 
     /**
-     * @brief Loads a cert chain + private key into `m_ssl_ctx`, verifying the pair actually
-     * matches. TLS/QUIC-only, compiles out (well, no-ops via the `if constexpr`) for TCP/UDP.
-     * @warning `cert_file.data()`/`key_file.data()` get handed to OpenSSL C APIs expecting
-     * null-terminated `const char *`. `std::string_view::data()` is **not** guaranteed
-     * null-terminated — it's only safe here if every caller happens to pass a view over an
-     * already-NUL-terminated buffer (e.g. built from a `std::string` or string literal). Passing
-     * a view over a non-NUL-terminated substring is a buffer over-read waiting to happen.
-     * @param cert_file path to the certificate chain file (PEM).
-     * @param key_file path to the private key file (PEM).
-     * @return `true` if the chain, key, and key/cert match all loaded cleanly. For non-TLS/QUIC
-     * protocols this falls through to `telemetry::fatal` at the end of the function (process
-     * termination), since there's no meaningful `bool` to return there.
+     * @brief Loads and validates a cert chain and key into `m_ssl_ctx`.
+     * @warning Paths must be NUL-terminated; `string_view::data()` is not.
+     * @param cert_file PEM chain path.
+     * @param key_file PEM key path.
+     * @return true on a clean load; other protocols terminate the process.
      */
     bool load_certificate(std::string_view cert_file, std::string_view key_file)
     {
@@ -1189,13 +1059,9 @@ public:
     }
 
     /**
-     * @brief Binds the socket to its resolved local address; for TLS additionally stands up
-     * `m_ssl_ctx` as a server context (ALPN callback, verify mode, default verify paths).
-     * @param allow_unauthorized TLS-only: when `true`, sets `SSL_VERIFY_NONE` instead of
-     * requiring+verifying a peer cert. Unused (`[[maybe_unused]]`) outside the TLS branch.
-     * @warning `allow_unauthorized = true` disables peer certificate verification entirely for
-     * this TLS server context — fine for local dev/testing, a real security footgun if that ever
-     * lands in a prod path unintentionally.
+     * @brief Binds to the resolved address and, for TLS, builds the server context.
+     * @param allow_unauthorized TLS-only; skips peer verification.
+     * @warning Disabling verification in production is a security hazard.
      */
     void bind([[maybe_unused]] bool allow_unauthorized = false)
     {
@@ -1312,16 +1178,10 @@ public:
     }
 
     /**
-     * @brief Joins a multicast group — UDP-only, resolves the group + local bind addresses,
-     * opens the socket, binds, then issues `IP_ADD_MEMBERSHIP`/`IPV6_JOIN_GROUP` depending on
-     * address family.
-     * @param endpoint the multicast group endpoint to join.
-     * @param group optional source-interface address (`imr_interface`/`ipv6mr_interface`); empty
-     * defaults to `INADDR_ANY` (IPv4) or interface index 0 (IPv6).
-     * @warning Calling this on a non-UDP Socket hits `telemetry::fatal` (process-terminating
-     * per this codebase's logger convention) right at the top via the `Protocol != Protocol::UDP`
-     * `if constexpr` guard — genuinely fatal, not a soft no-op. Only ever call this on a UDP
-     * socket.
+     * @brief Joins a multicast group, UDP only.
+     * @param endpoint group endpoint to join.
+     * @param group source interface, empty for any.
+     * @warning Non-UDP sockets terminate the process.
      */
     void join(const Endpoint& endpoint, std::string_view group = "")
     {
@@ -1464,15 +1324,9 @@ public:
     }
 
     /**
-     * @brief Starts listening for incoming connections — plain `::listen()` for TCP/TLS, or
-     * stands up a server-side QUIC `SSL`/`SSL_CTX` over the existing BIO for QUIC.
-     * @warning QUIC branch requires add_quic_bio() (or an equivalent BIO setup) to have already
-     * run — `m_bio == nullptr` only logs an error and keeps going, then immediately calls
-     * `SSL_set_bio(m_ssl, m_bio, m_bio)` with that null BIO anyway. Not a hard stop.
-     * @note Any protocol besides TCP/TLS/QUIC (i.e. plain UDP) routes to
-     * `telemetry::fatal` — properly gated this time (unlike shutdown()'s bug), this is the
-     * genuine terminal `else` branch of a real if/else-if/else chain, so it *only* fires for
-     * unsupported protocols.
+     * @brief Starts listening, or sets up the QUIC server.
+     * @warning The QUIC path proceeds with a null BIO when `add_quic_bio()` never ran.
+     * @note UDP terminates the process.
      */
     void listen()
     {
@@ -1563,15 +1417,10 @@ public:
     }
 
     /**
-     * @brief Thin wrapper over the posix `select()` syscall for a single fd (this socket's own),
-     * watching whichever of read/write/except are requested.
-     * @param event_mask actually an `Event` bitmask (READ/WRITE/EXCEPT), despite the misleading
-     * param name — matched against `m_socket` for each requested direction, not a separate fd to
-     * watch.
-     * @param timeout_ms how long to wait before giving up.
-     * @return VALID if `select()` reports the socket ready, TIMED_OUT if the timeout elapsed
-     * first, NON_BLOCKING_WOULD_HAVE_BLOCKED on `EINTR`/`EAGAIN`/`EWOULDBLOCK`, or ERRORED on any
-     * other `select()` failure.
+     * @brief Runs `select()` on this socket for the requested events.
+     * @param event_mask `Event` bits for read, write, or except.
+     * @param timeout_ms wait budget in milliseconds.
+     * @return VALID when ready, TIMED_OUT, WOULD_HAVE_BLOCKED, or ERRORED.
      */
     [[nodiscard]] SocketStatus select(int event_mask, std::uint64_t timeout_ms) const noexcept
     {
@@ -1647,15 +1496,10 @@ public:
     }
 
     /**
-     * @brief Synchronously connects, trying `m_socket_address_info` first and falling back
-     * through every other resolved address in `m_address_info_result` on failure. TLS/QUIC
-     * additionally runs the handshake setup (SSL context/object) once the raw connect lands.
-     * @param timeout milliseconds to wait per connect attempt (0 for blocking-forever connect);
-     * forwarded straight to the private connect() helper.
-     * @return VALID once connected (and, for TLS/QUIC, TLS-context-ready); ERRORED if every
-     * address fails to connect, or if TLS/QUIC setup fails after a successful raw connect.
-     * @note UDP isn't in the supported-protocol list here and falls to `telemetry::fatal`
-     * (process-terminating) — properly gated by a real if/else, not the shutdown()-style bug.
+     * @brief Connects, trying each resolved address in turn.
+     * @param timeout milliseconds per attempt, 0 to block forever.
+     * @return VALID once connected and TLS-ready, ERRORED otherwise.
+     * @note UDP terminates the process.
      */
     SocketStatus sync_connect(std::uint64_t timeout = 0)
     {
@@ -1732,16 +1576,10 @@ public:
     }
 
     /**
-     * @brief Async counterpart to sync_connect() — kicks off a non-blocking connect through the
-     * leverager, and on failure re-arms itself against the next resolved address, walking
-     * `m_address_info_result`'s linked list one attempt per completion until one succeeds or the
-     * list runs out.
-     * @param callback invoked once with the final SocketStatus — VALID once connected (and, for
-     * TLS/QUIC, TLS-context-ready), TIMED_OUT/NON_BLOCKING_WOULD_HAVE_BLOCKED/ERRORED depending
-     * on what killed the last attempt.
-     * @param iflags forwarded to each leverager connect() call.
-     * @warning Requires `m_leverager` to be set — calling this without one routes to
-     * `telemetry::fatal` (process-terminating).
+     * @brief Starts a non-blocking connect, re-arming per resolved address.
+     * @param callback called once with the final status.
+     * @param iflags forwarded to the leverager.
+     * @warning Without a leverager this terminates the process.
      */
     // readability-function-cognitive-complexity: genuinely fixed, not NOLINT'd — the three
     // distinct outcomes of one re-arm attempt (connect landed, ran out of candidates, still got
@@ -1810,20 +1648,12 @@ public:
         }
     }
 
-    /// Call this after connect() or after accept() returns a socket, each time
-    /// the completion queue signals the fd is ready. Returns:
-    ///   socket_status::valid                       — handshake complete, ready to send/recv
-    ///   socket_status::non_blocking_would_have_blocked — not done yet; re-arm the fd
-    ///     *wait_for_write is set to tell you which direction to wait on:
-    ///       false → wait for the fd to be readable  (EPOLLIN / IOCP recv)
-    ///       true  → wait for the fd to be writable  (EPOLLOUT / IOCP send)
-    ///   socket_status::errored                     — handshake failed, close the socket
-    ///
-    /// For plain tcp sockets this is a no-op and always returns valid.
-    /// @warning Stale relative to the current body below — plain TCP does NOT take a no-op/valid
-    /// path here. The `else` branch for non-TLS/QUIC protocols calls `telemetry::fatal`
-    /// (process-terminating per this codebase's convention), not a silent valid return. Trust the
-    /// code over this comment on that specific point.
+    /**
+     * @brief Drives the TLS or QUIC handshake one step.
+     * @param wait_for_write set to the direction to wait on when blocked.
+     * @return VALID when done, WOULD_HAVE_BLOCKED to re-arm, ERRORED on failure.
+     * @warning Plain TCP hits `telemetry::fatal` here, despite any older note saying otherwise.
+     */
     SocketStatus sync_handshake(bool* wait_for_write = nullptr) noexcept
     {
         if constexpr (Protocol == Protocol::TLS || Protocol == Protocol::QUIC) {
@@ -1920,16 +1750,10 @@ public:
     }
 
     /**
-     * @brief Async counterpart to sync_handshake() — jumpstarts the handshake, and every time
-     * `sync_handshake()` reports would-have-blocked, re-arms itself on a zero-length recv/send
-     * through the leverager (per the `wait_for_write` direction) until the handshake completes
-     * or fails.
-     * @param callback invoked once with the final SocketStatus.
-     * @param iflags forwarded to each leverager recv()/send() re-arm call.
-     * @warning TLS/QUIC only. For any other protocol, or if `m_leverager` isn't set, this routes
-     * to `telemetry::fatal` (process-terminating) — same "plain TCP socket, no handshake
-     * needed" message as sync_handshake(), same caveat about that being a hard crash, not a
-     * no-op.
+     * @brief Drives the handshake, re-arming while it would block.
+     * @param callback called once with the final status.
+     * @param iflags forwarded to the leverager.
+     * @warning TLS/QUIC only; other protocols terminate the process.
      */
     void async_handshake(
         std::move_only_function<void(SocketStatus)> callback,
@@ -2001,18 +1825,9 @@ public:
     }
 
     /**
-     * @brief Checks whether the TLS/SSL handshake has completed.
-     * @warning Likely a copy-paste bug: the `if constexpr` checks `TCP || QUIC`, not `TLS ||
-     * QUIC`. `m_ssl` is never set for plain TCP sockets (only TLS/QUIC ever populate it), so this
-     * always evaluates `(nullptr != nullptr) && ...` and returns `false` for every TCP socket —
-     * and worse, **TLS sockets fall through to the unconditional `return true;` at the bottom
-     * instead of actually checking `SSL_is_init_finished`**, since `Protocol::TLS` isn't in the
-     * condition at all. So this reports "handshake done" for TLS unconditionally and "handshake
-     * not done" for TCP unconditionally — both backwards from what the name promises. Don't rely
-     * on this to gate real handshake-completion logic until the condition is fixed to `TLS ||
-     * QUIC`.
-     * @return per the current (likely buggy) condition: real SSL-state-based result for QUIC,
-     * always `false` for TCP, always `true` for TLS and UDP.
+     * @brief Reports whether the handshake finished.
+     * @warning The condition checks TCP instead of TLS, so TCP reads false and TLS reads true.
+     * @return the (currently wrong) handshake state.
      */
     [[nodiscard]] bool is_handshake_done() const noexcept
     {
@@ -2024,17 +1839,9 @@ public:
     }
 
     /**
-     * @brief Blocking accept — plain `::accept()` for TCP/TLS (wrapping the client fd in a fresh
-     * SSL object for TLS), or `SSL_accept_connection` for QUIC.
-     * @warning The TCP/TLS accepted-socket constructors here (`Socket<Protocol>{client_fd, ...}`)
-     * are called *without* `m_leverager` — unlike async_accept(), which does thread it through.
-     * A socket handed back by this method has no async engine wired up, so any `async_*` call on
-     * it will hit the "m_leverager is not set" fatal. If you need the accepted connection to
-     * support async I/O, use async_accept() instead.
-     * @return a live client Socket, or a default-constructed (invalid) one if `accept()` would've
-     * blocked (`EWOULDBLOCK`/`EAGAIN`/`EINTR`).
-     * @note UDP isn't accept-able and routes to `telemetry::fatal` — properly gated by a real
-     * if/else-if/else chain here.
+     * @brief Blocks on an accept and wraps the client.
+     * @warning Accepted sockets get no leverager, so `async_*` calls on them terminate.
+     * @return a live client socket, or an invalid one when the accept would block.
      */
     [[nodiscard]] Socket<Protocol> sync_accept() const
     {
@@ -2165,18 +1972,10 @@ public:
     }
 
     /**
-     * @brief Async counterpart to sync_accept() — queues an accept through the leverager for
-     * TCP/TLS, wraps the resulting client fd in a fresh SSL object for TLS, and threads
-     * `m_leverager` through to the accepted Socket so it can itself do async I/O.
-     * @param callback invoked with the accepted client Socket (TCP/TLS path), or a
-     * default-constructed invalid one on failure/would-block.
-     * @param iflags forwarded to the leverager's accept() call.
-     * @warning Actual bug, won't compile as written for `Protocol::QUIC`: the QUIC branch does
-     * `return Socket<Protocol>{m_socket, client_ssl};`, but this function returns `void` —
-     * returning a value from a void function is ill-formed C++. This looks like leftover
-     * copy-paste from sync_accept()'s QUIC branch; it should be calling `callback(...)` instead
-     * of `return`ing. Any instantiation of this template for QUIC will fail to compile until
-     * that's fixed.
+     * @brief Queues an accept and hands the client back.
+     * @param callback invoked with the accepted socket.
+     * @param iflags forwarded to the leverager.
+     * @warning The QUIC branch returns a value from a `void` function, so it cannot compile.
      */
     // bugprone-exception-escape: not `noexcept` (see below) — this method isn't a virtual
     // override and doesn't satisfy any AsyncSendable/AsyncReceivable/AsyncClose-style concept in
@@ -2307,17 +2106,11 @@ public:
     }
 
     /**
-     * @brief Blocking send — plain `::send()` for TCP (or TLS with kTLS active), `SSL_write_ex`
-     * for TLS/QUIC without kTLS, `::sendto()`/`::send()` for UDP depending on whether `addr` is
-     * given.
-     * @param buffer bytes to send — caller-owned, only read during the call.
-     * @param length number of bytes in `buffer` to send.
-     * @param addr UDP-only: explicit destination address; null falls back to
-     * `m_socket_address_info` (the endpoint this socket connected/resolved to).
-     * @return the number of bytes actually sent alongside a status: VALID on a normal send,
-     * NON_BLOCKING_WOULD_HAVE_BLOCKED if the socket/SSL object would've blocked,
-     * CLEANLY_DISCONNECTED if the peer closed (SSL zero-return), or ERRORED on any other failure.
-     * Bytes sent is always 0 on a non-VALID status.
+     * @brief Sends bytes, blocking.
+     * @param buffer caller-owned bytes, read during the call.
+     * @param length bytes to send.
+     * @param addr UDP-only destination, null for the connected endpoint.
+     * @return bytes sent and a status; bytes are 0 unless VALID.
      */
     // readability-function-cognitive-complexity: genuinely fixed, not NOLINT'd — the SSL-error
     // mapping switch (want-read/want-write/zero-return/syscall/default) is now
@@ -2441,21 +2234,13 @@ public:
     }
 
     /**
-     * @brief Async counterpart to sync_send() — routes through the leverager for TCP/kTLS-TLS
-     * and UDP, or through a self-re-arming SSL_write_ex retry loop for QUIC (and non-kTLS TLS,
-     * which is explicitly rejected, see the warning).
-     * @param buffer bytes to send — caller-owned till `callback` fires.
-     * @param length number of bytes in `buffer` to send.
-     * @param callback invoked with the bytes sent and resulting status.
-     * @param addr UDP-only: explicit destination address; null falls back to
-     * `m_socket_address_info`.
-     * @param iflags forwarded to the underlying leverager send()/sendmsg() call.
-     * @warning TLS sockets without kTLS enabled hit `telemetry::fatal` (process-terminating)
-     * instead of sending — `SSL_write_ex`'s return semantics don't map cleanly onto a single
-     * async completion, so this backend only supports async send once kernel TLS offload is on.
-     * Call set_reuse_address()-style kTLS setup (via a successful handshake) first, or stick to
-     * sync_send() for non-kTLS TLS.
-     * @warning Requires `m_leverager` — without one, this also routes to `telemetry::fatal`.
+     * @brief Sends bytes asynchronously through the leverager.
+     * @param buffer caller-owned until `callback` fires.
+     * @param length bytes to send.
+     * @param callback invoked with bytes sent and status.
+     * @param addr UDP-only destination, null for the connected endpoint.
+     * @param iflags forwarded to the leverager.
+     * @warning Non-kTLS TLS and a missing leverager both terminate the process.
      */
     // bugprone-exception-escape: genuinely fixed, not NOLINT'd — the whole body below is wrapped
     // in a top-level try/catch so nothing can escape this noexcept function. It has to stay
@@ -2591,24 +2376,14 @@ public:
     }
 
     /**
-     * @brief Blocking receive into an output iterator, offset variant — advances `out` by
-     * `start_offset` before writing, letting callers fill the tail of a larger buffer in
-     * multiple calls. Dispatches to `::recv`/`SSL_read_ex`/`::recvfrom` per-protocol like
-     * sync_send()'s mirror image.
-     * @tparam Out an output iterator over `std::byte` (e.g. from a `std::vector<std::byte>` or
-     * raw buffer).
-     * @param out destination iterator — advanced by `start_offset` before any bytes are written.
-     * @param length total logical buffer length; `length - start_offset` is the actual max bytes
-     * read this call.
-     * @param start_offset how far into the logical buffer this call's data should land.
-     * @param addr UDP-only: out-param filled with the sender's address.
-     * @warning `MAX_LENGTH` (`length - start_offset`) is computed as `std::size_t` (unsigned),
-     * then checked with `if (MAX_LENGTH < 0)` — that comparison can never be true for an unsigned
-     * type. If `start_offset > length`, the subtraction wraps around to a huge value instead of
-     * going negative, and the intended bounds-check silently does nothing. Passing a bad offset
-     * doesn't get caught here the way the code implies it does.
-     * @return bytes received alongside a status — same VALID/NON_BLOCKING_WOULD_HAVE_BLOCKED/
-     * CLEANLY_DISCONNECTED/ERRORED contract as sync_send()'s return.
+     * @brief Receives into an iterator, starting at an offset.
+     * @tparam Out output iterator over `std::byte`.
+     * @param out destination advanced by `start_offset`.
+     * @param length logical buffer length.
+     * @param start_offset where this call's data lands.
+     * @param addr UDP-only sender out-param.
+     * @warning `start_offset > length` wraps unsigned and defeats the bounds check.
+     * @return bytes received and a status.
      */
     // readability-function-cognitive-complexity: genuinely fixed, not NOLINT'd — the SSL-error
     // mapping switch is now map_receive_ssl_error(), a private method below shared with the other
@@ -2754,23 +2529,14 @@ public:
     }
 
     /**
-     * @brief Blocking receive overload, wait-mode variant — trades the offset param from the
-     * other sync_receive() overload for a `WaitMode` toggle between "wait for the whole message"
-     * (`MSG_WAITALL`) and "grab whatever's arrived" (temporarily flips non-blocking).
-     * @tparam Out an output iterator over `std::byte`.
+     * @brief Receives with a whole-message or as-arrived wait mode.
+     * @tparam Out output iterator over `std::byte`.
      * @param out destination iterator.
-     * @param length max bytes to receive into `out`.
-     * @param wait WAIT_FOR_WHOLE_MESSAGE blocks until `length` bytes arrive; AS_SOON_AS_ARRIVED
-     * returns with whatever's available right away.
-     * @param addr UDP-only: out-param filled with the sender's address.
-     * @warning For AS_SOON_AS_ARRIVED on non-Windows, this flips the socket non-blocking via
-     * `MSG_DONTWAIT` on the syscall itself (no lasting state change) — but on Windows it calls
-     * set_non_blocking(true) then set_non_blocking(false) around the call, which *does* mutate
-     * persistent socket state. If another thread touches this socket's blocking mode
-     * concurrently on Windows, that's a real race — posix doesn't have this issue since it's a
-     * per-call flag, not global socket state.
-     * @return bytes received alongside a status — same contract as the other sync_receive()
-     * overload.
+     * @param length max bytes to receive.
+     * @param wait `MSG_WAITALL` semantics, or return on first data.
+     * @param addr UDP-only sender out-param.
+     * @warning Windows toggles persistent non-blocking state, so concurrent use races.
+     * @return bytes received and a status.
      */
     // readability-function-cognitive-complexity: genuinely fixed, not NOLINT'd — the wait-mode
     // flag setup (MSG_WAITALL vs MSG_DONTWAIT/set_non_blocking) was the same shape 3 times over
@@ -2921,17 +2687,13 @@ public:
     }
 
     /**
-     * @brief Async counterpart to sync_receive() — routes through the leverager for TCP/kTLS-TLS
-     * and UDP, or a self-re-arming SSL_read_ex retry loop for QUIC (non-kTLS TLS is rejected, see
-     * the warning, mirroring async_send()).
-     * @tparam Out an output iterator over `std::byte`.
-     * @param out destination iterator — caller-owned till `callback` fires.
-     * @param length max bytes to receive into `out`.
-     * @param callback invoked with the bytes received and resulting status.
-     * @param iflags forwarded to the underlying leverager recv()/recvmsg() call.
-     * @warning TLS sockets without kTLS enabled hit `telemetry::fatal` instead of receiving —
-     * same reasoning as async_send(). Requires `m_leverager` — without one, this also routes to
-     * `telemetry::fatal`.
+     * @brief Receives asynchronously through the leverager.
+     * @tparam Out output iterator over `std::byte`.
+     * @param out caller-owned destination until `callback` fires.
+     * @param length max bytes to receive.
+     * @param callback invoked with bytes received and status.
+     * @param iflags forwarded to the leverager.
+     * @warning Non-kTLS TLS and a missing leverager both terminate the process.
      */
     // bugprone-exception-escape: genuinely fixed, not NOLINT'd — same reasoning and pattern as
     // async_send() above: the whole body is wrapped in a top-level try/catch, funneling into the
@@ -3052,14 +2814,8 @@ public:
     }
 
     /**
-     * @brief Tears down SSL/BIO/context state (TLS/QUIC) and closes the native socket — this is
-     * the real cleanup logic the dtor and move-assign-leak warning both reference.
-     * @note Only fires if `m_socket != INVALID_SOCKET` — calling this on an already-closed or
-     * default-constructed Socket is a safe no-op, no double-close risk.
-     * @note Minor logging quirk: `m_socket` gets reset to `INVALID_SOCKET` *before* the trailing
-     * `telemetry::debug("socket {} closed", m_socket)` call, so the debug line always logs
-     * `-1`/`INVALID_SOCKET` rather than the fd that actually got closed. Cosmetic, not a
-     * functional bug.
+     * @brief Tears down SSL state and closes the native socket.
+     * @note A no-op on an already-closed socket.
      */
     void sync_close()
     {
@@ -3108,15 +2864,10 @@ public:
     }
 
     /**
-     * @brief Async counterpart to sync_close() — tears down SSL/BIO/context state the same way,
-     * then queues the actual fd close through the leverager instead of blocking on it.
-     * @param callback invoked with `true`/`false` once the close completes.
-     * @param iflags forwarded to the leverager's close() call.
-     * @warning For non-root QUIC connections (shared fd, skipped per the dtor's note), `callback`
-     * never fires at all — the whole leverager-close block, callback included, sits inside the
-     * `Protocol != Protocol::QUIC || RootSocket` `if constexpr` guard. A caller awaiting the
-     * callback on a non-root QUIC socket will hang forever. Same for a Socket whose `m_socket` is
-     * already `INVALID_SOCKET` — the outer `if` skips everything, callback included.
+     * @brief Tears down SSL state, then queues the fd close.
+     * @param callback invoked with the close result.
+     * @param iflags forwarded to the leverager.
+     * @warning Non-root QUIC and already-closed sockets never invoke `callback`.
      */
     // bugprone-exception-escape: not `noexcept` (see below) — this method isn't a virtual
     // override, and the only concept that even names async_close() is interfaces::io::AsyncClose,
@@ -3182,15 +2933,8 @@ public:
     }
 
     /**
-     * @brief Issues a synchronous `SHUT_RDWR` on the socket — compile-time skipped for non-root
-     * QUIC connections (shared fd, see the dtor's note).
-     * @warning Actual bug, not a footgun: the `telemetry::fatal("Shutdown is not supported for
-     * QUIC or non-root sockets")` call at the bottom sits **outside** the `if constexpr` guard, so
-     * it runs unconditionally on every single call — including a perfectly normal TCP/UDP/TLS
-     * shutdown that just succeeded two lines above. Every call to this method terminates the
-     * process (per this codebase's `logger::fatal` convention) after doing its real work, not
-     * just the QUIC-non-root case the message claims. Looks like the fatal call was meant to live
-     * inside an `else` branch of the `if constexpr` and got left outside it by mistake.
+     * @brief Issues `SHUT_RDWR`, skipping non-root QUIC.
+     * @warning The trailing fatal call sits outside the guard, so every call terminates.
      */
     void shutdown()
     {
@@ -3219,18 +2963,10 @@ public:
     }
 
     /**
-     * @brief Async counterpart to shutdown() — queues the shutdown through the leverager instead
-     * of blocking.
-     * @warning Same unconditional-`fatal`-at-the-bottom bug as shutdown() — see its warning.
-     * Every call here also terminates the process after queuing (or skipping) the shutdown op.
-     * @note The `if constexpr` guard here is `Protocol != Protocol::QUIC || !RootSocket` — the
-     * inverse condition from shutdown()'s `Protocol != Protocol::QUIC || RootSocket`. That means
-     * this one runs its body for QUIC *non-root* sockets and skips QUIC *root* sockets, backwards
-     * from shutdown()'s root/non-root split. Worth confirming that asymmetry is intentional before
-     * relying on it.
-     * @param callback invoked with `true`/`false` once the shutdown completes (only reachable if
-     * the process survives the trailing fatal() — see the warning).
-     * @param iflags forwarded to the leverager's shutdown() call.
+     * @brief Queues a shutdown through the leverager.
+     * @param callback invoked with the result, if the process survives.
+     * @param iflags forwarded to the leverager.
+     * @warning Same unconditional fatal at the end as `shutdown()`.
      */
     void async_shutdown(std::function<void(bool)> callback, std::uint8_t iflags = 0)
     {
@@ -3271,34 +3007,22 @@ public:
         telemetry::fatal("SocketLib", "Shutdown is not supported for QUIC or non-root sockets");
     }
 
-    /**
-     * @brief Grabs the endpoint this socket was constructed/connected against.
-     * @return a const reference to `m_endpoint`.
-     */
+    /** @brief Returns the endpoint this socket targets. */
     [[nodiscard]] const Endpoint& get_endpoint() const noexcept
     {
         return m_endpoint;
     }
 
-    /**
-     * @brief Mutable overload of get_endpoint().
-     * @return a mutable reference to `m_endpoint`.
-     */
+    /** @brief Returns a mutable endpoint reference. */
     Endpoint& get_endpoint() noexcept
     {
         return m_endpoint;
     }
 
     /**
-     * @brief Grabs the *peer* endpoint a datagram actually arrived from — different from
-     * get_endpoint() for UDP, where the socket's own configured endpoint and the last packet's
-     * sender can be different addresses.
-     * @warning Only TCP and UDP are handled. For TLS/QUIC there's no `if constexpr` branch and no
-     * trailing `return`, so this falls off the end of a non-void function — undefined behavior,
-     * same class of bug as SocketStatus get_status() above. Don't call this on a TLS/QUIC socket.
-     * @return get_endpoint() for TCP; the sender address decoded from `m_socket_input_buffer`
-     * (populated by the last sync_receive()/async_receive() UDP call) for UDP; undefined
-     * otherwise.
+     * @brief Returns the peer endpoint the last datagram came from.
+     * @warning TLS/QUIC fall off the end without returning, which is undefined.
+     * @return the peer endpoint for TCP and UDP only.
      */
     [[nodiscard]] Endpoint get_recived_endpoint() const
     {
@@ -3316,11 +3040,8 @@ public:
     }
 
     /**
-     * @brief Queries how many bytes are sitting in the socket's receive buffer right now
-     * (`FIONREAD`/`ioctlsocket`).
-     * @return the pending byte count, or 0 if the ioctl reported 0 (or, per the `> 0` guard, a
-     * negative value — which shouldn't happen from `FIONREAD` but isn't distinguished from
-     * "genuinely zero pending" if it did).
+     * @brief Returns bytes waiting in the receive buffer.
+     * @return pending count, 0 on a non-positive ioctl result.
      */
     [[nodiscard]] std::size_t get_pending_bytes() const
     {
@@ -3344,16 +3065,9 @@ public:
     }
 
     /**
-     * @brief Rebuilds `m_alpn_wire_format` from scratch (RFC 7301 length-prefixed wire format)
-     * out of a full protocol list — clears whatever was there before.
-     * @param protocols the ALPN protocol names to advertise, in preference order.
-     * @warning Unlike add_alpn_proto() (which `return`s early on an oversized name),
-     * this one only logs an error for a >255-byte protocol name and then keeps going anyway —
-     * it still pushes `static_cast<unsigned char>(proto.length())` (silently truncated/wrapped
-     * mod 256) as the length prefix and appends the *full* (untruncated) proto bytes after it.
-     * That desyncs the length prefix from the actual byte count, producing a corrupt ALPN wire
-     * entry that'll confuse whatever parses it downstream. Real inconsistency between the two
-     * ALPN-setting methods worth fixing.
+     * @brief Rebuilds the ALPN wire list from `protocols`.
+     * @param protocols names in preference order.
+     * @warning Names over 255 bytes corrupt the length prefix instead of bailing.
      */
     void set_alpn_protos(const std::vector<std::string>& protocols)
     {
@@ -3374,11 +3088,9 @@ public:
     }
 
     /**
-     * @brief Appends one more ALPN protocol name onto the existing `m_alpn_wire_format`, without
-     * touching what's already there — the incremental counterpart to set_alpn_protos().
-     * @param ALPN the protocol name to add.
-     * @note Correctly bails out (`return`) on an empty or >255-byte name, unlike
-     * set_alpn_protos()'s loop — see that method's warning for the inconsistency.
+     * @brief Appends one ALPN protocol name.
+     * @param ALPN name to add.
+     * @note Correctly rejects empty or oversized names.
      */
     void add_alpn_proto(const std::string_view ALPN)
     {
@@ -3396,72 +3108,52 @@ public:
     }
 
     /**
-     * @brief Sets whether a client-side TLS handshake (`setup_tls()`) requires and verifies the
-     * peer's certificate against the default trust store. Must be called before `sync_connect()`
-     * /`async_connect()` — `setup_tls()` reads this flag once, right when it builds `m_ssl_ctx`.
-     * @param verify `false` to set `SSL_VERIFY_NONE` instead of `SSL_VERIFY_PEER` — needed for
-     * connecting to a self-signed/dev cert that isn't in the system trust store; `true` (the
-     * default) keeps normal peer verification.
+     * @brief Selects peer verification before connecting.
+     * @param verify false skips peer cert checks; call before `sync_connect()`.
      */
     void set_verify_peer(bool verify) noexcept
     {
         m_verify_peer = verify;
     }
 
-    /**
-     * @brief Grabs the compile-time protocol this Socket instantiation is bound to.
-     * @return the `Protocol` template parameter's value.
-     */
+    /** @brief Returns the compile-time protocol. */
     static enum Protocol get_protocol() noexcept
     {
         return Protocol;
     }
 
     /**
-     * @brief Grabs the raw native socket handle, mutably.
-     * @warning Handing out a mutable reference to the owned handle means a caller can reassign
-     * `m_socket` out from under this Socket (e.g. leaking the original fd or aliasing a foreign
-     * one) — there's no encapsulation protecting ownership here.
-     * @return a mutable reference to `m_socket`.
+     * @brief Returns the owned fd.
+     * @warning Callers can reassign it and break ownership.
      */
     SOCKET& get_fd() noexcept
     {
         return m_socket;
     }
 
-    /**
-     * @brief Const overload of get_fd().
-     * @return a const reference to `m_socket`.
-     */
+    /** @brief Returns the owned fd. */
     [[nodiscard]] const SOCKET& get_fd() const noexcept
     {
         return m_socket;
     }
 
     /**
-     * @brief Identity comparison purely on the native fd value.
-     * @param other the socket to compare against.
-     * @return `true` if both sockets wrap the same native fd.
+     * @brief Compares by native fd only.
+     * @param other socket to compare against.
+     * @return true when both wrap the same fd.
      */
     constexpr bool operator==(const Socket& other) const noexcept
     {
         return m_socket == other.m_socket;
     }
 
-    /**
-     * @brief Checks whether this Socket wraps a real (non-`INVALID_SOCKET`) handle.
-     * @return `true` if the underlying fd isn't `INVALID_SOCKET`.
-     */
+    /** @brief Reports whether the fd is valid. */
     [[nodiscard]] bool is_valid() const noexcept
     {
         return m_socket != INVALID_SOCKET;
     }
 
-    /**
-     * @brief Bool-conversion shorthand for is_valid() — bet, lets call sites write
-     * `if (socket) { ... }` directly.
-     * @return `true` if the socket is valid.
-     */
+    /** @brief Truthy when the socket is valid. */
     operator bool() const noexcept
     {
         return is_valid();
@@ -3469,12 +3161,9 @@ public:
 
 private:
     /**
-     * @brief Body of async_connect()'s "connect landed" branch — layers TLS/QUIC setup on top of
-     * a successful raw connect same as sync_connect(), then reports the final status through
-     * `callback`. Pulled out to its own method purely to bring async_connect()'s cognitive
-     * complexity down; logic and ordering are unchanged from the original inline code.
-     * @param addr the resolved address the successful connect landed against.
-     * @param callback the caller's async_connect() callback.
+     * @brief Finishes a landed async connect with TLS setup.
+     * @param addr address the connect landed on.
+     * @param callback caller's callback.
      */
     void complete_async_connect(
         addrinfo* addr,
@@ -3507,12 +3196,9 @@ private:
     }
 
     /**
-     * @brief Body of async_connect()'s "ran out of candidates" branch — classifies the last
-     * attempt's error and reports a final status through `callback`. Pulled out to its own method
-     * purely to bring async_connect()'s cognitive complexity down; logic and ordering are
-     * unchanged from the original inline code.
-     * @param res the last re-arm attempt's completion result (a negative errno).
-     * @param callback the caller's async_connect() callback.
+     * @brief Reports the last failed connect attempt.
+     * @param res negative errno from the last attempt.
+     * @param callback caller's callback.
      */
     void report_final_async_connect_error(
         int res,
@@ -3548,12 +3234,9 @@ private:
     }
 
     /**
-     * @brief Body of async_connect()'s "still got candidates left" branch — opens a fresh socket
-     * for the next address family ahead of re-arming the async connect against it. Pulled out to
-     * its own method purely to bring async_connect()'s cognitive complexity down; logic and
-     * ordering are unchanged from the original inline code.
-     * @param addr the next resolved address to open a socket for.
-     * @return `true` on success, `false` if socket creation failed (already logged).
+     * @brief Opens a fresh socket for the next address.
+     * @param addr next address to try.
+     * @return true on success, false when creation failed.
      */
     [[nodiscard]] bool reopen_socket_for_connect_retry(addrinfo* addr)
     {
@@ -3569,13 +3252,9 @@ private:
     }
 
     /**
-     * @brief Classifies the SSL error from sync_send()'s non-kTLS `SSL_write_ex` path into the
-     * matching SocketStatus — want-read/want-write both mean "come back later", zero-return means
-     * the peer hung up cleanly. Pulled out to its own method purely to bring sync_send()'s
-     * cognitive complexity down; logic and ordering are unchanged from the original inline switch.
-     * @param ssl_call_result the value to feed `SSL_get_error` (`SSL_write_ex`'s own return value).
-     * @return `(0, status)` for every case — sync_send() never has partial bytes to report on a
-     * non-success SSL result.
+     * @brief Maps an SSL send error onto a status.
+     * @param ssl_call_result value fed to `SSL_get_error`.
+     * @return zero bytes plus the mapped status.
      */
     [[nodiscard]] std::pair<std::size_t, SocketStatus> map_send_ssl_error(int ssl_call_result) const
         requires(Protocol == Protocol::TLS || Protocol == Protocol::QUIC)
@@ -3671,14 +3350,9 @@ private:
     }
 
     /**
-     * @brief Classifies the SSL error from both sync_receive() overloads' non-kTLS `SSL_read_ex`
-     * path into the matching SocketStatus — the two overloads had byte-identical switches, so
-     * this one method now serves both, pulled out purely to bring their cognitive complexity
-     * down. Same want-read/want-write/zero-return/syscall/default mapping as map_send_ssl_error(),
-     * mirrored for the receive direction.
-     * @param ssl_call_result the value to feed `SSL_get_error` (`SSL_read_ex`'s own return value).
-     * @return `(0, status)` for every case — neither sync_receive() overload has partial bytes to
-     * report on a non-success SSL result.
+     * @brief Maps an SSL receive error onto a status.
+     * @param ssl_call_result value fed to `SSL_get_error`.
+     * @return zero bytes plus the mapped status.
      */
     [[nodiscard]] std::pair<std::size_t, SocketStatus>
     map_receive_ssl_error(int ssl_call_result) const
@@ -3755,15 +3429,10 @@ private:
     }
 
     /**
-     * @brief Computes the `recv()`/`recvfrom()` flags for sync_receive()'s wait-mode overload,
-     * flipping non-blocking mode on Windows where there's no per-call flag for it — the same
-     * shape used 3 times over (TCP, TLS-with-kTLS, UDP) in that overload, now one method. Logic
-     * unchanged: `waitall_flag` is `MSG_WAITALL` for TCP/TLS-kTLS or `0` for UDP (which has no
-     * MSG_WAITALL equivalent), matching each call site's original behavior exactly.
-     * @param wait which wait mode the caller asked for.
-     * @param waitall_flag the flag to use for WAIT_FOR_WHOLE_MESSAGE (`MSG_WAITALL`, or `0` for
-     * protocols with no such concept).
-     * @return the flags value to pass to the underlying `recv()`/`recvfrom()` call.
+     * @brief Computes receive flags for the requested wait mode.
+     * @param wait requested wait mode.
+     * @param waitall_flag `MSG_WAITALL`, or 0 where unsupported.
+     * @return flags for the underlying receive call.
      */
     [[nodiscard]] int prepare_receive_wait_flags(WaitMode wait, int waitall_flag)
     {
@@ -3783,16 +3452,11 @@ private:
     }
 
     /**
-     * @brief Runs `SSL_read_ex`, toggling `SSL_MODE_ENABLE_PARTIAL_WRITE` /
-     * `SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER` around it for a non-waiting read so OpenSSL can hand
-     * back less than `length` instead of insisting on a full fill — the exact same 3-step
-     * toggle/read/restore shape sync_receive()'s wait-mode overload used inline for both its
-     * non-kTLS TLS and QUIC branches, now one method. Logic and ordering unchanged.
-     * @param wait which wait mode the caller asked for — the toggle only applies when not
-     * WAIT_FOR_WHOLE_MESSAGE.
-     * @param dest destination buffer, already resolved from the caller's output iterator.
-     * @param length max bytes to receive into `dest`.
-     * @param received_bytes out-param, filled by `SSL_read_ex`.
+     * @brief Runs `SSL_read_ex`, allowing partial reads when not waiting.
+     * @param wait requested wait mode.
+     * @param dest destination buffer.
+     * @param length max bytes to read.
+     * @param received_bytes out-param filled by OpenSSL.
      * @return `SSL_read_ex`'s own return value.
      */
     int read_ssl_with_partial_mode_toggle(
@@ -3823,14 +3487,10 @@ private:
     }
 
     /**
-     * @brief Classifies an async_accept() leverager completion result and, on failure, reports it
-     * through `callback` — same would-block-vs-real-failure split as sync_accept(), pulled out to
-     * its own method purely to bring async_accept()'s cognitive complexity down.
-     * @param res the leverager completion result: the accepted fd on success, negative on error.
-     * @param callback the caller's async_accept() callback — invoked with an invalid Socket if
-     * this returns `true`.
-     * @return `true` if `res` was a failure (callback already invoked, caller should bail),
-     * `false` if `res` was a real accepted fd (caller should keep going).
+     * @brief Classifies an async accept result, reporting failures.
+     * @param res accepted fd on success, negative on error.
+     * @param callback caller's callback.
+     * @return true when `res` was a failure and the caller should bail.
      */
     [[nodiscard]] bool report_async_accept_failure(
         int res,
@@ -3860,12 +3520,9 @@ private:
     }
 
     /**
-     * @brief Wraps a freshly-accepted TLS client fd in a fresh `SSL` object, in server (accept)
-     * mode — same setup async_accept() and sync_accept() both need, pulled out to its own method
-     * purely to bring async_accept()'s cognitive complexity down.
-     * @param client_fd the freshly-accepted client fd to wrap — closed by this method on failure.
-     * @return the ready-to-use `SSL*` on success, `nullptr` on any setup failure (already logged
-     * and cleaned up).
+     * @brief Wraps an accepted client fd in server-side SSL.
+     * @param client_fd freshly accepted fd, closed on failure.
+     * @return the SSL object, or null after a logged failure.
      */
     [[nodiscard]] SSL* create_accepted_tls_ssl(SOCKET client_fd) const
         requires(Protocol == Protocol::TLS)
@@ -3894,17 +3551,11 @@ private:
     }
 
     /**
-     * @brief One connect attempt against a single resolved address — this is what
-     * sync_connect()'s address-walking loop calls per candidate.
-     * @tparam CreateSocket when `true` (retry path), closes and re-opens `m_socket` for the new
-     * address family before connecting; when `false` (first attempt), reuses the socket already
-     * opened by the ctor.
-     * @param addr the resolved address to attempt.
-     * @param timeout milliseconds to wait for the connect to complete via a `select()` on the
-     * writable/exceptional fd sets; 0 means a fully blocking connect with no timeout handling.
-     * @return VALID on success, ERRORED on socket-creation failure, connect failure, or timeout.
-     * @note Non-TCP/TLS protocols route to `telemetry::fatal` — properly gated by a real
-     * if/else here.
+     * @brief Attempts one connect against a resolved address.
+     * @tparam CreateSocket true reopens the socket for the new family.
+     * @param addr address to try.
+     * @param timeout milliseconds to wait, 0 to block.
+     * @return VALID on success, ERRORED on failure or timeout.
      */
     // readability-function-cognitive-complexity: genuinely fixed, not NOLINT'd — the
     // non-blocking connect's select()/getsockopt() wait dance is now wait_for_connect_result(), a
@@ -3994,13 +3645,9 @@ private:
     }
 
     /**
-     * @brief Waits (via `select()`) for a non-blocking connect() to finish, bounded by `timeout`,
-     * then pulls the real result out of `SO_ERROR` — the select()/getsockopt() half of connect()'s
-     * retry dance, pulled out to its own method purely to bring connect()'s cognitive complexity
-     * down. Logic and ordering are unchanged from the original inline code.
-     * @param timeout milliseconds to wait for the connect to complete.
-     * @return `0` on a successful connect, `ETIMEDOUT` if the deadline passed with nothing ready,
-     * or the real connect/select error code otherwise.
+     * @brief Waits for a non-blocking connect and reads `SO_ERROR`.
+     * @param timeout milliseconds to wait.
+     * @return 0 on success, `ETIMEDOUT`, or the real error.
      */
     [[nodiscard]] int wait_for_connect_result(std::uint64_t timeout) const
     {
@@ -4044,12 +3691,7 @@ private:
         return get_error_code();
     }
 
-    /**
-     * @brief Fills `m_address_info_hint` with the right `ai_socktype`/`ai_protocol` for this
-     * Socket's compile-time protocol (stream+TCP for TCP/TLS, dgram+UDP for UDP/QUIC), plus
-     * `AI_ADDRCONFIG` so `getaddrinfo` only returns address families the host actually has
-     * configured. Called from every constructor that resolves an address.
-     */
+    /** @brief Fills resolver hints for this protocol. */
     void init_address_info()
     {
         int sock_type{};
@@ -4073,11 +3715,8 @@ private:
     }
 
     /**
-     * @brief Wraps the already-open UDP socket in a connected datagram BIO for OpenSSL's QUIC
-     * stack to read/write through — called from both the connect and listen/accept QUIC paths.
-     * @warning `BIO_set_fd`/`BIO_ctrl` run unconditionally even if `BIO_new` returned null (the
-     * null check only logs, doesn't bail) — that's a null-pointer call into OpenSSL's BIO API on
-     * allocation failure, not a guarded skip.
+     * @brief Wraps the UDP fd in a datagram BIO for QUIC.
+     * @warning Proceeds with a null BIO when allocation fails.
      */
     void add_quic_bio()
     {
@@ -4096,17 +3735,8 @@ private:
     }
 
     /**
-     * @brief One-time runtime probe for whether the kernel actually supports TLS ULP offload
-     * (kTLS) — separate from OpenSSL's own `SSL_OP_ENABLE_KTLS` flag, which just tells OpenSSL
-     * "attempt it if available" and is documented to fall back to userspace `SSL_write_ex`/
-     * `SSL_read_ex` if the kernel refuses. That fallback exists and works (see sync_send()/
-     * sync_receive()'s `!m_ktls_tx`/`!m_ktls_rx` branches) — but on hosts without the `tls`
-     * kernel module loaded (common in containers/VMs that never `modprobe tls`), letting
-     * OpenSSL attempt the enable anyway has been observed to leave the socket unable to write
-     * even via that fallback. Checking kernel support directly, up front, and skipping the
-     * opt-in entirely when it's unsupported avoids ever hitting that path.
-     * @return `true` if `TCP_ULP "tls"` is actually accepted by this kernel, `false` otherwise
-     * (including on Windows, which has no kTLS concept at all).
+     * @brief Probes whether the kernel accepts TLS ULP.
+     * @return true when `TCP_ULP "tls"` works, false elsewhere, Windows included.
      */
     [[nodiscard]] static bool ktls_kernel_supported() noexcept
     {
@@ -4129,14 +3759,8 @@ private:
     }
 
     /**
-     * @brief Builds the client-side `SSL_CTX`/`SSL` for a TLS connection — sets ALPN (if any),
-     * enables kTLS offload, requires+verifies the peer cert against default trust paths, and
-     * sets SNI from `m_endpoint`. Called from sync_connect()/async_connect() after the raw TCP
-     * connect lands. Constrained to `Protocol::TLS` via `requires`, so it's only even visible
-     * for TLS instantiations of this class template.
-     * @return `true` once the SSL object is fully configured and in connect-state, ready for
-     * sync_handshake()/async_handshake(); `false` on any setup step failing (context/object
-     * creation, fd association, or SNI hostname).
+     * @brief Builds the client SSL context and object for TLS.
+     * @return true when ready for the handshake.
      */
     bool setup_tls()
         requires(Protocol == Protocol::TLS)
@@ -4229,12 +3853,8 @@ private:
     }
 
     /**
-     * @brief QUIC counterpart to setup_tls() — wraps the socket in a datagram BIO via
-     * add_quic_bio() first, then builds the client-side `SSL_CTX`/`SSL` on top of it with the
-     * same ALPN/verify/SNI setup shape as setup_tls(). Constrained to `Protocol::QUIC` via
-     * `requires`.
-     * @return `true` once the SSL object is fully configured and in connect-state; `false` on
-     * any setup step failing.
+     * @brief Builds the client SSL context and object for QUIC.
+     * @return true when ready for the handshake.
      */
     bool setup_quic()
         requires(Protocol == Protocol::QUIC)
@@ -4318,18 +3938,9 @@ private:
     }
 
     /**
-     * @brief Shared exception-recovery path for async_send()/async_receive() — both are declared
-     * `noexcept` (required by `interfaces::io::AsyncSendable`/`AsyncReceivable`, see the note on
-     * async_send()), so their bodies wrap everything in a top-level try/catch and funnel here on
-     * any exception. Kept as its own method specifically so its own try/catch nesting doesn't
-     * count against async_send()'s/async_receive()'s cognitive complexity.
-     * @param operation_name which caller this is, purely for the log message ("async_send" or
-     * "async_receive").
-     * @param callback the caller's callback — may already be moved-from (empty) if the exception
-     * came from moving it into a leverager completion lambda; `if (callback)` on a
-     * `move_only_function` is a safe, well-defined check for that, so this only re-invokes it
-     * when it's still valid, and that re-invocation is itself guarded so a throwing callback
-     * can't escape either.
+     * @brief Reports an escaped async I/O exception through `callback`.
+     * @param operation_name caller name for the log.
+     * @param callback caller's callback, skipped when already moved from.
      */
     void report_async_io_exception(
         const char* operation_name,
@@ -4381,13 +3992,9 @@ private:
     }
 
     /**
-     * @brief Shared completion handler for async_send()'s TCP/TLS and both UDP (with/without an
-     * explicit destination) leverager callbacks — the three were byte-identical, so they're one
-     * method now instead of three copies. Same would-block-vs-critical-failure-vs-success mapping
-     * as sync_send()'s plain-syscall path.
-     * @param sent_bytes the leverager completion result: bytes sent on success, negative on error.
-     * @param callback the caller's async_send() callback — invoked exactly once with the mapped
-     * status.
+     * @brief Maps an async send completion onto a status.
+     * @param sent_bytes bytes sent, negative on error.
+     * @param callback caller's callback, invoked once.
      */
     void complete_async_send(
         int sent_bytes,
@@ -4427,16 +4034,13 @@ private:
     }
 
     /**
-     * @brief Body of async_send()'s QUIC self-re-arming attempt lambda, pulled out to its own
-     * method purely to bring async_send()'s cognitive complexity down — logic and ordering are
-     * unchanged from the original inline lambda.
-     * @param res the re-arm completion result (negative means the re-arm itself failed).
-     * @param buffer bytes to send, forwarded to `SSL_write_ex`.
-     * @param length number of bytes in `buffer`.
-     * @param attempt the shared re-arm callback, passed through to handle_async_send_ssl_wait() on
-     * a want-read/want-write outcome.
-     * @param callback the caller's async_send() callback.
-     * @param iflags forwarded to the leverager's recv()/send() re-arm call.
+     * @brief One QUIC send attempt in the re-arm loop.
+     * @param res re-arm result, negative on failure.
+     * @param buffer bytes to send.
+     * @param length bytes in `buffer`.
+     * @param attempt shared re-arm callback.
+     * @param callback caller's callback.
+     * @param iflags forwarded to the leverager.
      */
     void attempt_async_quic_send(
         int res,
@@ -4482,18 +4086,11 @@ private:
     }
 
     /**
-     * @brief Classifies the SSL error from async_send()'s QUIC retry loop and either re-arms the
-     * leverager on the right direction (want-read/want-write) or reports a terminal status through
-     * `callback` — same SSL-error-to-SocketStatus mapping as sync_send()'s SSL_write_ex path,
-     * pulled out to its own method purely to bring async_send()'s cognitive complexity down.
-     * @param ssl_call_result the value to feed `SSL_get_error` — matches the original inline code,
-     * which (pre-existing behavior, unchanged here) passes the truncated `sent_bytes` rather than
-     * SSL_write_ex()'s own return value.
-     * @param attempt the shared re-arm callback, re-submitted to the leverager on
-     * want-read/want-write.
-     * @param callback the caller's async_send() callback — invoked on a terminal (non-retry)
-     * outcome.
-     * @param iflags forwarded to the leverager's recv()/send() re-arm call.
+     * @brief Classifies a QUIC send SSL error, then re-arms or reports.
+     * @param ssl_call_result value fed to `SSL_get_error`.
+     * @param attempt shared re-arm callback.
+     * @param callback caller's callback.
+     * @param iflags forwarded to the leverager.
      */
     void handle_async_send_ssl_wait(
         int ssl_call_result,
@@ -4609,13 +4206,9 @@ private:
     }
 
     /**
-     * @brief Shared completion handler for async_receive()'s TCP/TLS and UDP leverager callbacks
-     * — the two were byte-identical, so they're one method now instead of two copies. Same
-     * would-block-vs-critical-failure-vs-clean-disconnect mapping as sync_receive()'s
-     * plain-syscall path.
-     * @param received_bytes the leverager completion result: bytes received on success, negative
-     * on error, 0 on a clean disconnect.
-     * @param callback the caller's async_receive() callback — invoked with the mapped status.
+     * @brief Maps an async receive completion onto a status.
+     * @param received_bytes bytes received, negative on error.
+     * @param callback caller's callback.
      */
     void complete_async_receive(
         int received_bytes,
@@ -4654,20 +4247,13 @@ private:
     }
 
     /**
-     * @brief Body of async_receive()'s QUIC self-re-arming attempt lambda, pulled out to its own
-     * method purely to bring async_receive()'s cognitive complexity down — logic and ordering are
-     * unchanged from the original inline lambda. `out` is passed in already resolved to a raw
-     * pointer (via `std::to_address`) rather than as the original templated iterator, since a
-     * private member method can't itself be templated on async_receive()'s `Out` without dragging
-     * that template parameter along; the resolved address is exactly what the original lambda
-     * body used it for anyway (feeding `SSL_read_ex`).
-     * @param res the re-arm completion result (negative means the re-arm itself failed).
-     * @param data_ptr destination buffer, already resolved from the caller's output iterator.
-     * @param length max bytes to receive into `data_ptr`.
-     * @param attempt the shared re-arm callback, passed through to handle_async_receive_ssl_wait()
-     * on a want-read/want-write outcome.
-     * @param callback the caller's async_receive() callback.
-     * @param iflags forwarded to the leverager's recv()/send() re-arm call.
+     * @brief One QUIC receive attempt in the re-arm loop.
+     * @param res re-arm result, negative on failure.
+     * @param data_ptr destination buffer.
+     * @param length max bytes to receive.
+     * @param attempt shared re-arm callback.
+     * @param callback caller's callback.
+     * @param iflags forwarded to the leverager.
      */
     void attempt_async_quic_receive(
         int res,
@@ -4717,18 +4303,11 @@ private:
     }
 
     /**
-     * @brief Classifies the SSL error from async_receive()'s QUIC retry loop and either re-arms
-     * the leverager on the right direction (want-read/want-write) or reports a terminal status
-     * through `callback` — same SSL-error-to-SocketStatus mapping as sync_receive()'s SSL_read_ex
-     * path, pulled out to its own method purely to bring async_receive()'s cognitive complexity
-     * down.
-     * @param ssl_call_result the value to feed `SSL_get_error` — matches the original inline code,
-     * which (pre-existing behavior, unchanged here) passes the truncated `received_bytes` rather
-     * than SSL_read_ex()'s own return value.
-     * @param attempt the shared re-arm callback, re-submitted to the leverager on
-     * want-read/want-write.
-     * @param callback the caller's async_receive() callback — invoked on a terminal outcome.
-     * @param iflags forwarded to the leverager's recv()/send() re-arm call.
+     * @brief Classifies a QUIC receive SSL error, then re-arms or reports.
+     * @param ssl_call_result value fed to `SSL_get_error`.
+     * @param attempt shared re-arm callback.
+     * @param callback caller's callback.
+     * @param iflags forwarded to the leverager.
      */
     void handle_async_receive_ssl_wait(
         int ssl_call_result,
@@ -4860,4 +4439,3 @@ private:
 };
 
 } // namespace io::base::socket
-

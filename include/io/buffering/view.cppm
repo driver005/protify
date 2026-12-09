@@ -9,12 +9,11 @@ class NodeView
 {
 public:
     /**
-     * @brief Wraps `[start, start + length)` of `node`, acquiring a reference immediately, and
-     * links to `next` if given. Zero-copy slicing, that's the whole motion.
-     * @param node the buffer node this view slices into.
-     * @param start the starting byte offset within `node`.
-     * @param length how many bytes this view covers.
-     * @param next the next view in the chain, defaults to none.
+     * @brief Slices `[start, start + length)` of `node` and acquires a reference.
+     * @param node buffer node this view slices into.
+     * @param start starting byte offset within `node`.
+     * @param length bytes this view covers.
+     * @param next next view in the chain, if any.
      */
     explicit NodeView(
         BufferNode* node,
@@ -30,26 +29,20 @@ public:
         node->acquire();
     }
 
-    /**
-     * @brief Releases the wrapped node's reference.
-     */
+    /** @brief Releases the wrapped node's reference. */
     ~NodeView()
     {
         m_node->release();
     }
 
-    /**
-     * @brief Deleted — no copying, same ownership-sharing story as `NodeReader`.
-     */
+    /** @brief Deleted; views share a node reference, never copy it. */
     NodeView(const NodeView&) = delete;
-    /**
-     * @brief Deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     NodeView& operator=(const NodeView&) = delete;
 
     /**
-     * @brief Move ctor — steals `other`'s node/start/length/next outright, no ref-count churn.
-     * @param other the view to move from, reset to empty after.
+     * @brief Steals every field without touching the ref count.
+     * @param other view moved from, reset to empty.
      */
     NodeView(NodeView&& other) noexcept :
         m_node{other.m_node},
@@ -64,9 +57,9 @@ public:
     }
 
     /**
-     * @brief Move assignment, same steal-don't-churn approach as the move ctor.
-     * @param other the view to move from, reset to empty after.
-     * @return `*this`, now holding `other`'s state.
+     * @brief Move-assign with the same steal-don't-churn approach.
+     * @param other view moved from, reset to empty.
+     * @return `*this`.
      */
     NodeView& operator=(NodeView&& other) noexcept
     {
@@ -87,40 +80,31 @@ public:
     }
 
     /**
-     * @brief Indexes into the view's slice, offset from `m_start` — index 0 here means the first
-     * byte of the *view*, not the underlying node.
-     * @warning No bounds check against `m_length` — go past it and you're reading bytes outside
-     * the intended slice, straight into whatever else lives in the node. Cooked if you're not
-     * careful with the index.
-     * @param index the offset within this view's slice.
-     * @return a mutable reference to the byte at `m_start + index`.
+     * @brief Indexes this view's slice, not the underlying node.
+     * @warning Unchecked against `m_length`; out-of-range reads neighbouring bytes.
+     * @param index offset within the slice.
+     * @return byte at `m_start + index`.
      */
     [[nodiscard]] std::byte& operator[](std::size_t index) noexcept
     {
         return (*m_node)[m_start + index];
     } // FIXME(clang-tidy): unchecked operator[], consider .at()
 
-    /**
-     * @brief Bumps the wrapped node's ref count.
-     */
+    /** @brief Bumps the wrapped node's ref count. */
     void acquire() noexcept
     {
         m_node->acquire();
     }
 
-    /**
-     * @brief Drops the wrapped node's ref count. Same self-deletion energy as
-     * `BufferNode::release()` — the node's gone once the count hits zero, don't touch it after.
-     */
+    /** @brief Drops the node's ref count; the node dies at zero. */
     void release() noexcept
     {
         m_node->release();
     }
 
     /**
-     * @brief Links this view to the next one in the chain. Plain pointer store, no atomics — this
-     * one's not built for concurrent linking like its `BufferReader` cousin.
-     * @param next the next view to link to.
+     * @brief Links this view to the next one; no atomics here.
+     * @param next view to link to.
      */
     void set_next(NodeView* next) noexcept
     {
@@ -128,54 +112,42 @@ public:
     }
 
     /**
-     * @brief Grabs the next view in the chain.
-     * @return the next `NodeView`, or nullptr if this is the tail.
+     * @brief Returns the next view.
+     * @return next view, or null at the tail.
      */
     [[nodiscard]] NodeView* get_next() const noexcept
     {
         return m_next;
     }
 
-    /**
-     * @brief Grabs the wrapped node.
-     * @return the underlying `BufferNode` this view slices into.
-     */
+    /** @brief Returns the wrapped node. */
     [[nodiscard]] BufferNode* get_node() const noexcept
     {
         return m_node;
     }
 
     /**
-     * @brief Grabs the slice length.
-     * @return how many bytes this view covers.
+     * @brief Returns the slice length.
+     * @return bytes covered.
      */
     [[nodiscard]] const std::size_t& get_length() const noexcept
     {
         return m_length;
     }
 
-    /**
-     * @brief Mutable overload — lets callers resize the slice in place.
-     * @return a mutable reference to the slice length.
-     */
+    /** @brief Mutable slice length, resizable in place. */
     std::size_t& get_length() noexcept
     {
         return m_length;
     }
 
-    /**
-     * @brief Grabs the slice's starting offset within the underlying node.
-     * @return the start offset.
-     */
+    /** @brief Returns the slice start offset. */
     [[nodiscard]] const std::size_t& get_start() const noexcept
     {
         return m_start;
     }
 
-    /**
-     * @brief Mutable overload — lets callers shift the slice's start in place.
-     * @return a mutable reference to the start offset.
-     */
+    /** @brief Mutable start offset, shiftable in place. */
     std::size_t& get_start() noexcept
     {
         return m_start;
@@ -200,9 +172,7 @@ public:
         using pointer = const std::byte*;
         using reference = const std::byte&;
 
-        /**
-         * @brief Default ctor, builds the past-the-end/empty iterator.
-         */
+        /** @brief Builds the past-the-end iterator. */
         Iterator() :
             m_node{nullptr},
             m_offset{0}
@@ -210,13 +180,10 @@ public:
         }
 
         /**
-         * @brief Builds an iterator over `node` starting at `offset`.
-         * @warning Unlike `BufferReader::Iterator`'s equivalent ctor, this one does NOT acquire a
-         * reference on construction — only the copy ctor/assignment do that. Kinda inconsistent
-         * with its `BufferReader` sibling, so don't assume symmetric refcount behavior between
-         * the two, that's an easy mixup.
-         * @param node the view to start iterating from.
-         * @param offset the starting byte offset within `node`'s slice.
+         * @brief Builds an iterator over `node` at `offset`.
+         * @warning Does not acquire; only copy construction and assignment do.
+         * @param node view to iterate.
+         * @param offset starting byte within its slice.
          */
         Iterator(NodeView* node, std::size_t offset) :
             m_node{node},
@@ -227,10 +194,7 @@ public:
             }
         }
 
-        /**
-         * @brief Default dtor — no reference to release, construction didn't acquire one (see the
-         * ctor's @warning).
-         */
+        /** @brief Destructor; releases only if a copy acquired the node. */
         ~Iterator()
         {
             if (m_node != nullptr) {
@@ -239,8 +203,8 @@ public:
         };
 
         /**
-         * @brief Copy ctor — acquires a fresh reference on the shared node.
-         * @param other the iterator to copy.
+         * @brief Copies, acquiring a fresh reference on the node.
+         * @param other iterator to copy.
          */
         Iterator(const Iterator& other) :
             m_node(other.m_node),
@@ -252,10 +216,9 @@ public:
         }
 
         /**
-         * @brief Copy assignment — acquires the new node before releasing the old one, avoiding a
-         * premature drop on self-assignment-adjacent edge cases.
-         * @param other the iterator to copy from.
-         * @return `*this`, now pointing at `other`'s position.
+         * @brief Acquires the new node before releasing the old one.
+         * @param other iterator to copy from.
+         * @return `*this`, now at `other`'s position.
          */
         Iterator& operator=(const Iterator& other) noexcept
         {
@@ -278,8 +241,8 @@ public:
         }
 
         /**
-         * @brief Move ctor — steals `other`'s node/offset, no ref-count churn.
-         * @param other the iterator to move from, reset to empty after.
+         * @brief Steals the node and offset, no ref-count churn.
+         * @param other iterator moved from, reset to empty.
          */
         Iterator(Iterator&& other) noexcept :
             m_node{other.m_node},
@@ -290,9 +253,9 @@ public:
         }
 
         /**
-         * @brief Move assignment, same steal-don't-churn approach as the move ctor.
-         * @param other the iterator to move from, reset to empty after.
-         * @return `*this`, now holding `other`'s state.
+         * @brief Move-assign with the same steal-don't-churn approach.
+         * @param other iterator moved from, reset to empty.
+         * @return `*this`.
          */
         Iterator& operator=(Iterator&& other) noexcept
         {
@@ -307,28 +270,21 @@ public:
             return *this;
         }
 
-        /**
-         * @brief Dereferences the byte at the current position.
-         * @return the byte under the iterator, read-only.
-         */
+        /** @brief Returns the byte under the iterator. */
         reference operator*() const noexcept
         {
             return (*m_node)[m_offset];
         } // FIXME(clang-tidy): unchecked operator[], consider .at()
 
-        /**
-         * @brief Arrow overload, mirrors operator*().
-         * @return a pointer to the byte under the iterator.
-         */
+        /** @brief Returns a pointer to the byte under the iterator. */
         pointer operator->() const noexcept
         {
             return &((*m_node)[m_offset]);
         } // FIXME(clang-tidy): unchecked operator[], consider .at()
 
         /**
-         * @brief Advances one byte, hopping to the next slice (acquiring it, releasing the old
-         * one) once the current slice's length runs out.
-         * @return `*this`, advanced.
+         * @brief Advances a byte, hopping slices and swapping refs as needed.
+         * @return `*this`.
          */
         Iterator& operator++() noexcept
         {
@@ -354,8 +310,8 @@ public:
         }
 
         /**
-         * @brief Postfix advance — copies the current state out before stepping forward.
-         * @return the iterator's state before this call.
+         * @brief Postfix step.
+         * @return the pre-step copy.
          */
         Iterator operator++(int) noexcept
         {
@@ -365,9 +321,9 @@ public:
         }
 
         /**
-         * @brief Skips forward `till` bytes, hopping across as many slices as needed.
-         * @param till how many bytes to advance by.
-         * @return `*this`, advanced by `till` bytes (or to the end, if the chain runs out first).
+         * @brief Skips forward `till` bytes across as many slices as needed.
+         * @param till bytes to advance.
+         * @return `*this`, advanced or parked at the end.
          */
         Iterator& operator+=(std::size_t till) noexcept
         {
@@ -396,9 +352,9 @@ public:
         }
 
         /**
-         * @brief Equality check against another iterator.
-         * @param other the iterator to compare against.
-         * @return true if both point at the same node and offset.
+         * @brief Compares node and offset.
+         * @param other iterator to compare.
+         * @return true when both point at the same byte.
          */
         bool operator==(const Iterator& other) const noexcept
         {
@@ -406,8 +362,8 @@ public:
         }
 
         /**
-         * @brief Equality check against the end sentinel.
-         * @return true if this iterator has run off the end of the chain (null node).
+         * @brief Sentinel check.
+         * @return true once the chain is exhausted.
          */
         bool operator==(std::default_sentinel_t /*unused*/) const noexcept
         {
@@ -419,31 +375,23 @@ public:
         std::size_t m_offset;
     };
 
-    /**
-     * @brief Builds an empty view — no slices, size zero. Clean slate, nothing cooking yet.
-     */
+    /** @brief Builds an empty view with no slices. */
     BufferView() = default;
 
-    /**
-     * @brief Releases and deletes every slice still linked into the chain, via release().
-     */
+    /** @brief Releases and deletes every slice in the chain. */
     ~BufferView()
     {
         release();
     };
 
-    /**
-     * @brief Deleted — no copying, the chain's ownership doesn't duplicate implicitly.
-     */
+    /** @brief Deleted; chain ownership is never duplicated. */
     BufferView(const BufferView&) = delete;
-    /**
-     * @brief Deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     BufferView& operator=(const BufferView&) = delete;
 
     /**
-     * @brief Move ctor — steals `other`'s chain outright, leaving it empty.
-     * @param other the view to move from.
+     * @brief Steals `other`'s chain, leaving it empty.
+     * @param other view moved from.
      */
     BufferView(BufferView&& other) noexcept :
         m_head{other.m_head},
@@ -456,10 +404,9 @@ public:
     }
 
     /**
-     * @brief Move assignment — releases whatever chain `*this` already owned first, then steals
-     * `other`'s.
-     * @param other the view to move from, left empty after.
-     * @return `*this`, now holding `other`'s chain.
+     * @brief Releases the current chain, then steals `other`'s.
+     * @param other view moved from, left empty.
+     * @return `*this`.
      */
     BufferView& operator=(BufferView&& other) noexcept
     {
@@ -477,46 +424,33 @@ public:
         return *this;
     }
 
-    /**
-     * @brief Builds an iterator starting at the head of the chain.
-     * @return an iterator positioned at the first byte of the first slice.
-     */
+    /** @brief Iterator at the first byte of the chain. */
     [[nodiscard]] Iterator begin() const noexcept
     {
         return Iterator{get_head(), 0};
     }
 
-    /**
-     * @brief The end sentinel every Iterator compares against.
-     * @return `std::default_sentinel`.
-     */
+    /** @brief The sentinel every iterator compares against. */
     [[nodiscard]] static std::default_sentinel_t end() noexcept
     {
         return std::default_sentinel;
     }
 
-    /**
-     * @brief Grabs the total byte count covered across every slice in the chain.
-     * @return the combined slice length.
-     */
+    /** @brief Returns the total bytes across all slices. */
     [[nodiscard]] std::size_t size() const noexcept
     {
         return m_size;
     }
 
-    /**
-     * @brief Checks whether the chain has any slices at all.
-     * @return true if there's no head node.
-     */
+    /** @brief Reports whether the chain has any slices. */
     [[nodiscard]] bool empty() const noexcept
     {
         return get_head() == nullptr;
     }
 
     /**
-     * @brief Appends an already-constructed `NodeView` onto the tail of the chain, acquiring a
-     * reference and folding its length into the running size. Straightforward tail-link, no cap.
-     * @param node_view the view to append, ownership of its lifetime is now this chain's job.
+     * @brief Appends a built view, acquiring a reference and counting its length.
+     * @param node_view view to append; the chain now owns its lifetime.
      */
     void push_back(NodeView* node_view) noexcept
     {
@@ -535,11 +469,10 @@ public:
     }
 
     /**
-     * @brief Convenience overload — carves out `[start, start + length)` of `node` as a
-     * freshly-allocated `NodeView` and appends that.
-     * @param node the buffer node to slice.
-     * @param start the starting byte offset within `node`.
-     * @param length how many bytes the new slice covers.
+     * @brief Slices a node and appends the freshly allocated view.
+     * @param node buffer node to slice.
+     * @param start starting byte offset within `node`.
+     * @param length bytes the new slice covers.
      */
     // FIXME(clang-tidy): bugprone-unhandled-exception-at-new — noexcept push_back() would
     // terminate on bad_alloc; this whole buffering subsystem has no error-return channel (every
@@ -552,12 +485,8 @@ public:
     }
 
     /**
-     * @brief Walks the whole chain, deleting every `NodeView` node (each dtor drops its ref on
-     * the underlying `BufferNode`), then resets the chain to empty.
-     * @note Unlike `BufferReader::release()`, which only drops references, this one actually
-     * `delete`s the `NodeView` nodes — `BufferView` owns them outright, `BufferReader` doesn't
-     * own its `NodeReader`s the same way. Don't get the two release() semantics mixed up, that's
-     * an easy L to take if you're jumping between the two types.
+     * @brief Deletes every view in the chain, each dropping its node reference.
+     * @note Unlike `BufferReader::release()`, this owns and frees its views.
      */
     void release() noexcept
     {
@@ -576,19 +505,13 @@ public:
         m_size = 0;
     }
 
-    /**
-     * @brief Grabs the current head of the chain.
-     * @return the head `NodeView`, or nullptr if the chain's empty.
-     */
+    /** @brief Returns the chain head, or null when empty. */
     [[nodiscard]] NodeView* get_head() const noexcept
     {
         return m_head;
     }
 
-    /**
-     * @brief Grabs the current tail of the chain.
-     * @return the tail `NodeView`, or nullptr if the chain's empty.
-     */
+    /** @brief Returns the chain tail, or null when empty. */
     [[nodiscard]] NodeView* get_tail() const noexcept
     {
         return m_tail;

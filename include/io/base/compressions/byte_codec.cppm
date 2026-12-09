@@ -2,6 +2,7 @@ export module io_base_compressions:byte_codec;
 
 import std;
 import shared;
+
 export namespace io::shared_codec {
 
 template<std::unsigned_integral UInt = std::uint32_t>
@@ -16,11 +17,10 @@ public:
     // --- Standard Fixed-Length Big-Endian ---
 
     /**
-     * @brief Writes `val` into `range` as a fixed-width big-endian integer — most significant
-     * byte first, straight-up network byte order, no funny business.
-     * @tparam R a writable byte range satisfying `shared::ByteRangeWriter`.
-     * @param range the byte range to write into; must hold at least `sizeof(UInt)` bytes.
-     * @param val the value to encode.
+     * @brief Writes `val` as fixed-width big-endian bytes into `range`.
+     * @tparam R writable byte range satisfying `shared::ByteRangeWriter`.
+     * @param range destination, needs room for `sizeof(UInt)` bytes.
+     * @param val value to encode.
      */
     template<shared::ByteRangeWriter R>
     static void write_big_endian(R&& range, UInt val)
@@ -39,12 +39,10 @@ public:
     }
 
     /**
-     * @brief Same big-endian write as the range overload above, just through an output iterator
-     * instead — that's the motion, `out` gets walked forward by `sizeof(UInt)` positions once
-     * it's done.
-     * @tparam Out a writable byte iterator satisfying `shared::ByteIteratorWriter`.
-     * @param out the iterator to write through; advanced in place past the written bytes.
-     * @param val the value to encode.
+     * @brief Iterator flavour of the big-endian write; `out` advances past the bytes.
+     * @tparam Out writable byte iterator satisfying `shared::ByteIteratorWriter`.
+     * @param out iterator advanced in place past the encoded bytes.
+     * @param val value to encode.
      */
     template<shared::ByteIteratorWriter Out>
     static void write_big_endian(Out& out, UInt val)
@@ -58,11 +56,10 @@ public:
     }
 
     /**
-     * @brief Decodes a big-endian `UInt` out of `data`, most significant byte first.
-     * @tparam R a readable byte range satisfying `shared::ByteRangeReader`.
-     * @param data the byte range to decode; shorter than `sizeof(UInt)` is fine (the missing
-     * bytes just don't contribute), but going over `sizeof(UInt)` is where it draws the line.
-     * @return the decoded value.
+     * @brief Decodes a big-endian `UInt` from `data`.
+     * @tparam R readable byte range satisfying `shared::ByteRangeReader`.
+     * @param data source bytes; short input is fine, oversized input is not.
+     * @return decoded value.
      * @throws std::runtime_error if `data` holds more than `sizeof(UInt)` bytes.
      */
     template<shared::ByteRangeReader R>
@@ -84,10 +81,10 @@ public:
     }
 
     /**
-     * @brief Iterator-based big-endian read, companion to the range overload above.
-     * @tparam It a readable byte iterator satisfying `shared::ByteIteratorReader`.
-     * @param it the iterator to read from.
-     * @return the decoded value — clean decode's the W here.
+     * @brief Iterator flavour of the big-endian read.
+     * @tparam It readable byte iterator satisfying `shared::ByteIteratorReader`.
+     * @param itr iterator to read from.
+     * @return decoded value.
      */
     template<shared::ByteIteratorReader It>
     UInt read_big_endian(It& itr)
@@ -99,11 +96,10 @@ public:
     // --- QUIC Variable-Length Integer encodeing/decodeing ---
 
     /**
-     * @brief Encodes `val` into `range` using the QUIC variable-length integer format — picks
-     * the tightest 1/2/4/8-byte bucket that fits, no wasted bytes, lowkey efficient.
-     * @tparam R a writable byte range satisfying `shared::ByteRangeWriter`.
-     * @param range the byte range to write into; must hold enough bytes for the chosen bucket.
-     * @param val the value to encode.
+     * @brief Writes `val` in QUIC varint form, using the smallest bucket that fits.
+     * @tparam R writable byte range satisfying `shared::ByteRangeWriter`.
+     * @param range destination with room for the chosen 1/2/4/8-byte bucket.
+     * @param val value to encode.
      */
     template<shared::ByteRangeWriter R>
     static void write_varint(R&& range, UInt val)
@@ -115,11 +111,10 @@ public:
     }
 
     /**
-     * @brief Iterator-based varint write — same bucket-picking as the range overload, `out`
-     * gets advanced past however many bytes the encoding actually took.
-     * @tparam Out a writable byte iterator satisfying `shared::ByteIteratorWriter`.
-     * @param out the iterator to write through; advanced in place.
-     * @param val the value to encode.
+     * @brief Iterator flavour of the QUIC varint write; `out` advances past it.
+     * @tparam Out writable byte iterator satisfying `shared::ByteIteratorWriter`.
+     * @param out iterator advanced in place by the encoded length.
+     * @param val value to encode.
      */
     template<shared::ByteIteratorWriter Out>
     static void write_varint(Out& out, UInt val)
@@ -133,12 +128,10 @@ public:
     }
 
     /**
-     * @brief Decodes a QUIC variable-length integer from the front of `data`.
-     * @tparam R a readable byte range satisfying `shared::ByteRangeReader`.
-     * @param data the byte range to decode from; only the leading bytes needed for the encoded
-     * length actually get touched.
-     * @return the decoded value paired with how many bytes it took up; `{0, 0}` if `data` is
-     * empty — bet, that's the bail-out case.
+     * @brief Decodes a QUIC varint from the front of `data`.
+     * @tparam R readable byte range satisfying `shared::ByteRangeReader`.
+     * @param data source bytes; only the leading bucket bytes are touched.
+     * @return decoded value and its encoded length; `{0, 0}` on empty input.
      */
     template<shared::ByteRangeReader R>
     static std::pair<UInt, std::uint8_t> read_varint(R&& data)
@@ -173,11 +166,11 @@ public:
     }
 
     /**
-     * @brief Iterator-based varint read over `count` bytes starting at `it`.
-     * @tparam It a readable byte iterator satisfying `shared::ByteIteratorReader`.
-     * @param it the starting iterator, taken by value and advanced by the decoded length.
-     * @param count how many bytes are available to read from `it`.
-     * @return the decoded value paired with how many bytes it took up.
+     * @brief Reads a QUIC varint from `count` bytes starting at `itr`.
+     * @tparam It readable byte iterator satisfying `shared::ByteIteratorReader`.
+     * @param itr starting iterator, taken by value.
+     * @param count bytes available to read.
+     * @return decoded value and its encoded length.
      */
     template<shared::ByteIteratorReader It>
     static std::pair<UInt, std::uint8_t> read_varint(It itr, std::size_t count)
@@ -191,10 +184,9 @@ public:
 
 private:
     /**
-     * @brief Figures out which QUIC varint bucket `val` falls into — the 2-bit prefix code and
-     * the byte length that goes with it.
-     * @param val the value to size up.
-     * @return the `{prefix, length}` pair for the tightest bucket that fits `val`.
+     * @brief Picks the tightest QUIC varint bucket for `val`.
+     * @param val value to size up.
+     * @return the `{prefix, length}` pair for that bucket.
      */
     static constexpr std::pair<std::uint8_t, std::size_t> varint_encoding(UInt val)
     {
@@ -212,13 +204,12 @@ private:
     }
 
     /**
-     * @brief Packs `val` into `range` given an already-picked `prefix`/`length` bucket — this
-     * is where the actual byte-shuffling happens for write_varint(), no cap.
-     * @tparam R a writable byte range satisfying `shared::ByteRangeWriter`.
-     * @param range the byte range to write into; must hold at least `length` bytes.
-     * @param val the value to encode.
-     * @param prefix the 2-bit QUIC length prefix for this bucket.
-     * @param length the total byte length of this bucket.
+     * @brief Packs `val` into `range` using a pre-selected QUIC bucket.
+     * @tparam R writable byte range satisfying `shared::ByteRangeWriter`.
+     * @param range destination with room for `length` bytes.
+     * @param val value to encode.
+     * @param prefix two-bit QUIC length prefix.
+     * @param length bucket width in bytes.
      */
     template<shared::ByteRangeWriter R>
     static void write_varint_helper(R&& range, UInt val, std::uint8_t prefix, std::size_t length)
@@ -237,4 +228,3 @@ private:
 };
 
 } // namespace io::shared_codec
-

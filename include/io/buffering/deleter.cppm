@@ -1,6 +1,7 @@
 export module io_buffering:deleter;
 
 import std;
+
 export namespace io::buffering {
 
 class Deleter
@@ -8,70 +9,57 @@ class Deleter
 public:
     class Internal
     {
-        public:
+    public:
         int m_ref_count{1};
-        /**
-         * @brief Fires the wrapped action. Pure virtual — every concrete action type plugs its
-         * own callable in here, that's the whole point of the type erasure.
-         */
+        /** @brief Runs the wrapped action; each concrete type plugs in its callable. */
         virtual void destroy() noexcept = 0;
-        /**
-         * @brief Default virtual dtor, keeps deletion through the base pointer safe.
-         */
+        /** @brief Default ctor; the ref count starts at 1. */
         virtual ~Internal() = default;
 
         /** @brief Default ctor — ref count starts at 1 via the member initializer above. */
         Internal() = default;
-        /** @brief Deleted — this base is only ever handled through `Internal*`, copying would
-         * slice. */
+        /** @brief Deleted; copying this base would slice. */
         Internal(const Internal&) = delete;
-        /** @brief Deleted — same reasoning as the copy ctor. */
+        /** @brief Deleted; same slicing reason as the copy ctor. */
         Internal& operator=(const Internal&) = delete;
-        /** @brief Deleted — same reasoning as the copy ctor. */
+        /** @brief Deleted; same slicing reason as the copy ctor. */
         Internal(Internal&&) = delete;
-        /** @brief Deleted — same reasoning as the copy ctor. */
+        /** @brief Deleted; same slicing reason as the copy ctor. */
         Internal& operator=(Internal&&) = delete;
     };
 
     template<std::invocable Action>
     class ConcreteInternal final : public Internal
     {
-        public:
+    public:
         Action m_action;
 
         /**
-         * @brief Wraps `action` by move, ref count starts at 1 courtesy of `Internal`'s default
-         * member init. Bet.
-         * @param action the callable to wrap.
+         * @brief Wraps `action` by move; ref count starts at 1.
+         * @param action callable to wrap.
          */
         explicit ConcreteInternal(Action&& action) :
             m_action(std::move(action))
         {
         }
 
-        /**
-         * @brief Invokes the wrapped action — this is the payoff, whatever `m_action` does
-         * happens right here, no in-between.
-         */
+        /** @brief Invokes the wrapped action. */
         void destroy() noexcept override
         {
             m_action();
         }
     };
 
-    /**
-     * @brief Empty deleter, no action attached. `empty()` reads true until you assign a real
-     * one in.
-     */
+    /** @brief Builds an empty deleter with no action. */
     Deleter() :
         m_internal{nullptr}
     {
     }
 
     /**
-     * @brief Wraps `action` in a heap-allocated `ConcreteInternal`, ref count 1, no cap.
-     * @tparam Action any invocable.
-     * @param action the cleanup callable to own.
+     * @brief Wraps `action` in a heap-allocated `ConcreteInternal`.
+     * @tparam Action invocable cleanup type.
+     * @param action callable to own.
      */
     template<std::invocable Action>
     explicit Deleter(Action&& action) :
@@ -80,9 +68,8 @@ public:
     }
 
     /**
-     * @brief Copy ctor — doesn't clone the action, just bumps the ref count and shares the same
-     * `Internal*`. Cheap on purpose, that's the whole motion of a ref-counted handle.
-     * @param other the deleter to share ownership with.
+     * @brief Shares ownership, bumping the ref count.
+     * @param other deleter to share with.
      */
     Deleter(const Deleter& other) noexcept :
         m_internal(other.m_internal)
@@ -93,8 +80,8 @@ public:
     }
 
     /**
-     * @brief Move ctor — steals `other`'s internal pointer outright, no ref-count churn needed.
-     * @param other the deleter to pull ownership from, left empty after.
+     * @brief Steals `other`'s pointer.
+     * @param other deleter left empty afterwards.
      */
     Deleter(Deleter&& other) noexcept :
         m_internal(std::exchange(other.m_internal, nullptr))
@@ -102,9 +89,9 @@ public:
     }
 
     /**
-     * @brief Copy assignment — shares ownership with `other` via a temporary copy, then swaps.
-     * @param other the deleter to copy from.
-     * @return `*this`, now sharing ownership with `other`.
+     * @brief Shares ownership with `other`.
+     * @param other deleter to copy from.
+     * @return `*this`, now sharing ownership.
      */
     Deleter& operator=(const Deleter& other) noexcept
     {
@@ -114,10 +101,9 @@ public:
     }
 
     /**
-     * @brief Move assignment — steals `other`'s internal pointer outright, no ref-count churn
-     * needed.
-     * @param other the deleter to assign from, left empty after.
-     * @return `*this`, now holding whatever `other` had.
+     * @brief Steals `other`'s pointer.
+     * @param other deleter left empty afterwards.
+     * @return `*this`.
      */
     Deleter& operator=(Deleter&& other) noexcept
     {
@@ -125,21 +111,15 @@ public:
         return *this;
     }
 
-    /**
-     * @brief Drops this deleter's reference, firing the action if it was the last one standing.
-     */
+    /** @brief Drops this reference, firing the action if it was the last. */
     ~Deleter() noexcept
     {
         release();
     }
 
     /**
-     * @brief Decrements the ref count and, if it hits zero, runs `destroy()` on the wrapped
-     * action and frees the `Internal`. Safe to call on an empty deleter — it's a no-op then.
-     * @warning Not thread-safe — `m_ref_count` is a plain `int`, no atomics involved. Racing
-     * `release()` calls across threads on shared copies of the same `Deleter` is an easy way to
-     * double-free or corrupt the count, lowkey a footgun if this ever crosses a thread boundary
-     * without external locking.
+     * @brief Drops the ref count and destroys the action at zero.
+     * @warning Not thread-safe; the count is a plain `int`, so lock externally.
      */
     void release() noexcept
     {
@@ -153,8 +133,8 @@ public:
     }
 
     /**
-     * @brief Checks whether this deleter actually holds an action.
-     * @return true if there's no wrapped action, false otherwise.
+     * @brief Reports whether an action is held.
+     * @return true when empty.
      */
     [[nodiscard]] bool empty() const noexcept
     {
@@ -162,8 +142,8 @@ public:
     }
 
     /**
-     * @brief Grabs the current ref count.
-     * @return how many `Deleter` instances share this action right now, 0 if empty.
+     * @brief Returns the current ref count.
+     * @return sharing deleters, or 0 when empty.
      */
     [[nodiscard]] int use_count() const noexcept
     {
@@ -175,4 +155,3 @@ private:
 };
 
 } // namespace io::buffering
-

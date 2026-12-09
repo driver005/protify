@@ -10,6 +10,7 @@ import interfaces;
 import io_buffering;
 import :sonic;
 import shared;
+
 export namespace io::base::flow::async {
 
 template<typename Worker, typename Status, typename... Args>
@@ -18,9 +19,8 @@ class Sender : public shared::HandlerBase
 {
 public:
     /**
-     * @brief Builds a Sender with no error callback yet — nothing's armed until build() sets one
-     * and attaches.
-     * @param worker the worker whose fd this sender writes to.
+     * @brief Builds a sender with no error callback, unarmed.
+     * @param worker worker whose fd it writes.
      */
     Sender(Worker& worker) :
         m_worker{worker},
@@ -30,9 +30,9 @@ public:
     }
 
     /**
-     * @brief Builds a Sender fully wired up with an error callback and immediately attaches it.
-     * @param worker the worker whose fd this sender writes to.
-     * @param on_error invoked with `(fd, errno)` on a fatal write failure.
+     * @brief Builds a fully wired sender and attaches it at once.
+     * @param worker worker whose fd it writes.
+     * @param on_error fatal write-error callback.
      */
     Sender(Worker& worker, shared::ErrorCallback on_error) :
         m_worker{worker},
@@ -42,33 +42,21 @@ public:
         attach();
     }
 
-    /**
-     * @brief Default dtor — teardown happens through on_released(), not here.
-     */
+    /** @brief Default destructor; teardown runs via `on_released()`. */
     ~Sender() override = default;
 
-    /**
-     * @brief Copy ctor deleted — holds a `reference_wrapper<Worker>` and a live outbound buffer
-     * queue, copying would double-own it.
-     */
+    /** @brief Deleted; a live outbound queue is not copyable. */
     Sender(const Sender&) = delete;
-    /**
-     * @brief Copy assignment deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     Sender& operator=(const Sender&) = delete;
-    /**
-     * @brief Move ctor deleted — this handler gets `create()`'d against a controller and captures
-     * `this` in its lambdas, moving it would dangle those captures.
-     */
+    /** @brief Deleted; lambdas capture `this`, so moving would dangle. */
     Sender(Sender&&) = delete;
-    /**
-     * @brief Move assignment deleted, same `this`-capture reasoning as the move ctor.
-     */
+    /** @brief Deleted; same `this`-capture reasoning as the move ctor. */
     Sender& operator=(Sender&&) = delete;
 
     /**
-     * @brief Wires (or replaces) the error callback fired on a fatal write failure.
-     * @param on_error the new error callback.
+     * @brief Sets the error callback.
+     * @param on_error new error callback.
      */
     void add_on_error(shared::ErrorCallback on_error)
     {
@@ -76,8 +64,8 @@ public:
     }
 
     /**
-     * @brief Validates the error callback is set, then attaches the sender to its worker.
-     * @throws std::runtime_error if the error callback hasn't been set yet.
+     * @brief Validates the error callback, then attaches.
+     * @throws std::runtime_error if the callback is unset.
      */
     void build()
     {
@@ -90,9 +78,8 @@ public:
     }
 
     /**
-     * @brief Queues an outbound buffer for sending — doesn't write it immediately, just pushes
-     * it onto the pool, actual transmission happens through resume()/arm_write().
-     * @param slot the buffer node to enqueue for sending.
+     * @brief Queues a buffer for sending; nothing is written yet.
+     * @param slot buffer to enqueue.
      */
     void send(::io::buffering::BufferNode slot)
     {
@@ -106,8 +93,8 @@ public:
     }
 
     /**
-     * @brief Gets this handler's display name for the controller.
-     * @return the fixed string `"Sender - Async"`.
+     * @brief Returns the handler's display name.
+     * @return `"Sender - Async"`.
      */
     [[nodiscard]] std::string_view get_name() const noexcept override
     {
@@ -115,9 +102,8 @@ public:
     }
 
     /**
-     * @brief Builds the work callback the controller runs each time this handler's turn comes up
-     * — resume()s and either reschedules or releases based on the outcome.
-     * @return the per-execution work callable.
+     * @brief Builds the per-turn work callback.
+     * @return resume-or-release callable.
      */
     shared::WorkerFunction on_execute() override
     {
@@ -135,9 +121,8 @@ public:
     }
 
     /**
-     * @brief Builds the cleanup callback that runs once this handler is released — detaches from
-     * the worker and closes it out async.
-     * @return the release callback.
+     * @brief Builds the release callback.
+     * @return detach-and-close callable.
      */
     shared::ReleaseFunction on_released() noexcept override
     {
@@ -150,9 +135,8 @@ public:
     }
 
     /**
-     * @brief Builds the exception handler for this sender — unpacks whatever got thrown and
-     * routes it to `m_on_error` with the right errno, `-1` for anything else.
-     * @return the error-handling callback.
+     * @brief Builds the exception handler for this sender.
+     * @return callback routed to `m_on_error`.
      */
     shared::ErrorHandler on_error() override
     {
@@ -193,11 +177,7 @@ public:
                 );
                 m_on_error(m_worker.get().get_fd(), -1);
             } catch (...) {
-                telemetry::warning(
-                    "io/send",
-                    "fd {} unknown exception",
-                    m_worker.get().get_fd()
-                );
+                telemetry::warning("io/send", "fd {} unknown exception", m_worker.get().get_fd());
                 telemetry::otel.event(
                     "io.send.unknown_exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}}
@@ -208,10 +188,8 @@ public:
     }
 
     /**
-     * @brief Hands back a submitter callback that forwards straight into send() — handy for
-     * passing "how do I enqueue a write" down into code that shouldn't hold a reference to the
-     * whole Sender.
-     * @return a callback that enqueues a `BufferNode` for sending.
+     * @brief Returns a callback that enqueues writes via `send()`.
+     * @return submitter callback.
      */
     shared::SendCallback get_submitter()
     {
@@ -222,11 +200,9 @@ public:
     }
 
     /**
-     * @brief Arms another async write attempt if this sender isn't already dead.
-     * @note Same one-way-door deal as the async Receiver's `m_fatal` — once it flips true there's
-     * no resetting it on this object.
-     * @return true if a write got attempted and this handler should stay scheduled, false if
-     * fatally stalled and should release instead.
+     * @brief Attempts another async write unless dead.
+     * @note `m_fatal` never resets on this object.
+     * @return true when scheduled, false when stalled.
      */
     bool resume()
     {
@@ -239,25 +215,21 @@ public:
         return true;
     }
 
-    /**
-     * @brief Attaches the underlying worker's fd to the async reactor.
-     */
+    /** @brief Attaches the worker's fd to the async reactor. */
     void attach()
     {
         m_worker.get().attach();
     }
 
-    /**
-     * @brief Detaches the underlying worker's fd from the async reactor.
-     */
+    /** @brief Detaches the worker's fd from the async reactor. */
     void detach()
     {
         m_worker.get().detach();
     }
 
     /**
-     * @brief Checks whether this sender hit a fatal write error and gave up for good.
-     * @return true if stalled/fatal, false if still good to keep sending.
+     * @brief Reports whether a fatal write error stalled this sender.
+     * @return true when dead.
      */
     [[nodiscard]] bool get_stalled() const noexcept
     {
@@ -265,12 +237,9 @@ public:
     }
 
     /**
-     * @brief Checks whether an error callback is set.
-     * @warning Straight up inverted, no cap — this returns `!m_on_error`, so it's actually true
-     * when there's NO error callback wired and false when one IS set. Read the name and you'd
-     * bet it's the other way around. Whoever calls this expecting "true means I have a handler"
-     * is gonna get cooked. Flagging it since this pass is comment-only, not touching the logic.
-     * @return true if `m_on_error` is unset (empty), false if a callback is actually wired.
+     * @brief Reports whether the error callback is unset.
+     * @warning Inverted: true means no callback is wired.
+     * @return true when `m_on_error` is empty.
      */
     [[nodiscard]] bool has_on_error() const noexcept
     {
@@ -279,12 +248,8 @@ public:
 
 private:
     /**
-     * @brief Pulls the front of the outbound buffer queue and, if there's anything there, kicks
-     * off an async write, wiring on_write_complete() as the completion callback.
-     * @warning Same raw-`this`-capture footgun as the async Receiver's arm_read() — the
-     * completion lambda captures `this` by pointer, so this Sender getting destroyed while the
-     * write's still in flight is a straight-up dangling-pointer UB situation. Owning code has to
-     * guarantee this outlives every in-flight write.
+     * @brief Pops the outbound queue and kicks off an async write.
+     * @warning The completion lambda holds a raw `this`; outlive every in-flight write.
      */
     void arm_write()
     {
@@ -310,10 +275,8 @@ private:
     }
 
     /**
-     * @brief Completion handler for an async write — backs off quietly on EAGAIN/EWOULDBLOCK,
-     * flips fatal and reports on any other negative result, otherwise consumes the written bytes
-     * off the front of the queue.
-     * @param result the syscall result: bytes written on success, a negative errno on failure.
+     * @brief Handles write completion.
+     * @param result bytes written, or a negative errno.
      */
     void on_write_complete(int result)
     {
@@ -353,4 +316,3 @@ static_assert(
 );
 
 } // namespace io::base::flow::async
-

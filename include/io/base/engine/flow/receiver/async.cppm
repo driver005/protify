@@ -6,6 +6,7 @@ import shared;
 import interfaces;
 import :sonic;
 import io_buffering;
+
 export namespace io::base::flow::async {
 
 template<typename Worker, typename Status, typename... Args>
@@ -14,9 +15,8 @@ class Receiver : public shared::HandlerBase
 {
 public:
     /**
-     * @brief Builds a Receiver with no callbacks wired up yet — read/error callbacks start null,
-     * nothing armed until build() or the other constructor sets them and calls attach().
-     * @param worker the worker whose fd this receiver reads from.
+     * @brief Builds a receiver with no callbacks wired yet.
+     * @param worker worker whose fd it reads.
      */
     Receiver(Worker& worker) :
         m_worker{worker},
@@ -27,11 +27,10 @@ public:
     }
 
     /**
-     * @brief Builds a Receiver fully wired up with both callbacks and immediately attaches it —
-     * bet, ready to go the moment this constructor returns, no separate build() call needed.
-     * @param worker the worker whose fd this receiver reads from.
-     * @param on_read invoked with the buffer view every time a read completes.
-     * @param on_error invoked with `(fd, errno)` on a fatal read failure.
+     * @brief Builds a fully wired receiver and attaches it at once.
+     * @param worker worker whose fd it reads.
+     * @param on_read read completion callback.
+     * @param on_error fatal-error callback.
      */
     Receiver(Worker& worker, shared::ReadCallback on_read, shared::ErrorCallback on_error) :
         m_worker{worker},
@@ -42,35 +41,21 @@ public:
         attach();
     }
 
-    /**
-     * @brief Default dtor — no special teardown here, `detach()`/`async_close()` run through
-     * `on_released()` instead, not the destructor. Don't expect close-on-destroy for free.
-     */
+    /** @brief Default destructor; teardown runs via `on_released()`, not here. */
     ~Receiver() override = default;
 
-    /**
-     * @brief Copy ctor deleted — this thing holds a `reference_wrapper<Worker>` and owns a live
-     * buffer pool mid-flight, copying it would be straight nonsense.
-     */
+    /** @brief Deleted; a live buffer pool mid-flight is not copyable. */
     Receiver(const Receiver&) = delete;
-    /**
-     * @brief Copy assignment deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     Receiver& operator=(const Receiver&) = delete;
-    /**
-     * @brief Move ctor deleted — this handler gets `create()`'d against a live controller and
-     * captures `this` in its lambdas, so moving it out from under those captures would leave
-     * dangling references. Not worth the risk, deleted instead.
-     */
+    /** @brief Deleted; lambdas capture `this`, so moving would dangle. */
     Receiver(Receiver&&) = delete;
-    /**
-     * @brief Move assignment deleted, same `this`-capture reasoning as the move ctor.
-     */
+    /** @brief Deleted; same `this`-capture reasoning as the move ctor. */
     Receiver& operator=(Receiver&&) = delete;
 
     /**
-     * @brief Wires (or replaces) the read callback fired on every completed read.
-     * @param on_read the new read callback.
+     * @brief Sets the read callback.
+     * @param on_read new read callback.
      */
     void add_on_read(shared::ReadCallback on_read)
     {
@@ -78,8 +63,8 @@ public:
     }
 
     /**
-     * @brief Wires (or replaces) the error callback fired on a fatal read failure.
-     * @param on_error the new error callback.
+     * @brief Sets the error callback.
+     * @param on_error new error callback.
      */
     void add_on_error(shared::ErrorCallback on_error)
     {
@@ -87,9 +72,8 @@ public:
     }
 
     /**
-     * @brief Validates both callbacks are set, then attaches the receiver to its worker — call
-     * this after using the no-callback constructor plus add_on_read()/add_on_error().
-     * @throws std::runtime_error if either the read or error callback hasn't been set yet.
+     * @brief Validates the callbacks and attaches to the worker.
+     * @throws std::runtime_error if either callback is unset.
      */
     void build()
     {
@@ -105,8 +89,8 @@ public:
     }
 
     /**
-     * @brief Gets this handler's display name for the controller.
-     * @return the fixed string `"Receiver - Async"`.
+     * @brief Returns the handler's display name.
+     * @return `"Receiver - Async"`.
      */
     [[nodiscard]] std::string_view get_name() const noexcept override
     {
@@ -114,9 +98,8 @@ public:
     }
 
     /**
-     * @brief Builds the work callback the controller runs each time this handler's turn comes up
-     * — attempts a resume() and either reschedules itself or releases depending on the outcome.
-     * @return the per-execution work callable.
+     * @brief Builds the per-turn work callback.
+     * @return resume-or-release callable.
      */
     shared::WorkerFunction on_execute() override
     {
@@ -136,9 +119,8 @@ public:
     }
 
     /**
-     * @brief Builds the cleanup callback that runs once this handler is released — detaches from
-     * the worker and closes it out async.
-     * @return the release callback.
+     * @brief Builds the release callback.
+     * @return detach-and-close callable.
      */
     shared::ReleaseFunction on_released() noexcept override
     {
@@ -151,10 +133,8 @@ public:
     }
 
     /**
-     * @brief Builds the exception handler for this receiver — unpacks whatever got thrown mid-
-     * execution and routes it to `m_on_error` with the right errno, or `-1` for anything that
-     * isn't a `std::system_error`.
-     * @return the error-handling callback.
+     * @brief Builds the exception handler for this receiver.
+     * @return callback routed to `m_on_error`.
      */
     shared::ErrorHandler on_error() override
     {
@@ -203,12 +183,9 @@ public:
     }
 
     /**
-     * @brief Arms another async read if this receiver isn't already dead.
-     * @note Once `m_fatal` flips true there's no coming back — no reset method exists on this
-     * class, so a fatal read error permanently stalls this receiver. Build a new one if you need
-     * to keep going.
-     * @return true if a read got armed and this handler should stay scheduled, false if it's
-     * fatally stalled and should release instead.
+     * @brief Arms another async read unless already dead.
+     * @note `m_fatal` is permanent; no reset exists on this class.
+     * @return true when scheduled, false when stalled.
      */
     bool resume()
     {
@@ -222,26 +199,21 @@ public:
         return true;
     }
 
-    /**
-     * @brief Attaches the underlying worker's fd to whatever async reactor it needs to be on.
-     */
+    /** @brief Attaches the worker's fd to the async reactor. */
     void attach()
     {
         m_worker.get().attach();
     }
 
-    /**
-     * @brief Detaches the underlying worker's fd from the async reactor.
-     */
+    /** @brief Detaches the worker's fd from the async reactor. */
     void detach()
     {
         m_worker.get().detach();
     }
 
     /**
-     * @brief Checks whether this receiver hit a fatal read error and gave up for good, lowkey
-     * game over for this instance.
-     * @return true if stalled/fatal, false if still good to keep reading.
+     * @brief Reports whether a fatal error stalled this receiver.
+     * @return true when dead.
      */
     [[nodiscard]] bool get_stalled() const noexcept
     {
@@ -250,13 +222,8 @@ public:
 
 private:
     /**
-     * @brief Acquires a fresh buffer slot from the pool and kicks off an async read into it,
-     * wiring on_read_complete() as the completion callback.
-     * @warning Captures `slot` by value into the completion lambda but `this` by raw pointer —
-     * if this Receiver gets destroyed while the read is still in flight (io_uring completion
-     * hasn't fired yet), that completion lambda blows up on a dangling `this`. Lifetime's on
-     * whoever owns this Receiver to guarantee it outlives every in-flight async op. No cap, this
-     * is the sharpest edge in the whole async receiver.
+     * @brief Acquires a buffer slot and kicks off an async read.
+     * @warning The completion lambda holds a raw `this`; outlive every in-flight read.
      */
     void arm_read()
     {
@@ -276,11 +243,9 @@ private:
     }
 
     /**
-     * @brief Completion handler for an async read — on failure flips `m_fatal` and reports the
-     * error, on success notifies the buffer pool of what got written and forwards the view to
-     * `m_on_read`.
-     * @param node the buffer slot the read landed in.
-     * @param result the io_uring/syscall result: byte count on success, `<= 0` on error, no cap.
+     * @brief Handles read completion: fatal on error, view forwarded on success.
+     * @param node slot the read landed in.
+     * @param result byte count, `<= 0` on error.
      */
     void on_read_complete(::io::buffering::NodeReader* node, int result)
     {
@@ -320,4 +285,3 @@ static_assert(
 );
 
 } // namespace io::base::flow::async
-

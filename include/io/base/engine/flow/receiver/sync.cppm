@@ -16,10 +16,8 @@ class Receiver : public shared::HandlerBase
 {
 public:
     /**
-     * @brief Builds a Receiver with no read callback yet and starts marked closed — nothing's
-     * going to actually resume() until add_on_read()/add_on_error() + build() (or the other
-     * constructors) get called.
-     * @param worker the worker whose fd this receiver reads from.
+     * @brief Builds a receiver with no read callback, starting closed.
+     * @param worker worker whose fd it reads.
      */
     Receiver(Worker& worker) :
         m_worker{worker},
@@ -31,11 +29,9 @@ public:
     }
 
     /**
-     * @brief Builds a Receiver with just the error callback set, starts open (`m_closed = false`)
-     * but lowkey still needs a read callback wired via add_on_read() before it can actually do
-     * anything useful.
-     * @param worker the worker whose fd this receiver reads from.
-     * @param on_error invoked with `(fd, error value)` on a read failure.
+     * @brief Builds a receiver with only the error callback, starting open.
+     * @param worker worker whose fd it reads.
+     * @param on_error read-failure callback.
      */
     Receiver(Worker& worker, shared::ErrorCallback on_error) :
         m_worker{worker},
@@ -47,11 +43,10 @@ public:
     }
 
     /**
-     * @brief Builds a Receiver fully wired up with both callbacks and validates them via build()
-     * right away — ready to resume() the moment this constructor returns.
-     * @param worker the worker whose fd this receiver reads from.
-     * @param on_read invoked with the buffer view every time a read completes.
-     * @param on_error invoked with `(fd, error value)` on a read failure.
+     * @brief Builds a fully wired receiver and validates it via `build()`.
+     * @param worker worker whose fd it reads.
+     * @param on_read read completion callback.
+     * @param on_error read-failure callback.
      */
     Receiver(Worker& worker, shared::ReadCallback on_read, shared::ErrorCallback on_error) :
         m_worker{worker},
@@ -63,34 +58,21 @@ public:
         build();
     }
 
-    /**
-     * @brief Default dtor — sync sockets get closed explicitly via set_closed()/owning code, not
-     * here.
-     */
+    /** @brief Default destructor; sockets close explicitly via `set_closed()`. */
     ~Receiver() override = default;
 
-    /**
-     * @brief Copy ctor deleted — holds a `reference_wrapper<Worker>` plus live buffer state,
-     * copying would double-own the pool.
-     */
+    /** @brief Deleted; copying would double-own the buffer state. */
     Receiver(const Receiver&) = delete;
-    /**
-     * @brief Copy assignment deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     Receiver& operator=(const Receiver&) = delete;
-    /**
-     * @brief Move ctor — despite the `other` parameter name suggesting a real move body, this is
-     * `= delete`, so it's unavailable, full stop, no partial-move semantics to worry about here.
-     */
+    /** @brief Deleted; the receiver is not movable. */
     Receiver(Receiver&& other) = delete;
-    /**
-     * @brief Move assignment deleted, same as the move ctor right above.
-     */
+    /** @brief Deleted; same reasoning as the move ctor. */
     Receiver& operator=(Receiver&& other) = delete;
 
     /**
-     * @brief Wires (or replaces) the read callback fired on every completed sync read.
-     * @param on_read the new read callback.
+     * @brief Sets the read callback.
+     * @param on_read new read callback.
      */
     void add_on_read(shared::ReadCallback on_read)
     {
@@ -98,8 +80,8 @@ public:
     }
 
     /**
-     * @brief Wires (or replaces) the error callback fired on a read failure.
-     * @param on_error the new error callback.
+     * @brief Sets the error callback.
+     * @param on_error new error callback.
      */
     void add_on_error(shared::ErrorCallback on_error)
     {
@@ -107,11 +89,9 @@ public:
     }
 
     /**
-     * @brief Validates both callbacks are set before this receiver can be used.
-     * @warning Unlike the async Receiver's build(), this one does NOT flip `m_closed` or arm
-     * anything — it's purely a callback-presence check. Call resume() separately to actually
-     * start reading.
-     * @throws std::runtime_error if either the read or error callback hasn't been set yet.
+     * @brief Checks both callbacks are set; arms nothing.
+     * @warning Call `resume()` separately to start reading.
+     * @throws std::runtime_error if either callback is unset.
      */
     void build()
     {
@@ -126,8 +106,8 @@ public:
     }
 
     /**
-     * @brief Gets this handler's display name for the controller.
-     * @return the fixed string `"Receiver - Sync"`.
+     * @brief Returns the handler's display name.
+     * @return `"Receiver - Sync"`.
      */
     [[nodiscard]] std::string_view get_name() const noexcept override
     {
@@ -135,10 +115,8 @@ public:
     }
 
     /**
-     * @brief Builds the work callback the controller runs each time this handler's turn comes up
-     * — resume()s and either reschedules itself or releases depending on the outcome, same
-     * release-on-failure pattern as the async Receiver.
-     * @return the per-execution work callable.
+     * @brief Builds the per-turn work callback.
+     * @return resume-or-release callable.
      */
     shared::WorkerFunction on_execute() override
     {
@@ -158,10 +136,9 @@ public:
     }
 
     /**
-     * @brief Builds the cleanup callback for release — a flat no-op here.
-     * @note Deviates from the async Receiver's on_released(), which detaches and async-closes
-     * the worker. This sync variant leaves socket teardown entirely to set_closed()/owning code.
-     * @return an empty no-op release callback.
+     * @brief Builds the release callback; a flat no-op here.
+     * @note Socket teardown belongs to `set_closed()`.
+     * @return empty callback.
      */
     shared::ReleaseFunction on_released() noexcept override
     {
@@ -169,9 +146,8 @@ public:
     }
 
     /**
-     * @brief Builds the exception handler for this receiver — same unpack-and-route pattern as
-     * the async version, routes to `m_on_error` with the right error value.
-     * @return the error-handling callback.
+     * @brief Builds the exception handler for this receiver.
+     * @return callback routed to `m_on_error`.
      */
     shared::ErrorHandler on_error() override
     {
@@ -213,11 +189,7 @@ public:
                 );
                 m_on_error(m_worker.get().get_fd(), -1);
             } catch (...) {
-                telemetry::warning(
-                    "io/recv",
-                    "fd {} unknown exception",
-                    m_worker.get().get_fd()
-                );
+                telemetry::warning("io/recv", "fd {} unknown exception", m_worker.get().get_fd());
                 telemetry::otel.event(
                     "io.recv.unknown_exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}}
@@ -228,13 +200,9 @@ public:
     }
 
     /**
-     * @brief Attempts a sync read if this receiver isn't closed and isn't already mid-read.
-     * @note `m_stalled` here just guards re-entrancy within arm_read() (it flips true right
-     * before the read call and back false once it resolves) — it's not a permanent "gave up"
-     * flag like the async Receiver's `m_fatal`. A closed receiver can still be resumed
-     * successfully if `m_closed` flips back false externally.
-     * @return true if this receiver is open (whether or not a read actually landed), false if
-     * closed and nothing happened.
+     * @brief Attempts a sync read when open and not mid-read.
+     * @note `m_stalled` only guards re-entrancy, unlike the async fatal flag.
+     * @return true when open, false when closed.
      */
     bool resume()
     {
@@ -250,28 +218,22 @@ public:
         return true;
     }
 
-    /**
-     * @brief Marks this receiver closed — resume() becomes a permanent no-op after this until
-     * something flips `m_closed` back manually (nothing on this class does that, no cap).
-     */
+    /** @brief Marks the receiver closed, making `resume()` a no-op. */
     void set_closed() noexcept
     {
         m_closed = true;
     }
 
     /**
-     * @brief Checks whether a read is currently in flight inside arm_read().
-     * @return true if mid-read, false otherwise.
+     * @brief Reports whether a read is in flight.
+     * @return true while mid-read.
      */
     [[nodiscard]] bool get_stalled() const noexcept
     {
         return m_stalled;
     }
 
-    /**
-     * @brief Checks whether this receiver has been closed.
-     * @return true if closed, false if still open.
-     */
+    /** @brief Reports whether the receiver is closed. */
     [[nodiscard]] bool get_closed() const noexcept
     {
         return m_closed;
@@ -279,13 +241,8 @@ public:
 
 private:
     /**
-     * @brief Does the actual `sync_receive()` call into a fresh buffer slot and dispatches based
-     * on the resulting status: valid data gets forwarded to `m_on_read`, a would-block quietly
-     * backs off, and anything else (error/disconnect/timeout) closes the receiver and reports
-     * through `m_on_error`.
-     * @note Every branch resets `m_stalled` back to false before returning — bet, that's what
-     * lets the next resume() call actually attempt another read instead of getting stuck
-     * thinking one's still in flight.
+     * @brief Runs `sync_receive()` and dispatches on its status.
+     * @note Every branch resets `m_stalled`, so the next resume works.
      */
     void arm_read()
     {
@@ -306,7 +263,7 @@ private:
         // because notify_read() itself drops exactly this reference.
         class SlotGuard
         {
-            public:
+        public:
             ::io::buffering::BufferWriter& pool;
             ::io::buffering::NodeReader* slot;
 

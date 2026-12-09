@@ -8,6 +8,12 @@ export namespace io::buffering {
 class SlabPool
 {
 public:
+    /**
+     * @brief Pre-splits storage into `slot_count` slots of `slot_bytes` each.
+     * @param slot_bytes bytes per slot; must be nonzero.
+     * @param slot_count number of slots; must be nonzero.
+     * @throws std::invalid_argument if either size is zero.
+     */
     SlabPool(std::size_t slot_bytes, std::size_t slot_count) :
         m_slot_bytes{slot_bytes},
         m_storage(slot_bytes * slot_count),
@@ -50,6 +56,10 @@ public:
         return *this;
     }
 
+    /**
+     * @brief Takes a free slot.
+     * @return the slot, or `std::nullopt` when the pool is exhausted.
+     */
     [[nodiscard]] std::optional<std::span<std::byte>> acquire() noexcept
     {
         if (m_free.empty()) {
@@ -58,12 +68,13 @@ public:
         const std::size_t index = m_free.back();
         m_free.pop_back();
         m_in_use[index] = true;
-        return std::span<std::byte>{m_storage}.subspan(
-            index * m_slot_bytes,
-            m_slot_bytes
-        );
+        return std::span<std::byte>{m_storage}.subspan(index * m_slot_bytes, m_slot_bytes);
     }
 
+    /**
+     * @brief Returns a slot to the pool, ignoring foreign or stale spans.
+     * @param slot span previously handed out by `acquire()`.
+     */
     void release(std::span<const std::byte> slot) noexcept
     {
         if (m_storage.empty() || slot.data() == nullptr) {
@@ -87,11 +98,13 @@ public:
         m_free.push_back(index);
     }
 
+    /** @brief Returns the slot size in bytes. */
     [[nodiscard]] std::size_t slot_size() const noexcept
     {
         return m_slot_bytes;
     }
 
+    /** @brief Returns the number of free slots. */
     [[nodiscard]] std::size_t available_slots() const noexcept
     {
         return m_free.size();

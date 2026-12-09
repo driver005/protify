@@ -2,6 +2,7 @@ export module io_base_compressions:shared_huffman;
 import std;
 import error;
 import :shared_types;
+
 namespace io::shared_codec::huffman {
 
 inline constexpr std::uint32_t SYM_COUNT = 257;
@@ -274,14 +275,14 @@ inline constexpr std::pair<std::uint32_t, std::uint8_t> CODES[SYM_COUNT] = {
 
 class TrieNode
 {
-    public:
+public:
     int m_child[2] = {-1, -1};
     std::uint32_t m_sym = SYM_NONE;
 };
 
 class Trie
 {
-    public:
+public:
     std::array<TrieNode, TRIE_CAP> m_nodes{};
     std::size_t m_size = 1;
 };
@@ -317,7 +318,7 @@ Trie build_trie()
 template<int W>
 class TransTable
 {
-    public:
+public:
     static constexpr int CHUNK_COUNT = 1 << W;
     std::array<std::pair<std::uint16_t, std::uint16_t>, TABLE_CAP> m_entries{};
     std::uint16_t m_row_count = 0;
@@ -440,16 +441,12 @@ public:
         using iterator_category = std::input_iterator_tag;
         using iterator_concept = std::input_iterator_tag;
 
-        /**
-         * @brief Builds a sentinel/empty iterator — not attached to any range, just for `=
-         * default`.
-         */
+        /** @brief Default ctor for sentinel/empty iterators only. */
         Iterator() = default;
 
         /**
-         * @brief Attaches the iterator to `base` and primes the bit accumulator by pulling in
-         * the first symbol's Huffman code.
-         * @param base the input range to encode; iterator holds begin/end into it, not a copy.
+         * @brief Attaches to `base` and primes the bit accumulator.
+         * @param base input range; only begin/end are held, not a copy.
          */
         explicit Iterator(R& base) :
             m_inner{std::ranges::begin(base)},
@@ -459,8 +456,8 @@ public:
         }
 
         /**
-         * @brief Reads the next fully-buffered output byte off the top of the bit accumulator.
-         * @return the byte.
+         * @brief Returns the next buffered output byte.
+         * @return one encoded byte.
          */
         [[nodiscard]] std::byte operator*() const noexcept
         {
@@ -468,8 +465,8 @@ public:
         }
 
         /**
-         * @brief Consumes the byte just read and pulls more Huffman-coded bits in behind it.
-         * @return `*this`, advanced.
+         * @brief Drops the emitted byte and pulls in more bits.
+         * @return `*this`.
          */
         Iterator& operator++()
         {
@@ -478,19 +475,15 @@ public:
             return *this;
         }
 
-        /**
-         * @brief Postfix increment — same motion as prefix, just discards the "old value"
-         * nobody asked for.
-         */
+        /** @brief Postfix step; the discarded copy is nobody's loss. */
         void operator++(int)
         {
             ++*this;
         }
 
         /**
-         * @brief Sentinel comparison — this is how range-for knows the view's exhausted.
-         * @return true once every input symbol's been consumed and the final padded byte's been
-         * emitted.
+         * @brief Sentinel check for range-for.
+         * @return true once all input is padded out.
          */
         [[nodiscard]] bool operator==(std::default_sentinel_t /*unused*/) const noexcept
         {
@@ -499,12 +492,8 @@ public:
 
     private:
         /**
-         * @brief Pumps more Huffman-coded bits into the 64-bit MSB-first accumulator — either
-         * the next input symbol's code, or (once input's exhausted) the EOS padding bits (RFC
-         * 7541 §5.2: pad with the high-order bits of the EOS code, i.e. all 1s) to round out
-         * the final byte.
-         * @note Sets `m_done` once there's nothing left to emit — no more input and the
-         * accumulator's fully drained (shift back to 0).
+         * @brief Pumps Huffman bits into the 64-bit accumulator.
+         * @note Sets `m_done` when input is drained and the accumulator empties.
          */
         void advance()
         {
@@ -539,44 +528,43 @@ public:
         bool m_done{};
     };
 
-    /** @brief Builds an empty view, no backing range yet — for `= default` scenarios only. */
+    /** @brief Empty view with no backing range; defaulted only. */
     HuffmanEncodeView() = default;
 
     /**
-     * @brief Wraps `base` for lazy Huffman encoding — nothing gets encoded until iteration
-     * actually starts pulling bytes.
-     * @param base the input char/byte range to encode.
+     * @brief Wraps `base` for lazy Huffman encoding.
+     * @param base range to encode.
      */
     explicit HuffmanEncodeView(R base) :
         m_base{std::move(base)}
     {
     }
 
-    /** @brief Trivial dtor — `m_base` cleans up its own storage, no motion needed here. */
+    /** @brief Trivial destructor; `m_base` owns its storage. */
     ~HuffmanEncodeView() = default;
 
-    /**
-     * @brief Deleted — copying the base range could be arbitrarily expensive/wrong for
-     * arbitrary `R`, so it's off the table.
-     */
+    /** @brief Deleted; copying the base range may be arbitrarily expensive. */
     HuffmanEncodeView(const HuffmanEncodeView&) = delete;
     /** @brief Deleted for the same reason as the copy ctor. */
     HuffmanEncodeView& operator=(const HuffmanEncodeView&) = delete;
-    /** @brief Defaulted — moving just relocates `m_base`, nothing fancy. */
+    /** @brief Defaulted; moving relocates `m_base`. */
     HuffmanEncodeView(HuffmanEncodeView&&) = default;
-    /** @brief Defaulted move-assign, same deal as the move ctor. */
+    /** @brief Defaulted move-assign; same as the move ctor. */
     HuffmanEncodeView& operator=(HuffmanEncodeView&&) = default;
 
     /**
-     * @brief Gets a fresh Iterator primed on `m_base` — starts the lazy encode.
-     * @return an Iterator at the start.
+     * @brief Starts the lazy encode.
+     * @return iterator primed on `m_base`.
      */
     [[nodiscard]] Iterator begin()
     {
         return Iterator{m_base};
     }
 
-    /** @brief Gets the sentinel that marks "encoding's done". @return a default_sentinel_t. */
+    /**
+     * @brief Marks the end of encoding.
+     * @return a default sentinel.
+     */
     [[nodiscard]] std::default_sentinel_t end() const noexcept
     {
         return {};
@@ -603,11 +591,10 @@ public:
     static constexpr int CHUNKS_PER_BYTE = 8 / W;
     static constexpr int CHUNK_MASK = CHUNKS - 1;
 
-    // TODO: make constexpr when GCC supports it
-    // Lazily built on first use (C++11 magic-statics, thread-safe) instead of a static-duration
-    // member initialized at load time — build_table<W>() can throw, and this way the throw
-    // happens on first real use instead of during static initialization, where it can't be
-    // caught.
+    /**
+     * @brief Returns the decode table, built on first use.
+     * @note Building can throw, so it is deferred past static initialization.
+     */
     [[nodiscard]] static const TransTable<W>& get_table()
     {
         static const TransTable<W> TABLE = build_table<W>();
@@ -622,16 +609,12 @@ public:
         using iterator_category = std::input_iterator_tag;
         using iterator_concept = std::input_iterator_tag;
 
-        /**
-         * @brief Builds a sentinel/empty iterator — not attached to any range, just for `=
-         * default`.
-         */
+        /** @brief Default ctor for sentinel/empty iterators only. */
         Iterator() = default;
 
         /**
-         * @brief Attaches the iterator to `base` and decodes the first output character to
-         * prime it.
-         * @param base the input byte range to Huffman-decode; iterator holds begin/end into it.
+         * @brief Attaches to `base` and decodes the first character.
+         * @param base byte range to decode; only begin/end are held.
          */
         explicit Iterator(R& base) :
             m_inner{std::ranges::begin(base)},
@@ -641,8 +624,8 @@ public:
         }
 
         /**
-         * @brief Gets the currently-decoded output character.
-         * @return the last symbol emitted by advance().
+         * @brief Returns the current decoded character.
+         * @return last symbol emitted.
          */
         [[nodiscard]] char operator*() const noexcept
         {
@@ -650,8 +633,8 @@ public:
         }
 
         /**
-         * @brief Decodes the next output character.
-         * @return `*this`, advanced past the one just emitted.
+         * @brief Decodes the next character.
+         * @return `*this`.
          */
         Iterator& operator++()
         {
@@ -659,18 +642,15 @@ public:
             return *this;
         }
 
-        /**
-         * @brief Postfix increment — same motion as prefix, discards the "old value" nobody
-         * asked for.
-         */
+        /** @brief Postfix step; the discarded copy is nobody's loss. */
         void operator++(int)
         {
             ++*this;
         }
 
         /**
-         * @brief Sentinel comparison — how range-for knows the decode's finished.
-         * @return true once the FSM's fully drained the input with no more symbols to emit.
+         * @brief Sentinel check for range-for.
+         * @return true once the FSM drains the input.
          */
         [[nodiscard]] bool operator==(std::default_sentinel_t /*unused*/) const noexcept
         {
@@ -679,16 +659,8 @@ public:
 
     private:
         /**
-         * @brief Drives the W-bit chunk FSM forward, table-lookup-decoding chunks until a real
-         * symbol pops out (`sym < 256`), then stashes it in `m_current` and returns.
-         * @note Runs the transition table (`TABLE`) chunk-by-chunk against the input bytes,
-         * tracking `m_fsm` state across calls — this is the whole decode loop, one character at
-         * a time, lazy.
-         * @warning A malformed Huffman stream doesn't fail quietly: an invalid code (`sym ==
-         * 0xFFFF`), an EOS symbol showing up mid-stream, or a truncated stream with too many
-         * leftover padding bits (`m_padding_bits > 7`) all throw
-         * `error::http::HuffmanDecodeError`. This is untrusted wire data — treat every throw as
-         * a hostile-input signal, not a bug.
+         * @brief Decodes chunks until one whole symbol pops out.
+         * @warning Malformed input throws `error::http::HuffmanDecodeError`.
          */
         void advance()
         {
@@ -752,44 +724,43 @@ public:
         int m_padding_bits{};
     };
 
-    /** @brief Builds an empty view, no backing range yet — for `= default` scenarios only. */
+    /** @brief Empty view with no backing range; defaulted only. */
     HuffmanDecodeView() = default;
 
     /**
-     * @brief Wraps `base` for lazy Huffman decoding — nothing gets decoded until iteration
-     * actually starts pulling characters.
-     * @param base the input `std::byte` range to decode.
+     * @brief Wraps `base` for lazy Huffman decoding.
+     * @param base byte range to decode.
      */
     explicit HuffmanDecodeView(R&& base) :
         m_base{std::move(base)}
     {
     }
 
-    /** @brief Trivial dtor — `m_base` cleans up its own storage, no motion needed here. */
+    /** @brief Trivial destructor; `m_base` owns its storage. */
     ~HuffmanDecodeView() = default;
 
-    /**
-     * @brief Deleted — copying the base range could be arbitrarily expensive/wrong for
-     * arbitrary `R`.
-     */
+    /** @brief Deleted; copying the base range may be arbitrarily expensive. */
     HuffmanDecodeView(const HuffmanDecodeView&) = delete;
     /** @brief Deleted for the same reason as the copy ctor. */
     HuffmanDecodeView& operator=(const HuffmanDecodeView&) = delete;
-    /** @brief Defaulted — moving just relocates `m_base`, nothing fancy. */
+    /** @brief Defaulted; moving relocates `m_base`. */
     HuffmanDecodeView(HuffmanDecodeView&&) = default;
-    /** @brief Defaulted move-assign, same deal as the move ctor. */
+    /** @brief Defaulted move-assign; same as the move ctor. */
     HuffmanDecodeView& operator=(HuffmanDecodeView&&) = default;
 
     /**
-     * @brief Gets a fresh Iterator primed on `m_base` — starts the lazy decode.
-     * @return an Iterator at the start.
+     * @brief Starts the lazy decode.
+     * @return iterator primed on `m_base`.
      */
     [[nodiscard]] Iterator begin()
     {
         return Iterator{m_base};
     }
 
-    /** @brief Gets the sentinel that marks "decoding's done". @return a default_sentinel_t. */
+    /**
+     * @brief Marks the end of decoding.
+     * @return a default sentinel.
+     */
     [[nodiscard]] std::default_sentinel_t end() const noexcept
     {
         return {};
@@ -801,14 +772,12 @@ private:
 
 class HuffmanEncodeAdaptor : public std::ranges::range_adaptor_closure<HuffmanEncodeAdaptor>
 {
-    public:
+public:
     /**
-     * @brief Pipe-adaptor call: turns `range | HuffmanEncodeAdaptor{}` into a lazy
-     * HuffmanEncodeView over it. This is what makes `some_range | huffman::Huffman<>::encode()`
-     * read clean, no cap.
-     * @tparam R the viewable range type piped in.
-     * @param range the char/byte range to encode.
-     * @return a HuffmanEncodeView wrapping `range`.
+     * @brief Wraps `range` in a lazy Huffman encode view.
+     * @tparam R viewable range type.
+     * @param range char/byte range to encode.
+     * @return view over `range`.
      */
     template<std::ranges::viewable_range R>
         requires std::convertible_to<std::ranges::range_value_t<R>, std::byte>
@@ -822,13 +791,12 @@ template<int W = 4>
     requires DecodeWidth<W>
 class HuffmanDecodeAdaptor : public std::ranges::range_adaptor_closure<HuffmanDecodeAdaptor<W>>
 {
-    public:
+public:
     /**
-     * @brief Pipe-adaptor call: turns `range | HuffmanDecodeAdaptor<W>{}` into a lazy
-     * HuffmanDecodeView over it.
-     * @tparam R the viewable range type piped in.
-     * @param range the `std::byte` range to decode.
-     * @return a HuffmanDecodeView<W, ...> wrapping `range`.
+     * @brief Wraps `range` in a lazy Huffman decode view.
+     * @tparam R viewable range type.
+     * @param range byte range to decode.
+     * @return view over `range`.
      */
     template<std::ranges::viewable_range R>
         requires std::same_as<std::ranges::range_value_t<R>, std::byte>
@@ -842,10 +810,10 @@ template<int W = 4>
     requires DecodeWidth<W>
 class Huffman
 {
-    public:
+public:
     /**
-     * @brief Gets a pipeable encode adaptor.
-     * @return a fresh HuffmanEncodeAdaptor, stateless so any instance works.
+     * @brief Returns a pipeable encode adaptor.
+     * @return a stateless adaptor.
      */
     [[nodiscard]] static HuffmanEncodeAdaptor encode() noexcept
     {
@@ -853,8 +821,8 @@ class Huffman
     }
 
     /**
-     * @brief Gets a pipeable decode adaptor at chunk-width `W`.
-     * @return a fresh HuffmanDecodeAdaptor<W>, stateless.
+     * @brief Returns a pipeable decode adaptor at width `W`.
+     * @return a stateless adaptor.
      */
     [[nodiscard]] static HuffmanDecodeAdaptor<W> decode() noexcept
     {
@@ -863,4 +831,3 @@ class Huffman
 };
 
 } // namespace io::shared_codec::huffman
-

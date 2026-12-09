@@ -7,6 +7,7 @@ import error;
 import std;
 import :shared_types;
 import :shared_huffman;
+
 export namespace io::shared_codec::raw {
 
 template<std::unsigned_integral UInt = std::uint32_t, int Width = 4>
@@ -33,18 +34,14 @@ public:
     // | 0 |    Value-(2^N-1) MSB      |
     // +---+---------------------------+
     /**
-     * @brief HPACK/QPACK integer encoding (RFC 7541 §5.1) — writes `data` prefix-encoded into
-     * `prefix_size` bits of the first octet, spilling into continuation bytes if it doesn't
-     * fit.
-     * @tparam Out output iterator type data gets written through.
-     * @tparam PrefixType type of `prefix_data` — must be castable to `std::uint8_t` (raw byte
-     * or a matching-width enum).
-     * @param data the integer value to encode.
-     * @param prefix_size how many bits of the first octet belong to the prefix — must be 1-8.
-     * @param prefix_data the fixed high bits to OR into the first octet alongside the prefix
-     * (e.g. a representation-type tag).
-     * @param out output iterator bytes get written to, one `*out++ =` at a time.
-     * @throws std::invalid_argument if `prefix_size` is outside [1,8].
+     * @brief Encodes `data` as an HPACK/QPACK prefix integer (RFC 7541 §5.1).
+     * @tparam Out output iterator receiving the encoded octets.
+     * @tparam PrefixType prefix tag type, castable to `std::uint8_t`.
+     * @param data integer to encode.
+     * @param prefix_size prefix width in bits, 1 through 8.
+     * @param prefix_data high bits OR'd into the first octet.
+     * @param out output iterator, written one octet at a time.
+     * @throws std::invalid_argument if `prefix_size` is outside [1, 8].
      */
     template<std::output_iterator<std::uint8_t> Out, typename PrefixType>
         requires CastableToUint8<PrefixType>
@@ -98,19 +95,15 @@ public:
     }
 
     /**
-     * @brief Inverse of encode_int(), bet — decodes an HPACK/QPACK prefix-encoded integer
-     * starting at `pos`, advancing `pos` past however many octets it consumed.
-     * @tparam PrefixOffset when > 0, also captures the bits sitting before the integer prefix
-     * in the first octet (representation-type flags) into the result's metadata; 0 skips that.
-     * @param data the buffer to decode from.
-     * @param pos in/out cursor — read from on entry, advanced past the consumed octets on exit.
-     * @param prefix_size how many bits of the first octet belong to the prefix — must be 1-8.
-     * @return the decoded value plus prefix metadata bits.
-     * @throws std::invalid_argument if `prefix_size` is outside [1,8].
-     * @throws error::http::TruncatedDataError if `pos` is already past the end of `data`.
-     * @throws error::http::IntegerDecodeError if a continuation byte is missing (truncated
-     * stream) or the accumulated value would overflow `UInt`'s bit width — no silent
-     * wraparound, ever, this is a strict decode.
+     * @brief Decodes an HPACK/QPACK prefix integer, advancing `pos`.
+     * @tparam PrefixOffset when nonzero, captures bits above the prefix as metadata.
+     * @param data buffer to decode from.
+     * @param pos cursor advanced past the consumed octets.
+     * @param prefix_size prefix width in bits, 1 through 8.
+     * @return decoded value plus any captured prefix metadata.
+     * @throws std::invalid_argument if `prefix_size` is outside [1, 8].
+     * @throws error::http::TruncatedDataError if `pos` is already past the end.
+     * @throws error::http::IntegerDecodeError on truncated or overflowing input.
      */
     template<std::size_t PrefixOffset = 0>
     static DecodeIntResult<UInt>
@@ -200,20 +193,13 @@ public:
     static constexpr std::size_t MAX_LENGTH = 65'536;
 
     /**
-     * @brief HPACK/QPACK string encoding — writes the H-bit + length prefix then the string
-     * body, optionally Huffman-compressing it first. Real low-key power move when `huffman` is
-     * non-null: smaller wire size for free.
-     * @tparam Out output iterator type bytes get written through.
-     * @param huffman pointer to a Huffman coder to compress `str` through, or null for raw
-     * (uncompressed) encoding.
-     * @param str the string to encode.
-     * @param out output iterator bytes get written to.
-     * @param prefix_size how many bits of the length's first octet belong to the length prefix
-     * — defaults to 7, matching the HPACK/QPACK string-length wire format.
-     * @note Only debug-asserted, not thrown: `encoded.size()` (or `str.size()` in the raw path)
-     * must fit in `UInt`'s range — a release build with a string bigger than that overflows
-     * silently instead of erroring. Don't be encoding anything near `UInt`'s max in prod
-     * without checking first.
+     * @brief Writes an H-bit + length-prefixed string, Huffman-compressing when asked.
+     * @tparam Out output iterator receiving the encoded bytes.
+     * @param huffman coder to compress through, or null for a raw string.
+     * @param str string to encode.
+     * @param out output iterator for the length prefix and body.
+     * @param prefix_size length-prefix width in bits, 7 by default.
+     * @note Length is debug-asserted only; an oversized string wraps silently in release.
      */
     template<std::output_iterator<std::uint8_t> Out>
     static void encode_string(
@@ -262,18 +248,13 @@ public:
     };
 
     /**
-     * @brief Inverse of encode_string() — reads the H-bit + length-prefixed string starting at
-     * `pos`, Huffman-decoding the body if the H-bit's set, and advances `pos` past the whole
-     * thing (length prefix + body).
-     * @param huffman_coder the Huffman coder to decode through, used only when the H-bit is
-     * set.
-     * @param data the buffer to decode from.
-     * @param pos in/out cursor — read from on entry, advanced past the consumed bytes on exit.
-     * @return the decoded string, plain UTF-8/ASCII bytes either way (Huffman-decoded or raw).
-     * @throws error::http::TruncatedDataError if `pos` is already past the end of `data`.
-     * @throws error::http::StringDecodeError if the decoded length exceeds `MAX_LENGTH` (65536)
-     * or the string body would run past the end of `data` — both are treated as
-     * hostile/malformed input, not recoverable states.
+     * @brief Reads an H-bit + length-prefixed string, advancing `pos`.
+     * @param huffman_coder coder used when the H-bit is set.
+     * @param data buffer to decode from.
+     * @param pos cursor advanced past the prefix and body.
+     * @return decoded string bytes.
+     * @throws error::http::TruncatedDataError if `pos` is already past the end.
+     * @throws error::http::StringDecodeError if the length or body is out of bounds.
      */
     static std::string decode_string(
         const huffman::Huffman<Width>& huffman_coder,
@@ -327,4 +308,3 @@ public:
 };
 
 } // namespace io::shared_codec::raw
-

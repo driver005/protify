@@ -65,7 +65,7 @@ namespace win32_specific {
     /// WSA object. Only to be constructed with std::make_shared()
     class WSA : public std::enable_shared_from_this<WSA>
     {
-        public:
+    public:
         // For safety, only initialize Windows Socket API once, and delete it once
         /// Prevent copy construct
         WSA(const WSA&) = delete;
@@ -169,25 +169,22 @@ class OsPayload
 
 public:
     /**
-     * @brief Grabs (or lazily creates) the process-wide WSA singleton via `getWSA()` — bet, the
-     * whole point of this class is being a `[[no_unique_address]]` member that keeps WinSock
-     * alive for as long as at least one socket referencing it is around. On posix this type is
-     * just an empty `std::monostate`, so this ctor only exists on win32.
+     * @brief Grabs the process-wide WinSock singleton.
+     * @note Empty `std::monostate` on posix, so this ctor is win32-only.
      */
     OsPayload() :
         wsa_ptr{win32_specific::getWSA()}
     {
     }
 
-    /** @brief Move ctor — defaulted, just moves the shared_ptr ref to the WSA singleton. */
+    /** @brief Defaulted move; shares the WSA ownership. */
     OsPayload(OsPayload&&) noexcept = default;
-    /** @brief Move assignment — defaulted, mirrors the move ctor. */
+    /** @brief Defaulted move-assign; mirrors the move ctor. */
     OsPayload& operator=(OsPayload&&) noexcept = default;
 
-    /** @brief Deleted — copying would be harmless (it's just a shared_ptr bump) but there's
-     * lowkey no use case for it here, sockets move, they don't get duplicated payloads. */
+    /** @brief Deleted; sockets move, they do not duplicate their payload. */
     OsPayload(const OsPayload&) = delete;
-    /** @brief Deleted — mirrors the copy ctor. */
+    /** @brief Deleted; mirrors the copy ctor. */
     OsPayload& operator=(const OsPayload&) = delete;
 };
 

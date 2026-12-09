@@ -5,12 +5,13 @@ import hashmap;
 import interfaces;
 import :shared_types;
 import :shared_consts;
+
 namespace io::shared_codec::table {
 
 template<typename... Ts>
 class Overloaded : public Ts...
 {
-    public:
+public:
     using Ts::operator()...;
 };
 
@@ -24,14 +25,11 @@ class HeaderKey
 {
 public:
     /**
-     * @brief Builds a key from a plain string name — for headers that don't have a static-table
-     * token (custom/non-standard header names).
-     * @param name the header name; borrowed as a string_view, so it must outlive this key.
-     * @param value optional header value; only matters when `type` is FULL_MATCH.
-     * @param type NAME_ONLY (default) ignores `value` for equality/hashing, FULL_MATCH includes
-     * it.
-     * @throws std::runtime_error if `name` is empty — an empty header name is never valid, no
-     * exceptions carved out.
+     * @brief Builds a key from a raw header name.
+     * @param name header name; borrowed, so it must outlive the key.
+     * @param value header value, used only for `FULL_MATCH`.
+     * @param type match mode; `NAME_ONLY` ignores `value`.
+     * @throws std::runtime_error if `name` is empty.
      */
     HeaderKey(
         std::string_view name,
@@ -50,12 +48,10 @@ public:
     }
 
     /**
-     * @brief Builds a key from a well-known header Token — the fast path for static-table
-     * headers, no string comparison needed for the name half.
-     * @param token the header's interned Token.
-     * @param value optional header value; only matters when `type` is FULL_MATCH.
-     * @param type NAME_ONLY (default) ignores `value` for equality/hashing, FULL_MATCH includes
-     * it.
+     * @brief Builds a key from a well-known header token.
+     * @param token interned header token.
+     * @param value header value, used only for `FULL_MATCH`.
+     * @param type match mode; `NAME_ONLY` ignores `value`.
      */
     HeaderKey(
         interfaces::io::types::Token token,
@@ -69,9 +65,9 @@ public:
     }
 
     /**
-     * @brief Full equality: same name variant, same type, and (for FULL_MATCH) same value.
-     * @param other the key to compare against.
-     * @return true if both keys represent the same header entry.
+     * @brief Compares keys for full equality.
+     * @param other key to compare against.
+     * @return true when both describe the same entry.
      */
     // Compares m_name via std::get_if instead of std::variant::operator== — libstdc++'s
     // variant::operator== goes through std::get<>() internally, which carries an unconditional
@@ -96,13 +92,11 @@ public:
     }
 
     /**
-     * @brief Transparent-lookup equality against a raw string name/value/type triple — lets the
-     * hash map compare without materializing a whole HeaderKey first.
-     * @param name the header name to compare against this key's name.
-     * @param value the header value to compare against this key's value (only checked for
-     * FULL_MATCH).
-     * @param type must match this key's type or it's an instant false.
-     * @return true if this key matches the given name/value/type.
+     * @brief Compares against a raw name/value/type triple, allocation-free.
+     * @param name header name to compare.
+     * @param value header value, checked only for `FULL_MATCH`.
+     * @param type must match this key's type.
+     * @return true when the triple matches.
      */
     // Dispatches on m_name via std::get_if rather than std::visit — libstdc++'s std::visit
     // lowers to a jump table with an unconditional (defensive, unreachable-here)
@@ -134,13 +128,11 @@ public:
     }
 
     /**
-     * @brief Transparent-lookup equality against a Token/value/type triple — the Token-keyed
-     * sibling of the string_view overload above.
-     * @param token the header Token to compare against this key's name.
-     * @param value the header value to compare against this key's value (only checked for
-     * FULL_MATCH).
-     * @param type must match this key's type or it's an instant false.
-     * @return true if this key matches the given token/value/type.
+     * @brief Compares against a token/value/type triple.
+     * @param token header token to compare.
+     * @param value header value, checked only for `FULL_MATCH`.
+     * @param type must match this key's type.
+     * @return true when the triple matches.
      */
     // Same std::get_if-based dispatch as the string_view overload of is_equal() above — see
     // that overload's comment for why this avoids std::visit's internal throwing fallback.
@@ -172,9 +164,8 @@ public:
     }
 
     /**
-     * @brief Gets the raw name variant — either a Token or a string_view, caller's job to check
-     * which.
-     * @return the stored name variant.
+     * @brief Returns the stored name variant.
+     * @return a `Token` or a `string_view`.
      */
     [[nodiscard]] constexpr std::variant<interfaces::io::types::Token, std::string_view>
     get_name() const noexcept
@@ -183,8 +174,8 @@ public:
     }
 
     /**
-     * @brief Gets the stored value.
-     * @return the header value (meaningless unless getType() is FULL_MATCH).
+     * @brief Returns the stored value.
+     * @return value; meaningful only for `FULL_MATCH`.
      */
     [[nodiscard]] constexpr std::string_view get_value() const noexcept
     {
@@ -192,8 +183,8 @@ public:
     }
 
     /**
-     * @brief Gets whether this key does name-only or full name+value matching.
-     * @return the key's HeaderKeyType.
+     * @brief Returns the match mode.
+     * @return this key's `HeaderKeyType`.
      */
     [[nodiscard]] constexpr HeaderKeyType get_type() const noexcept
     {
@@ -208,15 +199,14 @@ private:
 
 class HeaderEqual
 {
-    public:
+public:
     using is_transparent = void;
 
     /**
-     * @brief Standard `HeaderKey`-to-`HeaderKey` comparator, for the plain map lookups — no
-     * motion beyond delegating straight to HeaderKey::operator==.
-     * @param lhs left-hand key.
-     * @param rhs right-hand key.
-     * @return true if the two keys are equal.
+     * @brief Compares two keys via `operator==`.
+     * @param lhs left key.
+     * @param rhs right key.
+     * @return true when equal.
      */
     bool operator()(const HeaderKey& lhs, const HeaderKey& rhs) const noexcept
     {
@@ -224,13 +214,12 @@ class HeaderEqual
     }
 
     /**
-     * @brief Transparent comparator overload — lets a heterogeneous lookup (name/value/type)
-     * skip building a HeaderKey just to compare it.
-     * @param key the map's stored key.
-     * @param name the raw name to compare.
-     * @param value the raw value to compare.
-     * @param type the type to compare.
-     * @return true if `key` matches the given name/value/type.
+     * @brief Heterogeneous lookup against a raw name triple.
+     * @param key stored key.
+     * @param name raw name to compare.
+     * @param value raw value to compare.
+     * @param type match mode to compare.
+     * @return true on a match.
      */
     bool operator()(
         const HeaderKey& key,
@@ -243,12 +232,12 @@ class HeaderEqual
     }
 
     /**
-     * @brief Transparent comparator overload for the Token-keyed heterogeneous lookup.
-     * @param key the map's stored key.
-     * @param token the raw token to compare.
-     * @param value the raw value to compare.
-     * @param type the type to compare.
-     * @return true if `key` matches the given token/value/type.
+     * @brief Heterogeneous lookup against a raw token triple.
+     * @param key stored key.
+     * @param token raw token to compare.
+     * @param value raw value to compare.
+     * @param type match mode to compare.
+     * @return true on a match.
      */
     bool operator()(
         const HeaderKey& key,
@@ -263,14 +252,13 @@ class HeaderEqual
 
 class HeaderHasher
 {
-    public:
+public:
     using is_transparent = void;
 
     /**
-     * @brief Hashes a HeaderKey by dispatching on whichever variant alternative (Token or
-     * string_view) it's actually holding.
-     * @param key the key to hash.
-     * @return the combined hash of `key`'s name, value (if FULL_MATCH), and type.
+     * @brief Hashes a key, dispatching on its name alternative.
+     * @param key key to hash.
+     * @return combined hash of name, type, and value.
      */
     // Same std::get_if-based dispatch rationale as HeaderKey::is_equal() above — avoids
     // std::visit's internal throwing fallback rather than just asserting it unreachable.
@@ -284,12 +272,11 @@ class HeaderHasher
     }
 
     /**
-     * @brief Transparent hash overload for the string-name heterogeneous lookup — must produce
-     * the same hash a HeaderKey built from these same args would.
-     * @param name the header name.
-     * @param value the header value.
-     * @param type the match type.
-     * @return the combined hash.
+     * @brief Hashes a raw name triple; matches `HeaderKey`'s own hash.
+     * @param name header name.
+     * @param value header value.
+     * @param type match mode.
+     * @return combined hash.
      */
     std::size_t
     operator()(std::string_view name, std::string_view value, HeaderKeyType type) const noexcept
@@ -298,11 +285,11 @@ class HeaderHasher
     }
 
     /**
-     * @brief Transparent hash overload for the Token-keyed heterogeneous lookup.
-     * @param token the header token.
-     * @param value the header value.
-     * @param type the match type.
-     * @return the combined hash.
+     * @brief Hashes a raw token triple; matches the string overload's hash.
+     * @param token header token.
+     * @param value header value.
+     * @param type match mode.
+     * @return combined hash.
      */
     std::size_t operator()(
         interfaces::io::types::Token token,
@@ -316,10 +303,9 @@ class HeaderHasher
 private:
     // Helper: Combines bits using the Golden Ratio to prevent collisions
     /**
-     * @brief Folds `value` into `seed` using the classic golden-ratio mix — keeps combined
-     * hashes from clustering.
-     * @param seed the running hash, updated in place.
-     * @param value the next component's hash to fold in.
+     * @brief Mixes `value` into `seed` with the golden-ratio constant.
+     * @param seed running hash, updated in place.
+     * @param value component hash to fold in.
      */
     static void hash_combine(std::size_t& seed, std::size_t value) noexcept
     {
@@ -327,13 +313,11 @@ private:
     }
 
     /**
-     * @brief Hash implementation for the string-name path — name hash always counts, value hash
-     * only folds in for FULL_MATCH, and the type itself gets folded in too so NAME_ONLY and
-     * FULL_MATCH never collide with each other.
-     * @param name the header name.
-     * @param value the header value.
-     * @param type the match type.
-     * @return the combined hash.
+     * @brief Hashes name, type, and value for `FULL_MATCH` keys.
+     * @param name header name.
+     * @param value header value.
+     * @param type match mode.
+     * @return combined hash.
      */
     static std::size_t
     hash_impl(std::string_view name, std::string_view value, HeaderKeyType type) noexcept
@@ -343,8 +327,7 @@ private:
         // so a string-keyed lookup matches a Token-keyed table entry (and vice versa) — the
         // heterogeneous hash overloads must agree with the stored key's hash.
         std::size_t hash = 0;
-        if (const auto TOKEN = interfaces::io::types::TokenCodec::lookup(name);
-            TOKEN.has_value()) {
+        if (const auto TOKEN = interfaces::io::types::TokenCodec::lookup(name); TOKEN.has_value()) {
             hash = std::hash<std::uint32_t>{}(std::to_underlying(*TOKEN));
         } else {
             hash = std::hash<std::string_view>{}(name);
@@ -359,12 +342,11 @@ private:
     }
 
     /**
-     * @brief Hash implementation for the Token-keyed path — same shape as the string overload,
-     * just hashes the Token's underlying integer instead of a string.
-     * @param token the header token.
-     * @param value the header value.
-     * @param type the match type.
-     * @return the combined hash.
+     * @brief Hashes a token, type, and value for `FULL_MATCH` keys.
+     * @param token header token.
+     * @param value header value.
+     * @param type match mode.
+     * @return combined hash.
      */
     static std::size_t hash_impl(
         interfaces::io::types::Token token,
@@ -404,9 +386,9 @@ public:
     static constexpr std::size_t STATIC_SIZE = std::size(Table);
 
     /**
-     * @brief Looks up a static-table entry by raw index.
-     * @param idx the static-table index.
-     * @return the entry at `idx`, or `std::nullopt` if `idx` is out of range.
+     * @brief Looks up a static entry by index.
+     * @param idx static-table index.
+     * @return the entry, or `std::nullopt` when out of range.
      */
     static std::optional<std::shared_ptr<interfaces::io::HeaderField<true>>>
     at(std::size_t idx) noexcept
@@ -420,14 +402,11 @@ public:
     }
 
     /**
-     * @brief Searches the static table, trying a full name+value match first and falling back
-     * to name-only.
-     * @tparam Calc HPACK vs. QPACK index numbering — HPACK indices are 1-based, QPACK 0-based,
-     * so the offset math differs.
-     * @param name the header name to search for.
-     * @param value the header value to search for.
-     * @return a found SearchResult (full or name-only match), or SearchResult::none() if
-     * neither hit.
+     * @brief Searches static entries, full match first, then name-only.
+     * @tparam Calc index scheme, HPACK or QPACK.
+     * @param name header name to find.
+     * @param value header value to find.
+     * @return a found result, or `SearchResult::none()`.
      */
     template<IndexCalculation Calc = IndexCalculation::Q_PACK>
     static SearchResult search(std::string_view name, std::string_view value) noexcept
@@ -446,12 +425,11 @@ public:
     }
 
     /**
-     * @brief Searches the static table for an exact name+value match only — no name-only
-     * fallback.
-     * @tparam Calc HPACK vs. QPACK index numbering.
-     * @param name the header name to search for.
-     * @param value the header value to search for.
-     * @return a found SearchResult if both matched, SearchResult::none() otherwise.
+     * @brief Searches static entries for an exact name+value match.
+     * @tparam Calc index scheme, HPACK or QPACK.
+     * @param name header name to find.
+     * @param value header value to find.
+     * @return a found result, or `SearchResult::none()`.
      */
     template<IndexCalculation Calc = IndexCalculation::Q_PACK>
     static SearchResult search_full_match(std::string_view name, std::string_view value) noexcept
@@ -465,10 +443,10 @@ public:
     }
 
     /**
-     * @brief Searches the static table for a name-only match, ignoring value entirely.
-     * @tparam Calc HPACK vs. QPACK index numbering.
-     * @param name the header name to search for.
-     * @return a found SearchResult if the name matched, SearchResult::none() otherwise.
+     * @brief Searches static entries by name only.
+     * @tparam Calc index scheme, HPACK or QPACK.
+     * @param name header name to find.
+     * @return a found result, or `SearchResult::none()`.
      */
     template<IndexCalculation Calc = IndexCalculation::Q_PACK>
     static SearchResult search_name_only(std::string_view name) noexcept
@@ -481,26 +459,20 @@ public:
         return SearchResult::none();
     }
 
-    /** @brief Gets the static table's entry count. @return `STATIC_SIZE`, fixed at compile
-     * time. */
+    /**
+     * @brief Returns the fixed static entry count.
+     * @return `STATIC_SIZE`.
+     */
     static constexpr std::size_t size() noexcept
     {
         return STATIC_SIZE;
     }
 
 private:
-    // Lazily built on first use (C++11 magic-statics, thread-safe) rather than a
-    // static-duration member initialized at load time — the build below calls upsert(), which
-    // can throw (e.g. std::bad_alloc); this way that throw happens on first real use instead of
-    // during static initialization, where it can't be caught. Private implementation detail of
-    // this class only, so unlike STATIC_TABLE above it's never used as a non-type template
-    // argument anywhere.
-    // FIXME(clang-tidy): bugprone-exception-escape — noexcept: search_full_match()/
-    // search_name_only() above are noexcept and call this on every lookup, so this can't have a
-    // narrower contract than they do. In practice only the very first call can throw (building
-    // the map); same "no safe fallback for a table this codebase needs to work at all" risk
-    // tolerance already accepted for STATIC_TABLE above — a failed build here is as fatal as a
-    // failed static init would have been, just deferred to first use.
+    /**
+     * @brief Returns the static header map, built on first use.
+     * @note Building can throw, so it is deferred past static initialization.
+     */
     static const QpackMap& get_map() noexcept
     {
         static const QpackMap MAP = []
@@ -532,10 +504,8 @@ class DynamicTable
 {
 public:
     /**
-     * @brief Builds an empty dynamic table capped at `max_size` bytes.
-     * @param max_size the eviction budget, in bytes (RFC 7541 §4.1 accounting: entry size =
-     * name
-     * + value + `ENTRY_OVERHEAD`); defaults to 4096.
+     * @brief Builds an empty table with a byte budget.
+     * @param max_size eviction budget in bytes, 4096 by default.
      */
     explicit DynamicTable(std::size_t max_size = 4'096) :
         m_max_size{max_size}
@@ -546,13 +516,11 @@ public:
     }
 
     /**
-     * @brief Builds a field from a raw name/value pair and inserts it — straightforward motion,
-     * just wraps the field construction before handing off to the real insert() below.
-     * @tparam Calc HPACK vs. QPACK index numbering for the returned index.
-     * @param name the header name.
-     * @param value the header value.
-     * @return the new entry's generation (QPACK) or position (HPACK) — see the `insert`
-     * overload below for the full eviction/indexing contract.
+     * @brief Inserts a raw name/value pair.
+     * @tparam Calc index scheme, HPACK or QPACK.
+     * @param name header name.
+     * @param value header value.
+     * @return new generation (QPACK) or position (HPACK).
      */
     template<IndexCalculation Calc = IndexCalculation::Q_PACK>
     std::size_t insert(std::string_view name, std::string_view value)
@@ -562,11 +530,11 @@ public:
     }
 
     /**
-     * @brief Builds a field from a Token/value pair and inserts it.
-     * @tparam Calc HPACK vs. QPACK index numbering for the returned index.
-     * @param token the header's Token.
-     * @param value the header value.
-     * @return the new entry's generation (QPACK) or position (HPACK).
+     * @brief Inserts a token/value pair.
+     * @tparam Calc index scheme, HPACK or QPACK.
+     * @param token header token.
+     * @param value header value.
+     * @return new generation (QPACK) or position (HPACK).
      */
     template<IndexCalculation Calc = IndexCalculation::Q_PACK>
     std::size_t insert(interfaces::io::types::Token token, std::string_view value)
@@ -576,20 +544,12 @@ public:
     }
 
     /**
-     * @brief Inserts an already-built field, evicting oldest entries first if it doesn't fit
-     * within `m_max_size`.
-     * @warning If `field` alone is bigger than `m_max_size`, this evicts the *entire* table
-     * (evict_all()) and returns 0 without inserting anything — the entry never makes it in.
-     * Don't assume a non-throwing insert() means the header actually landed in the table; check
-     * the return.
-     * @tparam Calc QPACK indices are generation numbers (monotonically increasing, never
-     * reused); HPACK indices are positions (relative, shift as entries evict) — pick based on
-     * which protocol's calling this.
-     * @tparam IsStatic whether `field` targets the static or dynamic backing (deduced from
-     * `field`'s type).
-     * @param field the header field to insert; ownership moves in.
-     * @return the new entry's generation (QPACK) or position (HPACK), or 0 if it got evicted
-     * instead of inserted.
+     * @brief Inserts a built field, evicting oldest entries to make room.
+     * @warning A field bigger than the whole budget wipes the table and returns 0.
+     * @tparam Calc QPACK uses generations, HPACK uses live positions.
+     * @tparam IsStatic whether the field targets the static or dynamic table.
+     * @param field field to insert; ownership moves in.
+     * @return new generation or position, or 0 when it was evicted instead.
      */
     template<IndexCalculation Calc = IndexCalculation::Q_PACK, bool IsStatic>
     std::size_t insert(std::shared_ptr<interfaces::io::HeaderField<IsStatic>> field)
@@ -632,13 +592,11 @@ public:
     }
 
     /**
-     * @brief Searches the dynamic table, trying a full name+value match first and falling back
-     * to name-only.
-     * @tparam Calc HPACK vs. QPACK index numbering.
-     * @param name the header name to search for.
-     * @param value the header value to search for.
-     * @return a found SearchResult (full or name-only match), or SearchResult::none() if
-     * neither hit.
+     * @brief Searches live entries, full match first, then name-only.
+     * @tparam Calc index scheme, HPACK or QPACK.
+     * @param name header name to find.
+     * @param value header value to find.
+     * @return a found result, or `SearchResult::none()`.
      */
     template<IndexCalculation Calc = IndexCalculation::Q_PACK>
     [[nodiscard]] SearchResult search(std::string_view name, std::string_view value) const noexcept
@@ -656,12 +614,11 @@ public:
     }
 
     /**
-     * @brief Searches the dynamic table for an exact name+value match only.
-     * @tparam Calc HPACK vs. QPACK index numbering — QPACK returns the raw generation, HPACK
-     * converts it to a live position via generation_to_position().
-     * @param name the header name to search for.
-     * @param value the header value to search for.
-     * @return a found SearchResult if both matched, SearchResult::none() otherwise.
+     * @brief Searches live entries for an exact name+value match.
+     * @tparam Calc QPACK returns the generation, HPACK the live position.
+     * @param name header name to find.
+     * @param value header value to find.
+     * @return a found result, or `SearchResult::none()`.
      */
     template<IndexCalculation Calc = IndexCalculation::Q_PACK>
     [[nodiscard]] SearchResult
@@ -681,10 +638,10 @@ public:
     }
 
     /**
-     * @brief Searches the dynamic table for a name-only match, ignoring value.
-     * @tparam Calc HPACK vs. QPACK index numbering.
-     * @param name the header name to search for.
-     * @return a found SearchResult if the name matched, SearchResult::none() otherwise.
+     * @brief Searches live entries by name only.
+     * @tparam Calc index scheme, HPACK or QPACK.
+     * @param name header name to find.
+     * @return a found result, or `SearchResult::none()`.
      */
     template<IndexCalculation Calc = IndexCalculation::Q_PACK>
     [[nodiscard]] SearchResult search_name_only(std::string_view name) const noexcept
@@ -702,9 +659,9 @@ public:
     }
 
     /**
-     * @brief Looks up an entry by its live HPACK-style position (relative to the newest entry).
-     * @param pos the position to look up.
-     * @return the entry at `pos`, or `std::nullopt` if `pos` is out of range.
+     * @brief Looks up an entry by relative position.
+     * @param pos position counted back from the newest entry.
+     * @return the entry, or `std::nullopt` when out of range.
      */
     [[nodiscard]] std::optional<interfaces::io::HeaderEntry>
     at_positon(std::size_t pos) const noexcept
@@ -715,11 +672,9 @@ public:
     }
 
     /**
-     * @brief Looks up an entry by its QPACK-style generation (absolute insertion order, never
-     * reused even after eviction).
-     * @param gen the generation to look up.
-     * @return the entry at that generation, or `std::nullopt` if it's already evicted or was
-     * never inserted.
+     * @brief Looks up an entry by QPACK generation.
+     * @param gen generation to look up.
+     * @return the entry, or `std::nullopt` when evicted or never issued.
      */
     [[nodiscard]] std::optional<interfaces::io::HeaderEntry>
     at_generation(std::size_t gen) const noexcept
@@ -731,12 +686,9 @@ public:
     }
 
     /**
-     * @brief Converts an absolute QPACK generation number into a live relative position in
-     * `m_deque` — the bridge between the two indexing schemes, lowkey the trickiest bit of math
-     * in this whole class.
-     * @param gen the generation to convert.
-     * @return the live position, or `SearchResult::NPOS` if `gen` is 0, was never issued, or
-     * has already aged out of the table via eviction.
+     * @brief Maps a generation to a live position.
+     * @param gen generation to convert.
+     * @return the position, or `NPOS` when evicted or never issued.
      */
     [[nodiscard]] std::size_t generation_to_position(std::size_t gen) const noexcept
     {
@@ -756,9 +708,8 @@ public:
     }
 
     /**
-     * @brief Shrinks (or grows) the eviction budget, immediately evicting oldest entries if the
-     * new cap is smaller than what's currently stored.
-     * @param new_max the new byte budget.
+     * @brief Sets the byte budget, evicting at once if it shrank.
+     * @param new_max new budget.
      */
     void set_max_size(std::size_t new_max)
     {
@@ -770,15 +721,18 @@ public:
         }
     }
 
-    /** @brief Gets how many entries are currently in the table. @return live entry count. */
+    /**
+     * @brief Returns the live entry count.
+     * @return entry count.
+     */
     [[nodiscard]] std::size_t get_size() const noexcept
     {
         return m_deque.size();
     }
 
     /**
-     * @brief Gets how many bytes of the budget are currently used.
-     * @return current byte usage per RFC 7541 accounting.
+     * @brief Returns the bytes currently used.
+     * @return usage per RFC 7541 accounting.
      */
     [[nodiscard]] std::size_t get_current_size() const noexcept
     {
@@ -786,27 +740,25 @@ public:
     }
 
     /**
-     * @brief Gets the total number of inserts ever done, evicted or not.
-     * @return the current generation counter.
+     * @brief Returns total inserts, evicted ones included.
+     * @return generation counter.
      */
     [[nodiscard]] std::size_t get_insert_count() const noexcept
     {
         return m_generation;
     }
 
-    /** @brief Gets the configured eviction budget. @return max size in bytes. */
+    /**
+     * @brief Returns the byte budget.
+     * @return max size in bytes.
+     */
     [[nodiscard]] std::size_t get_max_size() const noexcept
     {
         return m_max_size;
     }
 
 private:
-    /**
-     * @brief Evicts the single oldest entry: removes it from `m_deque`, unwinds its byte cost
-     * from `m_current_size`, and cleans up its map entries — including the tricky bit where the
-     * NAME_ONLY map entry only gets erased if it still points at the generation being evicted
-     * (a newer entry with the same name may have already claimed that slot).
-     */
+    /** @brief Evicts the oldest entry and unwinds its bookkeeping. */
     void evict_oldest()
     {
         if (m_deque.empty()) {
@@ -828,7 +780,9 @@ private:
                         std::shared_ptr<interfaces::io::HeaderField<true>>>
                 ) {
                     return {
-                        std::string(interfaces::io::types::TokenCodec::to_string(field->get_name())),
+                        std::string(
+                            interfaces::io::types::TokenCodec::to_string(field->get_name())
+                        ),
                         std::string(field->get_value())
                     };
                 } else {
@@ -851,11 +805,7 @@ private:
         m_deque.pop_back();
     }
 
-    /**
-     * @brief Nukes the whole table, no cap — clears the map, the deque, and resets the byte
-     * counter. Used when a single incoming entry is too big to ever fit, so the rest of the
-     * table gets wiped alongside it rather than left in a half-consistent state.
-     */
+    /** @brief Clears the whole table and resets the byte counter. */
     void evict_all()
     {
         m_map.clear();
@@ -871,4 +821,3 @@ private:
 };
 
 } // namespace io::shared_codec::table
-

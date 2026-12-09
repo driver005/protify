@@ -17,8 +17,8 @@ class Sender : public shared::HandlerBase
 {
 public:
     /**
-     * @brief Builds a Sender with no error callback yet, starts open.
-     * @param worker the worker whose fd this sender writes to.
+     * @brief Builds a sender with no error callback, starting open.
+     * @param worker worker whose fd it writes.
      */
     Sender(Worker& worker) :
         m_worker{worker},
@@ -29,10 +29,9 @@ public:
     }
 
     /**
-     * @brief Builds a Sender fully wired up with an error callback and validates it via build()
-     * right away — no separate setup step needed, bet.
-     * @param worker the worker whose fd this sender writes to.
-     * @param on_error invoked with `(fd, error value)` on a write failure.
+     * @brief Builds a wired sender and validates it via `build()`.
+     * @param worker worker whose fd it writes.
+     * @param on_error write-failure callback.
      */
     Sender(Worker& worker, shared::ErrorCallback on_error) :
         m_worker{worker},
@@ -43,33 +42,21 @@ public:
         build();
     }
 
-    /**
-     * @brief Default dtor — sync sockets get closed explicitly via set_closed()/owning code, not
-     * here.
-     */
+    /** @brief Default destructor; sockets close explicitly via `set_closed()`. */
     ~Sender() override = default;
 
-    /**
-     * @brief Copy ctor deleted — holds a `reference_wrapper<Worker>` plus live outbound buffer
-     * state.
-     */
+    /** @brief Deleted; copying would double-own the outbound buffer state. */
     Sender(const Sender&) = delete;
-    /**
-     * @brief Copy assignment deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted; same reasoning as the copy ctor. */
     Sender& operator=(const Sender&) = delete;
-    /**
-     * @brief Move ctor deleted.
-     */
+    /** @brief Deleted; the sender is not movable. */
     Sender(Sender&&) = delete;
-    /**
-     * @brief Move assignment deleted.
-     */
+    /** @brief Deleted; same reasoning as the move ctor. */
     Sender& operator=(Sender&&) = delete;
 
     /**
-     * @brief Wires (or replaces) the error callback fired on a write failure.
-     * @param on_error the new error callback.
+     * @brief Sets the error callback.
+     * @param on_error new error callback.
      */
     void add_on_error(shared::ErrorCallback on_error) &
     {
@@ -77,10 +64,8 @@ public:
     }
 
     /**
-     * @brief Validates the error callback is set.
-     * @warning Unlike the async Sender's build(), this doesn't attach or arm anything — purely a
-     * presence check on the callback.
-     * @throws std::runtime_error if the error callback hasn't been set yet.
+     * @brief Checks the error callback is set; attaches nothing.
+     * @throws std::runtime_error if the callback is unset.
      */
     void build()
     {
@@ -91,9 +76,8 @@ public:
     }
 
     /**
-     * @brief Queues an outbound buffer for sending — actual transmission happens through
-     * resume()/arm_write().
-     * @param slot the buffer node to enqueue for sending.
+     * @brief Queues a buffer for sending; transmission happens later.
+     * @param slot buffer to enqueue.
      */
     void send(::io::buffering::BufferNode slot)
     {
@@ -107,8 +91,8 @@ public:
     }
 
     /**
-     * @brief Gets this handler's display name for the controller.
-     * @return the fixed string `"Sender - Sync"`.
+     * @brief Returns the handler's display name.
+     * @return `"Sender - Sync"`.
      */
     [[nodiscard]] std::string_view get_name() const noexcept override
     {
@@ -116,10 +100,8 @@ public:
     }
 
     /**
-     * @brief Builds the work callback the controller runs each time this handler's turn comes up
-     * — resume()s and either reschedules itself or releases depending on the outcome, same
-     * release-on-failure pattern as the async Sender.
-     * @return the per-execution work callable.
+     * @brief Builds the per-turn work callback.
+     * @return resume-or-release callable.
      */
     shared::WorkerFunction on_execute() override
     {
@@ -139,10 +121,9 @@ public:
     }
 
     /**
-     * @brief Builds the cleanup callback for release — a flat no-op here.
-     * @note Same deviation as the sync Receiver's on_released(): the async Sender detaches and
-     * async-closes on release, this one leaves teardown to set_closed()/owning code.
-     * @return an empty no-op release callback.
+     * @brief Builds the release callback; a flat no-op here.
+     * @note Socket teardown belongs to `set_closed()`.
+     * @return empty callback.
      */
     shared::ReleaseFunction on_released() noexcept override
     {
@@ -150,9 +131,8 @@ public:
     }
 
     /**
-     * @brief Builds the exception handler for this sender — same unpack-and-route pattern as the
-     * async version.
-     * @return the error-handling callback.
+     * @brief Builds the exception handler for this sender.
+     * @return callback routed to `m_on_error`.
      */
     shared::ErrorHandler on_error() override
     {
@@ -193,11 +173,7 @@ public:
                 );
                 m_on_error(m_worker.get().get_fd(), -1);
             } catch (...) {
-                telemetry::warning(
-                    "io/send",
-                    "fd {} unknown exception",
-                    m_worker.get().get_fd()
-                );
+                telemetry::warning("io/send", "fd {} unknown exception", m_worker.get().get_fd());
                 telemetry::otel.event(
                     "io.send.unknown_exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}}
@@ -208,8 +184,8 @@ public:
     }
 
     /**
-     * @brief Hands back a submitter callback that forwards straight into send().
-     * @return a callback that enqueues a `BufferNode` for sending.
+     * @brief Returns a callback that enqueues writes via `send()`.
+     * @return submitter callback.
      */
     shared::SendCallback get_submitter()
     {
@@ -220,11 +196,9 @@ public:
     }
 
     /**
-     * @brief Attempts a sync write if this sender isn't closed and isn't already mid-write.
-     * @note `m_stalled` guards re-entrancy inside arm_write(), same pattern as the sync
-     * Receiver's resume() — not a permanent give-up flag.
-     * @return true if this sender is open (whether or not a write actually landed), false if
-     * closed and nothing happened.
+     * @brief Attempts a sync write when open and not mid-write.
+     * @note `m_stalled` only guards re-entrancy, not a permanent give-up flag.
+     * @return true when open, false when closed.
      */
     bool resume()
     {
@@ -240,39 +214,31 @@ public:
         return true;
     }
 
-    /**
-     * @brief Marks this sender closed — resume() becomes a no-op after this, no cap.
-     */
+    /** @brief Marks the sender closed, making `resume()` a no-op. */
     void set_closed() noexcept
     {
         m_closed = true;
     }
 
     /**
-     * @brief Checks whether a write is currently in flight inside arm_write().
-     * @return true if mid-write, false otherwise.
+     * @brief Reports whether a write is in flight.
+     * @return true while mid-write.
      */
     [[nodiscard]] bool get_stalled() const noexcept
     {
         return m_stalled;
     }
 
-    /**
-     * @brief Checks whether this sender has been closed.
-     * @return true if closed, false if still open.
-     */
+    /** @brief Reports whether the sender is closed. */
     [[nodiscard]] bool get_closed() const noexcept
     {
         return m_closed;
     }
 
     /**
-     * @brief Checks whether an error callback is set.
-     * @warning Same inverted-name bug as the async Sender's has_on_error() — this returns
-     * `!m_on_error`, so it reads true when there's NO callback wired, not when there is one.
-     * Don't trust the name, trust the actual boolean logic. Flagging, not fixing — comment-only
-     * pass.
-     * @return true if `m_on_error` is unset (empty), false if a callback is actually wired.
+     * @brief Reports whether the error callback is unset.
+     * @warning Inverted: true means no callback is wired.
+     * @return true when `m_on_error` is empty.
      */
     [[nodiscard]] bool has_on_error() const noexcept
     {
@@ -280,8 +246,8 @@ public:
     }
 
     /**
-     * @brief Checks whether the outbound queue is empty — i.e. nothing left to send.
-     * @return true if there's no pending send data, false otherwise.
+     * @brief Reports whether the outbound queue is empty.
+     * @return true when idle.
      */
     [[nodiscard]] bool is_idle() noexcept
     {
@@ -290,12 +256,8 @@ public:
 
 private:
     /**
-     * @brief Does the actual `sync_send()` call for whatever's at the front of the outbound
-     * queue, dispatching on the resulting status: valid consumes the sent bytes, would-block
-     * backs off quietly, anything else (error/disconnect/timeout) closes the sender and reports
-     * through `m_on_error`.
-     * @note Every branch resets `m_stalled` back to false, bet, letting the next resume() attempt
-     * another write.
+     * @brief Runs `sync_send()` and dispatches on its status.
+     * @note Every branch resets `m_stalled`, so the next resume works.
      */
     void arm_write()
     {

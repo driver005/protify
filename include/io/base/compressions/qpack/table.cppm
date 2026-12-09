@@ -4,6 +4,7 @@ import std;
 import :shared;
 import interfaces;
 import :qpack_types;
+
 export namespace io::codec::qpack {
 
 // FIXME(clang-tidy): bugprone-throwing-static-initialization — STATIC_TABLE's shared_ptr/
@@ -481,10 +482,8 @@ class QPackTable
 {
 public:
     /**
-     * @brief Spins up a QPACK header table — the RFC 9204 static table (99 entries) is free,
-     * the dynamic table starts empty with `max_capacity` bytes of headroom.
-     * @param max_capacity the dynamic table's byte budget, defaults to 0 (no dynamic entries
-     * allowed until set_max_size() bumps it up).
+     * @brief Builds a table with the RFC 9204 static entries and an empty dynamic half.
+     * @param max_capacity dynamic byte budget, 0 by default.
      */
     explicit QPackTable(std::size_t max_capacity = 0) :
         m_dyn{max_capacity}
@@ -492,20 +491,12 @@ public:
     }
 
     /**
-     * @brief Resolves an index into its header field, in whichever of QPACK's separate address
-     * spaces the template flags select — static indexing is direct, dynamic indexing needs
-     * `base` to translate relative or post-base indices into an absolute table slot per
-     * RFC 9204 §3.2. Straight footgun territory if `IsStatic`/`IsIndexPostBase` don't match
-     * how the wire byte was actually encoded, so get those bits right upstream.
-     * @tparam IsIndexPostBase when true, `idx` is a post-base index (absolute = base + 1 +
-     * idx); when false, it's a relative index counted backward from `base`.
-     * @tparam IsStatic when true, `idx` addresses the static table directly and `base` is
-     * ignored; when false, it addresses the dynamic table.
-     * @param idx the index to resolve, interpreted per `IsStatic`/`IsIndexPostBase`.
-     * @param base the field section's Base value (RFC 9204 §4.5.1), only used for dynamic
-     * lookups.
-     * @return the resolved header field, or std::nullopt if the index doesn't land on a live
-     * entry.
+     * @brief Resolves an index within the selected QPACK address space.
+     * @tparam IsIndexPostBase true for post-base indexing, false for relative.
+     * @tparam IsStatic true addresses the static table, false the dynamic.
+     * @param idx index to resolve.
+     * @param base field section Base, used for dynamic lookups only.
+     * @return the field, or `std::nullopt` when no live entry matches.
      */
     template<bool IsIndexPostBase = false, bool IsStatic>
     std::optional<std::shared_ptr<interfaces::io::HeaderField<IsStatic>>>
@@ -540,15 +531,13 @@ public:
     }
 
     /**
-     * @brief Same resolution as operator[], but throws instead of returning std::nullopt — use
-     * this when a miss means the peer's wire data is straight cooked, not a legit "not found".
-     * @tparam IsIndexPostBase when true, `idx` is a post-base index; when false, a relative
-     * one.
-     * @tparam IsStatic when true, `idx` addresses the static table directly.
-     * @param idx the index to resolve, interpreted per `IsStatic`/`IsIndexPostBase`.
-     * @param base the field section's Base value, only used for dynamic lookups.
-     * @return the resolved header field.
-     * @throws std::out_of_range if the index doesn't resolve to a live entry.
+     * @brief Resolves an index, throwing on a miss.
+     * @tparam IsIndexPostBase true for post-base indexing, false for relative.
+     * @tparam IsStatic true addresses the static table, false the dynamic.
+     * @param idx index to resolve.
+     * @param base field section Base, used for dynamic lookups only.
+     * @return the resolved field.
+     * @throws std::out_of_range when no live entry matches.
      */
     template<bool IsIndexPostBase = false, bool IsStatic>
     [[nodiscard]] std::shared_ptr<interfaces::io::HeaderField<true>>
@@ -562,14 +551,10 @@ public:
     }
 
     /**
-     * @brief Searches both tables for a name/value pair, static first then dynamic, full match
-     * before name-only — same priority ordering as HPACK so the encoder always reaches for the
-     * cheapest representation available. Unlike HPACK, QPACK keeps separate index spaces, so no
-     * offset shuffling between static and dynamic hits here.
-     * @param name the header name to look for.
-     * @param value the header value to look for.
-     * @return a SearchResult describing the best match found and its index within whichever
-     * table it landed in.
+     * @brief Searches both tables, static first, full match before name-only.
+     * @param name header name to find.
+     * @param value header value to find.
+     * @return best match and its index within its own table.
      */
     [[nodiscard]] shared_codec::SearchResult
     search(std::string_view name, std::string_view value) const noexcept
@@ -600,13 +585,9 @@ public:
     }
 
     /**
-     * @brief Wire-encodes a Required Insert Count per RFC 9204 §4.5.1.2 — mods it into the
-     * range the field section prefix's variable-length integer can carry, so the decoder can
-     * unambiguously reconstruct it later via decode_ric(). This is the compression trick that
-     * keeps RIC small on the wire instead of shipping a raw ever-growing counter.
-     * @param ric the true (unencoded) Required Insert Count; 0 means no dynamic table
-     * dependency and encodes to 0 with no further math.
-     * @return the wire-format encoded RIC.
+     * @brief Encodes a Required Insert Count per RFC 9204 §4.5.1.2.
+     * @param ric true RIC; 0 encodes to 0.
+     * @return wire-format encoded RIC.
      */
     [[nodiscard]] std::size_t encode_ric(std::size_t ric) const noexcept
     {
@@ -621,13 +602,9 @@ public:
     }
 
     /**
-     * @brief Reverses encode_ric() — reconstructs the true Required Insert Count from its
-     * wire-encoded form using the RFC 9204 §4.5.1.2 algorithm, picking whichever candidate is
-     * closest to the decoder's current known insert count. Get this wrong and you'll either
-     * block on entries that already arrived or read a dynamic-table slot that's been evicted —
-     * both are straight L's for correctness.
-     * @param enc_ric the wire-format encoded RIC from the field section prefix.
-     * @return the true (unencoded) Required Insert Count; 0 if `enc_ric` was 0.
+     * @brief Reconstructs the true Required Insert Count from its encoding.
+     * @param enc_ric encoded RIC from the field section prefix.
+     * @return the true RIC, or 0 when `enc_ric` was 0.
      */
     [[nodiscard]] std::size_t decode_ric(std::size_t enc_ric) const noexcept
     {
@@ -655,12 +632,9 @@ public:
     }
 
     /**
-     * @brief Checks whether the decoder has actually received enough dynamic table inserts to
-     * safely process a field section that depends on a given Required Insert Count — this is
-     * QPACK's blocking-stream guard from RFC 9204 §2.1.2.
-     * @param ric the Required Insert Count a field section is waiting on.
-     * @return true if the decoder's insert count has caught up (or exceeds) `ric`, false if the
-     * stream should still be treated as blocked.
+     * @brief Reports whether enough inserts arrived to process `ric`.
+     * @param ric Required Insert Count the section waits on.
+     * @return true once the insert count caught up.
      */
     [[nodiscard]] bool is_ready(std::size_t ric) const noexcept
     {
@@ -668,12 +642,9 @@ public:
     }
 
     /**
-     * @brief Inserts an already-built header field at the front of the dynamic table, evicting
-     * oldest entries first if it doesn't fit — used for duplicate/insert-with-indexed-name
-     * encoder stream instructions where the field already exists somewhere.
-     * @param field the header field to insert, moved in.
-     * @return the freshly-inserted entry's absolute index, or shared_codec::SIZE_MAX if the
-     * table couldn't fit it (entry got evicted immediately after insertion, generation 0).
+     * @brief Inserts a built field, evicting oldest entries to fit.
+     * @param field field to insert, moved in.
+     * @return absolute index, or `shared_codec::SIZE_MAX` when it did not fit.
      */
     std::size_t insert(std::shared_ptr<interfaces::io::HeaderField<true>> field)
     {
@@ -684,12 +655,10 @@ public:
     }
 
     /**
-     * @brief Inserts a fresh name/value pair at the front of the dynamic table, evicting oldest
-     * entries first if it doesn't fit under the byte budget.
-     * @param name the header name to insert.
-     * @param value the header value to insert.
-     * @return the freshly-inserted entry's absolute index, or shared_codec::SIZE_MAX if it
-     * didn't fit (evicted immediately, generation 0).
+     * @brief Inserts a name/value pair, evicting oldest entries to fit.
+     * @param name header name to insert.
+     * @param value header value to insert.
+     * @return absolute index, or `shared_codec::SIZE_MAX` when it did not fit.
      */
     std::size_t insert(std::string_view name, std::string_view value)
     {
@@ -699,9 +668,8 @@ public:
     }
 
     /**
-     * @brief Resizes the dynamic table's byte budget, evicting oldest entries until usage fits
-     * under the new cap — driven by Set Dynamic Table Capacity encoder stream instructions.
-     * @param cap the new maximum size in bytes.
+     * @brief Resizes the budget, evicting until usage fits.
+     * @param cap new maximum size.
      */
     void set_max_size(std::size_t cap)
     {
@@ -709,9 +677,8 @@ public:
     }
 
     /**
-     * @brief Gets the total number of entries ever inserted into the dynamic table, evicted or
-     * not — this is the raw counter RIC math is built on top of.
-     * @return the dynamic table's cumulative insert count.
+     * @brief Returns total inserts, evicted ones included.
+     * @return cumulative insert count.
      */
     [[nodiscard]] std::size_t insert_count() const noexcept
     {
@@ -719,8 +686,8 @@ public:
     }
 
     /**
-     * @brief Gets how many bytes the dynamic table is actually holding right now.
-     * @return the current size in bytes.
+     * @brief Returns current dynamic usage.
+     * @return bytes held.
      */
     [[nodiscard]] std::size_t used() const noexcept
     {
@@ -728,8 +695,8 @@ public:
     }
 
     /**
-     * @brief Gets the number of entries currently alive in the dynamic table.
-     * @return the dynamic table's live entry count.
+     * @brief Returns the live dynamic entry count.
+     * @return entry count.
      */
     [[nodiscard]] std::size_t dynamic_count() const noexcept
     {
@@ -737,8 +704,8 @@ public:
     }
 
     /**
-     * @brief Gets the dynamic table's configured byte budget.
-     * @return the max size in bytes.
+     * @brief Returns the dynamic byte budget.
+     * @return max size in bytes.
      */
     [[nodiscard]] std::size_t max_size() const noexcept
     {
@@ -747,11 +714,9 @@ public:
 
 private:
     /**
-     * @brief Converts an absolute dynamic table index into a relative index, counted backward
-     * from the table's newest entry — the direction RFC 9204 relative indexing runs.
-     * @param abs the absolute index to convert.
-     * @return the equivalent relative index, or shared_codec::SIZE_MAX if `abs` is at or past
-     * the current insert count (i.e. doesn't exist yet).
+     * @brief Converts an absolute index to a relative one.
+     * @param abs absolute index to convert.
+     * @return relative index, or `SIZE_MAX` when not issued yet.
      */
     [[nodiscard]] std::size_t abs_to_rel(std::size_t abs) const noexcept
     {
@@ -764,11 +729,9 @@ private:
     }
 
     /**
-     * @brief Converts a relative dynamic table index back into an absolute one — the inverse
-     * of abs_to_rel().
-     * @param rel the relative index to convert.
-     * @return the equivalent absolute index, or shared_codec::SIZE_MAX if the table's empty or
-     * `rel` points past the oldest known entry.
+     * @brief Converts a relative index back to an absolute one.
+     * @param rel relative index to convert.
+     * @return absolute index, or `SIZE_MAX` when out of range.
      */
     [[nodiscard]] std::size_t rel_to_abs(std::size_t rel) const noexcept
     {
@@ -783,12 +746,10 @@ private:
     // Helper for post-base indexing:
     // post-base: abs = base + 1 + pb
     /**
-     * @brief Converts a post-base index into an absolute dynamic table index per RFC 9204
-     * §3.2.6 — post-base entries are ones inserted after the field section's Base was fixed, so
-     * they count forward from `base` instead of backward.
-     * @param base the field section's Base value.
-     * @param post_base the post-base index to convert.
-     * @return the equivalent absolute index.
+     * @brief Converts a post-base index to an absolute one.
+     * @param base field section Base value.
+     * @param post_base post-base index to convert.
+     * @return equivalent absolute index.
      */
     [[nodiscard]] static std::size_t
     post_base_to_absolut_index(std::size_t base, std::size_t post_base) noexcept
@@ -808,4 +769,3 @@ private:
 };
 
 } // namespace io::codec::qpack
-
