@@ -1,4 +1,4 @@
-export module utils_queue_node;
+export module utils_queue:node;
 
 import std;
 

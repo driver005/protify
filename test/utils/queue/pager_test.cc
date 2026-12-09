@@ -1,9 +1,7 @@
 #include <gtest/gtest.h>
 
 import std;
-import utils_queue_atomic_list;
-import utils_queue_consts;
-import utils_queue_pager;
+import utils_queue;
 
 TEST(Pager, EnqueueThenDequeue)
 {

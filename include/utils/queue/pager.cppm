@@ -2,12 +2,12 @@ module;
 
 #include <climits>
 
-export module utils_queue_pager;
+export module utils_queue:pager;
 
 import std;
-import utils_queue_consts;
-import utils_queue_page;
-import utils_queue_atomic_list;
+import :consts;
+import :page;
+import :atomic_list;
 
 export enum class AllocationMode : std::uint8_t
 {

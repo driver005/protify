@@ -1,8 +1,8 @@
-export module utils_queue_page;
+export module utils_queue:page;
 
 import std;
-import utils_queue_node;
-import utils_queue_consts;
+import :node;
+import :consts;
 
 /** @brief Fixed-size page; stores BLOCK_SIZE elements inline. */
 export template<typename T>

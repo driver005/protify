@@ -1,57 +1,14 @@
 load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
-# Independent modules, not partitions of one module.
-
-congelado_module_library(
-    name = "node",
-    primary_interface = "node.cppm",
-    visibility = ["//visibility:public"],
-)
-
-congelado_module_library(
-    name = "consts",
-    primary_interface = "consts.cppm",
-    visibility = ["//visibility:public"],
-)
-
-congelado_module_library(
-    name = "atomic_list",
-    primary_interface = "atomic_list.cppm",
-    deps = [
-        ":consts",
-        ":node",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-congelado_module_library(
-    name = "page",
-    primary_interface = "page.cppm",
-    deps = [
-        ":consts",
-        ":node",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-congelado_module_library(
-    name = "pager",
-    primary_interface = "pager.cppm",
-    deps = [
-        ":atomic_list",
-        ":consts",
-        ":page",
-    ],
-    visibility = ["//visibility:public"],
-)
-
 congelado_module_library(
     name = "queue",
     primary_interface = "queue.cppm",
-    deps = [
-        ":atomic_list",
-        ":node",
-        ":pager",
+    partitions = [
+        "node.cppm",
+        "consts.cppm",
+        "atomic_list.cppm",
+        "page.cppm",
+        "pager.cppm",
     ],
     visibility = ["//visibility:public"],
 )

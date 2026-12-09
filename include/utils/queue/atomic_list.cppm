@@ -1,8 +1,8 @@
-export module utils_queue_atomic_list;
+export module utils_queue:atomic_list;
 
 import std;
-import utils_queue_node;
-import utils_queue_consts;
+import :node;
+import :consts;
 
 /** @brief ABA-safe lock-free stack, based on moodycamel's freelist. */
 export class AtomicList

@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 import std;
-import utils_queue_atomic_list;
 import utils_queue;
 
 TEST(ConcurrentQueue, EnqueueThenDequeue)

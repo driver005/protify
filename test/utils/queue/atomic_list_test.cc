@@ -1,8 +1,7 @@
 #include <gtest/gtest.h>
 
 import std;
-import utils_queue_node;
-import utils_queue_atomic_list;
+import utils_queue;
 
 namespace {
 

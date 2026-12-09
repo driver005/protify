@@ -1,4 +1,4 @@
-export module utils_queue_consts;
+export module utils_queue:consts;
 
 import std;
 

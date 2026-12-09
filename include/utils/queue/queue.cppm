@@ -1,9 +1,12 @@
 export module utils_queue;
 
+export import :consts;
+export import :node;
+export import :atomic_list;
+export import :page;
+export import :pager;
+
 import std;
-import utils_queue_pager;
-import utils_queue_node;
-import utils_queue_atomic_list;
 
 /** @brief One producer's slot: an id plus its private pager. */
 export template<typename T>
