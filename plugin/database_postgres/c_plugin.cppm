@@ -1,7 +1,7 @@
 module;
 
 #include <congelado/cpp_plugin.hpp>
-#include <dlfcn.h>
+#include <libpq-fe.h>
 
 export module database_postgres_plugin;
 
@@ -10,86 +10,6 @@ import interfaces;
 import shared;
 
 namespace {
-
-struct PGconn;
-struct PGresult;
-
-using PQconnectdbFn = PGconn* (*)(const char*);
-using PQstatusFn = int (*)(const PGconn*);
-using PQerrorMessageFn = char* (*)(const PGconn*);
-using PQfinishFn = void (*)(PGconn*);
-using PQexecFn = PGresult* (*)(PGconn*, const char*);
-using PQresultStatusFn = int (*)(const PGresult*);
-using PQntuplesFn = int (*)(const PGresult*);
-using PQnfieldsFn = int (*)(const PGresult*);
-using PQfnameFn = char* (*)(const PGresult*, int);
-using PQgetvalueFn = char* (*)(const PGresult*, int, int);
-using PQgetisnullFn = int (*)(const PGresult*, int, int);
-using PQclearFn = void (*)(PGresult*);
-
-class LibPq
-{
-public:
-    bool load() noexcept
-    {
-        for (const char* name: {"libpq.so.5", "libpq.so"}) {
-            m_library = dlopen(name, RTLD_NOW | RTLD_LOCAL);
-            if (m_library != nullptr) {
-                break;
-            }
-        }
-
-        if (m_library == nullptr) {
-            return false;
-        }
-
-        return load_symbol(connectdb, "PQconnectdb") && load_symbol(status, "PQstatus") &&
-               load_symbol(error_message, "PQerrorMessage") && load_symbol(finish, "PQfinish") &&
-               load_symbol(exec, "PQexec") && load_symbol(result_status, "PQresultStatus") &&
-               load_symbol(ntuples, "PQntuples") && load_symbol(nfields, "PQnfields") &&
-               load_symbol(fname, "PQfname") && load_symbol(getvalue, "PQgetvalue") &&
-               load_symbol(getisnull, "PQgetisnull") && load_symbol(clear, "PQclear");
-    }
-
-    ~LibPq()
-    {
-        if (m_library != nullptr) {
-            dlclose(m_library);
-        }
-    }
-
-    LibPq(const LibPq&) = delete;
-    LibPq& operator=(const LibPq&) = delete;
-
-    LibPq() = default;
-
-    PQconnectdbFn connectdb{nullptr};
-    PQstatusFn status{nullptr};
-    PQerrorMessageFn error_message{nullptr};
-    PQfinishFn finish{nullptr};
-    PQexecFn exec{nullptr};
-    PQresultStatusFn result_status{nullptr};
-    PQntuplesFn ntuples{nullptr};
-    PQnfieldsFn nfields{nullptr};
-    PQfnameFn fname{nullptr};
-    PQgetvalueFn getvalue{nullptr};
-    PQgetisnullFn getisnull{nullptr};
-    PQclearFn clear{nullptr};
-
-private:
-    template<typename T>
-    bool load_symbol(T& target, const char* name) noexcept
-    {
-        void* symbol = dlsym(m_library, name);
-        if (symbol == nullptr) {
-            return false;
-        }
-        target = reinterpret_cast<T>(symbol);
-        return true;
-    }
-
-    void* m_library{nullptr};
-};
 
 void append_json_string(std::string& out, std::string_view value)
 {
@@ -209,16 +129,13 @@ public:
             return 0;
         }
 
-        if (!m_pq.load()) {
-            return 0;
-        }
-
-        m_conn = m_pq.connectdb(m_conninfo.c_str());
-        if (m_conn == nullptr || m_pq.status(m_conn) != 0) {
+        m_conn = PQconnectdb(m_conninfo.c_str());
+        if (m_conn == nullptr || PQstatus(m_conn) != CONNECTION_OK) {
             if (m_conn != nullptr) {
-                m_pq.finish(m_conn);
+                PQfinish(m_conn);
                 m_conn = nullptr;
             }
+            return -1;
         }
 
         return 0;
@@ -226,8 +143,8 @@ public:
 
     void on_shutdown() override
     {
-        if (m_conn != nullptr && m_pq.finish != nullptr) {
-            m_pq.finish(m_conn);
+        if (m_conn != nullptr) {
+            PQfinish(m_conn);
             m_conn = nullptr;
         }
     }
@@ -290,19 +207,19 @@ private:
             return;
         }
 
-        if (m_conn == nullptr || m_pq.exec == nullptr) {
+        if (m_conn == nullptr) {
             result("");
             return;
         }
 
         const std::string TEXT{sql};
-        PGresult* query_result = m_pq.exec(m_conn, TEXT.c_str());
+        PGresult* query_result = PQexec(m_conn, TEXT.c_str());
         if (query_result == nullptr) {
             result("");
             return;
         }
 
-        const int STATUS = m_pq.result_status(query_result);
+        const int STATUS = PQresultStatus(query_result);
 
         if (STATUS == 2) { // PGRES_TUPLES_OK
             result(rows_to_json(query_result));
@@ -312,13 +229,13 @@ private:
             result("");
         }
 
-        m_pq.clear(query_result);
+        PQclear(query_result);
     }
 
     [[nodiscard]] std::string rows_to_json(const PGresult* result) const
     {
-        const int ROWS = m_pq.ntuples(result);
-        const int COLUMNS = m_pq.nfields(result);
+        const int ROWS = PQntuples(result);
+        const int COLUMNS = PQnfields(result);
 
         std::string json = "[";
 
@@ -334,13 +251,13 @@ private:
                     json += ',';
                 }
 
-                append_json_string(json, m_pq.fname(result, column));
+                append_json_string(json, PQfname(result, column));
                 json += ':';
 
-                if (m_pq.getisnull(result, row, column) != 0) {
+                if (PQgetisnull(result, row, column) != 0) {
                     json += "null";
                 } else {
-                    append_json_string(json, m_pq.getvalue(result, row, column));
+                    append_json_string(json, PQgetvalue(result, row, column));
                 }
             }
 
@@ -351,7 +268,6 @@ private:
         return json;
     }
 
-    LibPq m_pq{};
     PGconn* m_conn{nullptr};
     std::string m_conninfo{};
 };
