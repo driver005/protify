@@ -21,8 +21,7 @@ class FrameHeader
 {
 public:
     /**
-     * @brief Default ctor — everything zeroed, type defaults to DATA. Not a valid header on its
-     * own, just a starting point for the builder-style `add_*` chain.
+     * @brief Zeroed header, type DATA. Not valid on its own; a builder starting point.
      */
     FrameHeader() :
         m_length{0},
@@ -33,12 +32,11 @@ public:
     }
 
     /**
-     * @brief Builds a fully-populated header in one shot.
+     * @brief Builds a fully populated header in one shot.
      * @param length the frame payload length.
      * @param type the frame type.
      * @param flags the frame flags byte.
-     * @param stream_id the stream id — gets run through set_stream_id() so the reserved top bit
-     * is masked off no matter what garbage bit you pass in here.
+     * @param stream_id the stream id; the reserved top bit is masked off.
      */
     FrameHeader(
         std::uint32_t length,
@@ -55,7 +53,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the payload length. Bet, nothing fancy going on here.
+     * @brief Builder chain: sets the payload length.
      * @param len the length to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -68,7 +66,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the frame type.
+     * @brief Builder chain: sets the frame type.
      * @param type the type to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -81,7 +79,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the raw flags byte.
+     * @brief Builder chain: sets the raw flags byte.
      * @param flags the flags to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -94,7 +92,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the stream id, masked through set_stream_id().
+     * @brief Builder chain: sets the stream id, masked through `set_stream_id()`.
      * @param stream_id the stream id to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -107,21 +105,9 @@ public:
     }
 
     /**
-     * @brief Dispatches to the right per-type `validate_*()` based on `m_type`, plus one
-     * cross-cutting check up front: a SENDER building a PUSH_PROMISE must use an even stream id
-     * (server push convention), checked before the switch even runs.
-     * @warning This is the RFC 9113 conformance gate — every frame type has its own stream-id-
-     * zero rule, flag-mask rule, and length rule, and they're all enforced in the private
-     * `validate_*()` methods this fans out to. Skip calling this and you're trusting untrusted
-     * wire data raw, which is a straight L waiting to happen.
-     * @warning No cap, this method has zero call sites anywhere in the codebase as of this
-     * comment pass — grep confirms it. Every private `validate_*()` here has real, correct
-     * logic behind it, but none of it currently runs against real wire input through this
-     * entry point. Wire-format validation may be happening some other way (or not at all)
-     * upstream in the actual receive path — flagging it since that's a genuinely surprising gap
-     * for HTTP/2 framing code to have, not something to quietly assume is fine.
-     * @throws error::http::ConnectionError if a SENDER PUSH_PROMISE has an odd stream id, or if
-     * the dispatched-to validator throws (see each `validate_*()` for its specific rules).
+     * @brief Runs the per-type validator for `m_type`; SENDER PUSH_PROMISE needs an even id.
+     * @warning RFC 9113's conformance gate, and nothing calls it. Verify where validation happens.
+     * @throws error::http::ConnectionError for an odd-id SENDER PUSH_PROMISE or a validator.
      */
     void validate() const
     {
@@ -178,8 +164,7 @@ public:
     }
 
     /**
-     * @brief Confirms the bytes actually read off the wire match this header's declared
-     * `m_length`. Straight sanity check between what the header promised and what showed up.
+     * @brief Checks that the payload bytes read match the declared `m_length`.
      * @param actual_size the number of payload bytes actually present.
      * @throws error::http::ConnectionError if `actual_size` doesn't equal `m_length`.
      */
@@ -200,8 +185,7 @@ public:
     }
 
     /**
-     * @brief Guards against a padding length that's >= the entire frame length — that would
-     * leave zero or negative room for actual payload, which is cooked, not a valid frame.
+     * @brief Rejects a pad length that leaves no room for actual payload.
      * @param actual_size the declared pad length pulled off the wire.
      * @throws error::http::ConnectionError if `actual_size` is not strictly less than `m_length`.
      */
@@ -217,7 +201,7 @@ public:
     }
 
     /**
-     * @brief Checks the END_STREAM flag bit.
+     * @brief Whether END_STREAM is set.
      * @return true if END_STREAM is set on this frame.
      */
     [[nodiscard]] bool is_end_stream() const noexcept
@@ -226,7 +210,7 @@ public:
     }
 
     /**
-     * @brief Checks the PADDED flag bit.
+     * @brief Whether PADDED is set.
      * @return true if PADDED is set on this frame.
      */
     [[nodiscard]] bool is_padded() const noexcept
@@ -235,8 +219,7 @@ public:
     }
 
     /**
-     * @brief Fixed HTTP/2 frame header wire size — always 9 bytes, lowkey doesn't depend on
-     * frame type or payload length at all.
+     * @brief Fixed header wire size; 9 bytes regardless of type or length.
      * @return `HEADER_SIZE` (9).
      */
     [[nodiscard]] constexpr std::size_t get_header_length() const noexcept
@@ -245,8 +228,7 @@ public:
     }
 
     /**
-     * @brief Full on-wire size of this frame — the fixed 9-byte header plus however much payload
-     * it declares. Combines `get_header_length()` and `get_length()`.
+     * @brief Full on-wire size: 9-byte header plus declared payload.
      * @return `get_header_length() + get_length()`.
      */
     [[nodiscard]] std::size_t get_size() const noexcept
@@ -255,7 +237,7 @@ public:
     }
 
     /**
-     * @brief Grabs the declared payload length.
+     * @brief Declared payload length.
      * @return the payload length in bytes.
      */
     [[nodiscard]] const std::uint32_t& get_length() const noexcept
@@ -264,7 +246,7 @@ public:
     }
 
     /**
-     * @brief Grabs the frame type.
+     * @brief The frame type.
      * @return the frame type.
      */
     [[nodiscard]] const types::FrameType& get_type() const noexcept
@@ -273,7 +255,7 @@ public:
     }
 
     /**
-     * @brief Grabs the raw flags byte.
+     * @brief The raw flags byte.
      * @return the flags byte.
      */
     [[nodiscard]] const std::uint8_t& get_flags() const noexcept
@@ -282,7 +264,7 @@ public:
     }
 
     /**
-     * @brief Grabs the stream id.
+     * @brief The stream id.
      * @return the stream id, already masked to 31 bits.
      */
     [[nodiscard]] const std::uint32_t& get_stream_id() const noexcept
@@ -291,8 +273,7 @@ public:
     }
 
     /**
-     * @brief Sets the payload length directly on the member, no validation run here — that's
-     * validate()'s job, not this.
+     * @brief Sets the payload length directly, no validation — that's `validate()`'s job.
      * @param len the length to store.
      */
     void set_length(std::uint32_t len) noexcept
@@ -301,7 +282,7 @@ public:
     }
 
     /**
-     * @brief Sets the frame type directly on the member.
+     * @brief Sets the frame type directly.
      * @param type the type to store.
      */
     void set_type(types::FrameType type) noexcept
@@ -310,7 +291,7 @@ public:
     }
 
     /**
-     * @brief Sets the raw flags byte directly on the member.
+     * @brief Sets the raw flags byte directly.
      * @param flags the flags to store.
      */
     void set_flags(std::uint8_t flags) noexcept
@@ -319,10 +300,8 @@ public:
     }
 
     /**
-     * @brief Sets the stream id, masking off the reserved high bit (RFC 9113 §4.1 — that bit
-     * must be ignored on receipt and MUST NOT be set on send). Whatever you pass in, only the
-     * low 31 bits survive.
-     * @param new_id the raw stream id to store, high bit gets clipped regardless of value.
+     * @brief Sets the stream id, clipping the reserved high bit (RFC 9113 §4.1).
+     * @param new_id the raw stream id to store; only the low 31 bits survive.
      */
     void set_stream_id(std::uint32_t new_id) noexcept
     {
@@ -331,10 +310,8 @@ public:
 
 private:
     /**
-     * @brief Enforces DATA frame rules: never on stream 0, flags limited to
-     * END_STREAM|PADDED, and if PADDED is set there's gotta be at least 1 byte of payload
-     * (the pad-length prefix octet itself needs somewhere to live).
-     * @throws error::http::ConnectionError if stream id is 0 or unexpected flag bits are set.
+     * @brief DATA rules: never stream 0, only END_STREAM|PADDED, PADDED needs a payload byte.
+     * @throws error::http::ConnectionError if the stream id is 0 or flags are unexpected.
      * @throws error::http::ConnectionError if PADDED is set but `m_length` is too short.
      */
     void validate_data() const
@@ -368,16 +345,9 @@ private:
     }
 
     /**
-     * @brief Enforces HEADERS frame rules: never on stream 0, flags limited to
-     * END_STREAM|END_HEADERS|PADDED|PRIORITY, and a minimum length that scales with which of
-     * those optional-field flags are actually set (1 byte for the pad-length prefix if PADDED,
-     * 5 more for the priority fields if PRIORITY).
-     * @warning There's a duplicate padding-too-short check in here copy-pasted straight from
-     * validate_data() — same logic, same error message ("DATA too short for padding") even
-     * though this is the HEADERS validator. Message is misleading but the check itself is
-     * still doing real work, not touching it since this pass is comment-only.
-     * @throws error::http::ConnectionError if stream id is 0, unexpected flags are set, or
-     * `m_length` is below the computed minimum for the flags present.
+     * @brief HEADERS rules: never stream 0, four legal flags, minimum length scales with them.
+     * @warning The padding check is copy-pasted and still says "DATA too short for padding".
+     * @throws error::http::ConnectionError if stream 0, bad flags, or `m_length` below minimum.
      */
     void validate_headers() const
     {
@@ -429,15 +399,9 @@ private:
     }
 
     /**
-     * @brief Enforces PRIORITY frame rules: never on stream 0, zero flags, exactly 5 bytes of
-     * payload (32-bit stream dependency + 8-bit weight).
-     * @note Heads up though — `StreamStateMachine::advance()` over in helper.cppm treats
-     * PRIORITY as a total no-op that doesn't even reach frame handling in practice, and the
-     * connection/stream `receive()` paths in stream.cppm actively reject PRIORITY with a
-     * "deprecated, not supported" error before this validator would ever run on real traffic.
-     * This validation exists but may be effectively dead code on the actual receive path.
-     * @throws error::http::ConnectionError if stream id is 0, flags are nonzero, or length
-     * isn't exactly 5.
+     * @brief PRIORITY rules: never stream 0, zero flags, exactly 5 payload bytes.
+     * @note Likely dead code: both `receive()` overloads reject PRIORITY before validation.
+     * @throws error::http::ConnectionError if stream 0, flags nonzero, or length isn't 5.
      */
     void validate_priority() const
     {
@@ -465,10 +429,8 @@ private:
     }
 
     /**
-     * @brief Enforces RST_STREAM frame rules: never on stream 0, zero flags, exactly 4 bytes
-     * of payload (32-bit error code). Straightforward, no cap.
-     * @throws error::http::ConnectionError if stream id is 0, flags are nonzero, or length
-     * isn't exactly 4.
+     * @brief RST_STREAM rules: never stream 0, zero flags, exactly 4 payload bytes.
+     * @throws error::http::ConnectionError if stream 0, flags nonzero, or length isn't 4.
      */
     void validate_rst_stream() const
     {
@@ -496,12 +458,8 @@ private:
     }
 
     /**
-     * @brief Enforces SETTINGS frame rules: must be on stream 0, only the ACK flag is legal,
-     * and length has to match the flag — an ACK carries zero payload (RFC 9113 §6.5.3, ACK is
-     * empty by definition) while a non-ACK settings frame must be a multiple of 6 bytes (each
-     * setting is a 2-byte id + 4-byte value pair).
-     * @throws error::http::ConnectionError if not on stream 0, an invalid flag bit is set, an
-     * ACK carries payload, or a non-ACK length isn't a multiple of 6.
+     * @brief SETTINGS rules: stream 0 only, ACK flag only, length 0 for ACK or a multiple of 6.
+     * @throws error::http::ConnectionError if off stream 0, bad flags, or a bad ACK/payload length.
      */
     void validate_settings() const
     {
@@ -538,13 +496,9 @@ private:
     }
 
     /**
-     * @brief Enforces PUSH_PROMISE frame rules — and they're role-split. As a RECEIVER (i.e.
-     * server side, since only servers push), getting a PUSH_PROMISE at all is an automatic
-     * PROTOCOL_ERROR — clients don't push. As a SENDER, the usual deal applies: never on
-     * stream 0, flags limited to END_HEADERS|PADDED.
+     * @brief PUSH_PROMISE rules, role-split: a RECEIVER always rejects; a SENDER checks the rest.
      * @throws error::http::ConnectionError unconditionally if `Role` is RECEIVER.
-     * @throws error::http::ConnectionError if `Role` is SENDER and stream id is 0 or unexpected
-     * flags are set.
+     * @throws error::http::ConnectionError for SENDER with stream 0 or unexpected flags.
      */
     void validate_push_promise() const
     {
@@ -562,8 +516,7 @@ private:
                     "PUSH_PROMISE on stream 0"
                 );
             }
-            if ((m_flags & ~(types::Flags::END_HEADERS | types::Flags::PADDED)) !=
-                0) {
+            if ((m_flags & ~(types::Flags::END_HEADERS | types::Flags::PADDED)) != 0) {
                 throw error::http::ConnectionError(
                     error::http::Http2ErrorCode::PROTOCOL_ERROR,
                     "Invalid flags for PUSH_PROMISE",
@@ -574,10 +527,8 @@ private:
     }
 
     /**
-     * @brief Enforces PING frame rules: must be on stream 0, only the ACK flag is legal, and
-     * length is always exactly 8 bytes (opaque payload echoed back on ACK).
-     * @throws error::http::ConnectionError if not on stream 0, an invalid flag bit is set, or
-     * length isn't exactly 8.
+     * @brief PING rules: stream 0 only, ACK flag only, exactly 8 payload bytes.
+     * @throws error::http::ConnectionError if off stream 0, bad flags, or length isn't 8.
      */
     void validate_ping() const
     {
@@ -605,11 +556,9 @@ private:
     }
 
     /**
-     * @brief Enforces GOAWAY frame rules: must be on stream 0, zero flags, minimum 8 bytes
-     * (32-bit last-stream-id + 32-bit error code — debug data past that is optional and
-     * variable length, ngl, hence the "at least" instead of "exactly").
-     * @throws error::http::ConnectionError if not on stream 0, flags are nonzero, or length is
-     * under 8.
+     * @brief GOAWAY rules: stream 0 only, zero flags, at least 8 payload bytes.
+     * @note Debug data past the first 8 bytes is optional, hence "at least".
+     * @throws error::http::ConnectionError if off stream 0, flags nonzero, or length under 8.
      */
     void validate_goaway() const
     {
@@ -636,14 +585,9 @@ private:
     }
 
     /**
-     * @brief Enforces WINDOW_UPDATE frame rules: zero flags, exactly 4 bytes (32-bit
-     * increment). Legal on stream 0 (connection-level) or any stream, so there's no stream-id-
-     * zero rejection here unlike most of its siblings.
-     * @note The error's `last_stream_id` gets set to `MAX_CONNECTED_STREAMS` when this frame is
-     * itself connection-level (stream 0) — since there's no "offending stream" to point at, it
-     * falls back to the max possible id instead of 0, so downstream GOAWAY handling doesn't
-     * misread it as "abort everything from stream 0 onward."
-     * @throws error::http::ConnectionError if flags are nonzero or length isn't exactly 4.
+     * @brief WINDOW_UPDATE rules: zero flags, exactly 4 payload bytes; stream 0 is legal.
+     * @note A connection-level error reports `MAX_CONNECTED_STREAMS` as the last stream id.
+     * @throws error::http::ConnectionError if flags are nonzero or length isn't 4.
      */
     void validate_window_update() const
     {
@@ -670,10 +614,8 @@ private:
     }
 
     /**
-     * @brief Enforces CONTINUATION frame rules: never on stream 0, flags limited to
-     * END_HEADERS only — no END_STREAM/PADDED/PRIORITY here since those belong to the HEADERS
-     * frame that started the block.
-     * @throws error::http::ConnectionError if stream id is 0 or unexpected flags are set.
+     * @brief CONTINUATION rules: never stream 0, END_HEADERS is the only legal flag.
+     * @throws error::http::ConnectionError if the stream id is 0 or flags are unexpected.
      */
     void validate_continuation() const
     {
@@ -705,10 +647,8 @@ class ReadFrameHeaderAdaptor : public std::ranges::range_adaptor_closure<ReadFra
 {
 public:
     /**
-     * @brief Range adaptor closure ctor — just stashes the locally-configured max frame size so
-     * operator() can reject oversized incoming frames against it.
-     * @param max_frame_size the local SETTINGS_MAX_FRAME_SIZE, incoming frame length gets
-     * checked against this.
+     * @brief Stores the local max frame size so `operator()` can reject oversized frames.
+     * @param max_frame_size the local SETTINGS_MAX_FRAME_SIZE, checked against incoming lengths.
      */
     explicit constexpr ReadFrameHeaderAdaptor(std::uint32_t max_frame_size) :
         m_max_frame_size{max_frame_size}
@@ -716,16 +656,12 @@ public:
     }
 
     /**
-     * @brief Parses the fixed 9-byte HTTP/2 frame header (length, type, flags, stream id) off
-     * the front of `data`, big-endian, per RFC 9113 §4.1 wire layout.
-     * @warning Doesn't consume/advance `data` itself — this just reads and returns, caller's on
-     * the hook for advancing the underlying reader past the 9 bytes (see how session.cppm's
-     * `receive_header()` chains this into `AdvanceReaderAdaptor` right after).
+     * @brief Parses the fixed 9-byte header off `data`, big-endian per RFC 9113 §4.1.
+     * @warning Doesn't advance `data`; the caller must consume the 9 bytes afterwards.
      * @tparam R a viewable range of bytes to read the header from.
      * @param data the range to parse — needs at least `HEADER_SIZE` (9) bytes available.
      * @return the parsed header, stream id already masked to 31 bits.
-     * @throws error::http::ConnectionError if `data` is shorter than `HEADER_SIZE`, or if the
-     * declared length exceeds `m_max_frame_size`.
+     * @throws error::http::ConnectionError if `data` is short or the length is too large.
      */
     template<std::ranges::viewable_range R>
     FrameHeader<types::FrameRole::RECEIVER> operator()(R&& data) const
@@ -741,8 +677,8 @@ public:
         }
 
         // First 3 bytes are the payload length.
-        std::uint32_t len =
-            range | std::views::take(3) | io::shared_codec::endian::ReadBigEndianAdaptor<std::uint32_t>{};
+        std::uint32_t len = range | std::views::take(3) |
+                            io::shared_codec::endian::ReadBigEndianAdaptor<std::uint32_t>{};
 
         // Reject up front if the peer's declaring a frame bigger than we're willing to accept.
         if (len > m_max_frame_size) {
@@ -782,8 +718,9 @@ public:
                      io::shared_codec::endian::ReadBigEndianAdaptor<std::uint8_t>{};
 
         // Last 4 bytes are the stream id — mask off the reserved high bit same as everywhere else.
-        std::uint32_t id = 0x7F'FF'FF'FFU & (range | std::views::drop(5) | std::views::take(4) |
-                                             io::shared_codec::endian::ReadBigEndianAdaptor<std::uint32_t>{});
+        std::uint32_t id =
+            0x7F'FF'FF'FFU & (range | std::views::drop(5) | std::views::take(4) |
+                              io::shared_codec::endian::ReadBigEndianAdaptor<std::uint32_t>{});
 
         return {len, type, flags, id};
     }
@@ -801,12 +738,14 @@ private:
 //     template <std::ranges::viewable_range R>
 //     constexpr auto operator()(R &&range) const {
 //         return std::forward<R>(range) |
-//                (io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{m_header.get_length()} |
-//                std::views::take(3)) |
+//                (io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{m_header.get_length()}
+//                | std::views::take(3)) |
 //                io::shared_codec::endian::WriteBigEndianAdaptor<std::uint8_t>{std::to_underlying(m_header.get_type())}
-//                | io::shared_codec::endian::WriteBigEndianAdaptor<std::uint8_t>{m_header.get_flags()} |
-//                io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{m_header.get_stream_id() &
-//                0x7FFFFFFF};
+//                |
+//                io::shared_codec::endian::WriteBigEndianAdaptor<std::uint8_t>{m_header.get_flags()}
+//                |
+//                io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{m_header.get_stream_id()
+//                & 0x7FFFFFFF};
 //     }
 //
 //     FrameHeader<types::FrameRole::SENDER> m_header;
@@ -818,12 +757,11 @@ class FrameHeaderClosureAdaptor :
 {
 public:
     /**
-     * @brief Range adaptor closure ctor — stashes the four header fields to write, masking the
-     * stream id up front, lowkey saving operator() from redoing it later.
+     * @brief Stores the four header fields to write, masking the stream id up front.
      * @param length the payload length to encode.
      * @param type the frame type to encode.
      * @param flags the flags byte to encode.
-     * @param stream_id the stream id to encode, masked to 31 bits right here in the ctor.
+     * @param stream_id the stream id to encode, masked to 31 bits here.
      */
     explicit constexpr FrameHeaderClosureAdaptor(
         std::uint32_t length,
@@ -839,8 +777,7 @@ public:
     }
 
     /**
-     * @brief Writes the 9-byte HTTP/2 frame header onto the end of `range`, big-endian, per RFC
-     * 9113 §4.1 — length (3 bytes), type (1), flags (1), stream id (4, masked).
+     * @brief Appends the 9-byte header to `range`, big-endian per RFC 9113 §4.1.
      * @tparam R a viewable range this appends the header bytes onto.
      * @param range the range to append the encoded header onto.
      * @return the range with the 9 header bytes appended.
@@ -851,7 +788,9 @@ public:
         return std::forward<R>(range) |
                (io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{m_length} |
                 std::views::drop(1)) |
-               io::shared_codec::endian::WriteBigEndianAdaptor<std::uint8_t>{std::to_underlying(m_type)} |
+               io::shared_codec::endian::WriteBigEndianAdaptor<std::uint8_t>{
+                   std::to_underlying(m_type)
+               } |
                io::shared_codec::endian::WriteBigEndianAdaptor<std::uint8_t>{m_flags} |
                io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{m_clean_stream_id};
     }
@@ -867,18 +806,13 @@ class WriteFrameClosureAdapter : public std::ranges::range_adaptor_closure<Write
 {
 public:
     /**
-     * @brief Range adaptor closure ctor — stashes everything needed to chunk a payload into
-     * max-frame-size slices and prepend a header onto each one.
+     * @brief Stores everything needed to chunk a payload and head each slice.
      * @param stream_id the stream id every emitted frame header carries.
-     * @param type the frame type for the first chunk — HEADERS chunks past the first
-     * automatically flip to CONTINUATION in operator(), everything else keeps this type as-is.
-     * @param flags base flags applied to every chunk before the last-chunk logic layers on
-     * END_HEADERS/END_STREAM.
+     * @param type the frame type; HEADERS chunks past the first flip to CONTINUATION.
+     * @param flags base flags applied to every chunk.
      * @param max_frame_size the slice size each payload chunk gets capped to.
-     * @param end_stream_after_data when true, suppresses auto-setting END_STREAM on the last
-     * DATA chunk — for when a separate empty DATA frame is going to carry END_STREAM instead.
-     * @param no_data when true and `type` is HEADERS, also sets END_STREAM on the last HEADERS/
-     * CONTINUATION chunk — for header-only responses/requests with no body at all.
+     * @param end_stream_after_data true to suppress auto END_STREAM on the last DATA chunk.
+     * @param no_data true and `type` is HEADERS: END_STREAM goes on the last HEADERS chunk.
      */
     explicit constexpr WriteFrameClosureAdapter(
         std::uint32_t stream_id,
@@ -898,18 +832,11 @@ public:
     }
 
     /**
-     * @brief Chunks `range` into `m_max_frame_size`-sized slices and writes a framed HTTP/2
-     * frame (header + payload) for each one — this is the workhorse that turns a raw byte
-     * range into wire-ready frames, HEADERS/CONTINUATION splitting and END_HEADERS/END_STREAM
-     * flag placement all handled per chunk.
-     * @warning Empty input still produces exactly one frame (an empty DATA or HEADERS frame),
-     * never zero frames — `total_chunks` is clamped to at least 1 specifically so an empty
-     * body/header-block still gets a frame with END_STREAM/END_HEADERS set on it. Skip that
-     * clamp and the peer never sees stream closure, that's an L for the whole exchange.
+     * @brief Chunks `range` and emits a framed HTTP/2 frame per slice.
+     * @warning Empty input still yields one frame; without that clamp the stream never closes.
      * @tparam R a viewable range of bytes to chunk and frame.
      * @param range the payload bytes to split across one or more frames.
-     * @return a lazily-joined view of every emitted frame's bytes (headers + chunk payload,
-     * back to back).
+     * @return a lazily joined view of every emitted frame's bytes.
      */
     template<std::ranges::viewable_range R>
     auto operator()(R&& range) const
@@ -994,27 +921,24 @@ private:
     bool m_no_data;
 };
 
-class ReadWindowIncrementAdaptor : public std::ranges::range_adaptor_closure<ReadWindowIncrementAdaptor>
+class ReadWindowIncrementAdaptor :
+    public std::ranges::range_adaptor_closure<ReadWindowIncrementAdaptor>
 {
-    public:
+public:
     /**
-     * @brief Reads the 4-byte big-endian increment off a WINDOW_UPDATE payload, masking off
-     * the reserved high bit same as stream ids get (RFC 9113 §6.9 — that bit's reserved, MUST
-     * be ignored on receipt).
+     * @brief Reads the 4-byte increment, masking the reserved high bit (RFC 9113 §6.9).
      * @tparam R a viewable range of at least 4 bytes.
      * @param range the WINDOW_UPDATE payload to read from.
      * @return the window increment, masked to 31 bits.
-     * @throws error::http::ConnectionError if the decoded increment is zero — a zero increment
-     * is explicitly illegal per spec, would mean "don't actually update the window" which
-     * makes no sense for this frame type.
+     * @throws error::http::ConnectionError if the increment is zero, which the spec forbids.
      */
     template<std::ranges::viewable_range R>
     std::uint32_t operator()(R&& range) const
     {
         // Decode the 4-byte increment, masking off the reserved high bit same as stream ids.
-        std::uint32_t inc =
-            (std::forward<R>(range) | std::views::take(4) | io::shared_codec::endian::ReadBigEndianAdaptor{}) &
-            0x7F'FF'FF'FF;
+        std::uint32_t inc = (std::forward<R>(range) | std::views::take(4) |
+                             io::shared_codec::endian::ReadBigEndianAdaptor{}) &
+                            0x7F'FF'FF'FF;
 
         // A zero increment is explicitly illegal per spec — "don't actually update the window"
         // makes no sense for this frame type.
@@ -1034,13 +958,12 @@ class FrameBuilder
 {
 public:
     /**
-     * @brief Default ctor — type defaults to DATA, everything else zeroed. Not a real frame yet,
-     * lowkey just the builder's starting state.
+     * @brief Zeroed builder: type DATA, no payload. Not a frame yet.
      */
     FrameBuilder() = default;
 
     /**
-     * @brief Builder chain — sets the frame type.
+     * @brief Builder chain: sets the frame type.
      * @param type the type to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -1053,7 +976,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the raw flags byte.
+     * @brief Builder chain: sets the raw flags byte.
      * @param flags the flags to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -1066,8 +989,8 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the stream id, masking off the reserved high bit inline.
-     * @param stream_id the stream id to set, high bit gets clipped regardless of value.
+     * @brief Builder chain: sets the stream id, clipping the reserved high bit.
+     * @param stream_id the stream id to set; only the low 31 bits survive.
      * @return `*this`, moved, so the chain keeps going.
      */
     FrameBuilder&& add_stream_id(std::uint32_t stream_id) && noexcept
@@ -1079,8 +1002,8 @@ public:
     }
 
     /**
-     * @brief Builder chain — appends bytes onto the payload. Can be called more than once,
-     * each call just tacks more bytes on the end, doesn't replace what's already there.
+     * @brief Builder chain: appends bytes onto the payload; repeat calls keep appending.
+     * @warning `noexcept`, but `append_range` can throw `std::bad_alloc`; kept as-is for now.
      * @tparam R a forward range whose value type is `std::byte`.
      * @param payload the bytes to append.
      * @return `*this`, moved, so the chain keeps going.
@@ -1098,8 +1021,7 @@ public:
     }
 
     /**
-     * @brief Terminal builder call — closes out the chain, no extra logic, just hands back the
-     * finished builder.
+     * @brief Terminal builder call: hands back the finished builder, no extra logic.
      * @return `*this`, moved out to the caller as the finished builder.
      */
     FrameBuilder&& build() &&
@@ -1109,8 +1031,8 @@ public:
     }
 
     /**
-     * @brief In-place (lvalue) version of add_payload() — appends more bytes onto an existing
-     * builder instead of chaining through a moved rvalue.
+     * @brief Lvalue `add_payload()`: appends bytes onto an existing builder in place.
+     * @warning `noexcept`, but `append_range` can throw `std::bad_alloc`.
      * @tparam R a forward range whose value type is `std::byte`.
      * @param payload the bytes to append.
      */
@@ -1123,8 +1045,7 @@ public:
     }
 
     /**
-     * @brief Total wire size this frame will take up once framed — header plus payload. Simple
-     * math, bet.
+     * @brief Total wire size: header plus payload.
      * @return `HEADER_SIZE` (9) plus the current payload size.
      */
     [[nodiscard]] std::size_t get_size() const noexcept
@@ -1133,7 +1054,7 @@ public:
     }
 
     /**
-     * @brief Grabs a read-only view over the accumulated payload bytes.
+     * @brief Read-only view over the accumulated payload bytes.
      * @return the payload bytes.
      */
     [[nodiscard]] std::span<const std::byte> get_payload() const noexcept
@@ -1142,7 +1063,7 @@ public:
     }
 
     /**
-     * @brief Grabs the payload length.
+     * @brief The payload length.
      * @return the current payload size in bytes.
      */
     [[nodiscard]] std::size_t get_length() const noexcept
@@ -1151,7 +1072,7 @@ public:
     }
 
     /**
-     * @brief Grabs the frame type.
+     * @brief The frame type.
      * @return the frame type.
      */
     [[nodiscard]] types::FrameType get_type() const noexcept
@@ -1160,7 +1081,7 @@ public:
     }
 
     /**
-     * @brief Grabs the raw flags byte.
+     * @brief The raw flags byte.
      * @return the flags byte.
      */
     [[nodiscard]] std::uint8_t get_flags() const noexcept
@@ -1169,7 +1090,7 @@ public:
     }
 
     /**
-     * @brief Grabs the stream id.
+     * @brief The stream id.
      * @return the stream id, already masked to 31 bits.
      */
     [[nodiscard]] std::uint32_t get_stream_id() const noexcept
@@ -1188,12 +1109,11 @@ class WriteFrameBuilderAdaptor : public std::ranges::range_adaptor_closure<Write
 {
 public:
     /**
-     * @brief Range adaptor closure ctor — takes ownership of a completed `FrameBuilder` and
-     * the chunking config needed to frame it.
+     * @brief Takes ownership of a finished `FrameBuilder` plus its chunking config.
      * @param frame the finished builder to encode. Taken by value, moved in.
      * @param max_frame_size the slice size the builder's payload gets chunked to.
-     * @param end_stream_after_data forwarded straight through to `WriteFrameClosureAdapter`.
-     * @param no_data forwarded straight through to `WriteFrameClosureAdapter`.
+     * @param end_stream_after_data forwarded to `WriteFrameClosureAdapter`.
+     * @param no_data forwarded to `WriteFrameClosureAdapter`.
      */
     explicit constexpr WriteFrameBuilderAdaptor(
         FrameBuilder<types::FrameRole::SENDER> frame,
@@ -1209,8 +1129,7 @@ public:
     }
 
     /**
-     * @brief Concats `range` with the fully-framed bytes of `m_frame`'s payload (chunked and
-     * headered via `WriteFrameClosureAdapter`).
+     * @brief Concatenates `range` with the framed bytes of `m_frame`'s payload.
      * @tparam R a viewable range this appends the encoded frame bytes onto.
      * @param range the range to append the encoded frame onto.
      * @return `range` followed by the encoded frame bytes, lazily joined.
@@ -1232,8 +1151,7 @@ public:
     }
 
     /**
-     * @brief No-arg convenience overload — same as calling operator() on an empty byte range.
-     * Handy motion for kicking off a frame write when there's nothing to prepend it onto yet.
+     * @brief No-arg overload: same as calling `operator()` on an empty byte range.
      * @return the encoded frame bytes, standalone.
      */
     auto operator()() const

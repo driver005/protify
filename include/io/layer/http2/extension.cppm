@@ -3,23 +3,18 @@ export module io_layer_http2:extension;
 import std;
 import interfaces;
 import :settings;
+
 export namespace io::layer::http2 {
 
 /**
- * @brief Extra functionality bolted onto the HTTP/2 handler (`Session`). A `Session` holds any
- * number of these and calls their virtual hooks on every operation it performs — connection
- * lifecycle, settings, ping, window updates, stream lifecycle, headers, requests/responses,
- * data, and unknown frames. Hooks are pure observe/intercept points: an extension reacts to
- * what it's handed, and the only "action" it can take is mutating a reference passed in (e.g.
- * adding vendor setting ids to the outgoing `Settings` in `on_local_settings`). Extensions do
- * NOT own a write-back channel and do NOT take over streams. Every hook defaults to an inert
- * no-op, so an extension overrides only the ones it needs; `name()` is the sole pure virtual.
+ * @brief Extra behaviour bolted onto `Session`, driven by virtual hooks on each operation.
+ * @note Hooks observe or mutate a reference; no hook writes frames or owns a stream.
  */
 class IHttpExtension
 {
 public:
     /**
-     * @brief Virtual dtor so concrete extensions clean up right through the base pointer.
+     * @brief Virtual dtor so concrete extensions clean up through the base pointer.
      */
     virtual ~IHttpExtension() = default;
     IHttpExtension() = default;
@@ -49,8 +44,7 @@ public:
 
     /**
      * @brief A PING frame was received.
-     * @param is_ack true if it was a PING ACK (reply to our own ping), false if the peer is
-     * pinging us.
+     * @param is_ack true if it was a PING ACK, false if the peer is pinging us.
      */
     virtual void on_ping(bool is_ack) {}
 
@@ -67,17 +61,13 @@ public:
     virtual void on_settings_ack() {}
 
     /**
-     * @brief The local SETTINGS are about to be sent (handshake). The extension may add its own
-     * vendor/extension setting ids by mutating `local` (e.g.
-     * `local.add_local_setting_override(0x8, 1)` for RFC 8441).
-     * @param local the outgoing local settings to (optionally) mutate before they're
-     * serialized.
+     * @brief The local SETTINGS are about to be sent; mutate `local` to add vendor ids.
+     * @param local the outgoing local settings to (optionally) mutate before serialization.
      */
     virtual void on_local_settings(Settings& local) {}
 
     /**
-     * @brief The peer's SETTINGS were received and applied — observe (including vendor ids via
-     * `remote.get_vendor_settings()`).
+     * @brief The peer's SETTINGS were received and applied; vendor ids visible here.
      * @param remote the peer's just-applied settings.
      */
     virtual void on_remote_settings(const Settings& remote) {}
@@ -106,9 +96,8 @@ public:
     // ── Headers / requests / responses (delivered decoded) ──────────────────
 
     /**
-     * @brief One header field was decoded onto a stream's request/trailers. Fired per field
-     * after the HEADERS block finishes decoding (HPACK is a shared, stateful codec, so
-     * extensions can't decode raw header bytes themselves — they get the decoded fields).
+     * @brief One decoded header field arrived on a stream's request/trailers.
+     * @note Fields arrive post-HPACK; the codec is shared stateful, so nobody decodes raw bytes.
      * @param stream_id the stream the field belongs to.
      * @param name the header field name.
      * @param value the header field value.
@@ -119,8 +108,7 @@ public:
     }
 
     /**
-     * @brief A stream's first HEADERS block finished decoding into a request (server side; on
-     * the client, an incoming response decodes here too — the codec is request-wired).
+     * @brief A HEADERS block finished decoding into a request (client responses land here too).
      * @param stream_id the stream the request arrived on.
      * @param request the decoded request.
      */
@@ -152,12 +140,12 @@ public:
     // ── Raw frames ──────────────────────────────────────────────────────────
 
     /**
-     * @brief A frame the core doesn't turn into headers finished being read — DATA frames and
-     * any unknown/custom frame type (RFC 9113 §4.1 ignore-and-discard). Raw payload bytes.
+     * @brief A frame the core doesn't decode into headers finished being read (DATA or unknown).
+     * @warning `payload` only lives for the duration of this call — copy it or lose it.
      * @param stream_id the stream the frame arrived on (0 for connection-level).
      * @param type the raw wire frame-type byte.
      * @param flags the frame's flag byte.
-     * @param payload the raw frame payload — only valid for the duration of this call.
+     * @param payload the raw frame payload, valid only during this call.
      * @param end_stream true if the frame carried END_STREAM.
      */
     virtual void on_frame_complete(
@@ -172,18 +160,15 @@ public:
 };
 
 /**
- * @brief Holds every registered `IHttpExtension` for one process — a plain fan-out container,
- * instance-owned by `congelado::heart::AppContext` and threaded by reference into `Session`.
- * The handler (`Session`/`Stream`/`Handshake`) iterates `get_extensions()` and calls the hooks
- * itself; the registry keeps no dispatch logic of its own. Empty registry (no extension plugin
- * configured) ⇒ every hook loop is a zero-iteration no-op, identical to the pre-extension path.
+ * @brief Holds every registered `IHttpExtension` for one process: a fan-out box with no opinions.
+ * @note No dispatch logic here; callers iterate. An empty registry makes fan-out a no-op.
  */
 class HttpExtensionRegistry
 {
 public:
     /**
      * @brief Registers an extension so it starts receiving hook calls.
-     * @note No-op if `extension` is null. Once registered there's no unregister.
+     * @note No-op if `extension` is null. There is no unregister.
      * @param extension the extension instance to add.
      */
     void add_extension(std::shared_ptr<IHttpExtension> extension)
@@ -194,7 +179,7 @@ public:
     }
 
     /**
-     * @brief Checks whether any extension is registered.
+     * @brief Whether any extension is registered.
      * @return true if at least one extension is registered.
      */
     [[nodiscard]] bool has_extensions() const noexcept
@@ -203,7 +188,7 @@ public:
     }
 
     /**
-     * @brief Gets every registered extension, in registration order.
+     * @brief Every registered extension, in registration order.
      * @return the registered extensions.
      */
     [[nodiscard]] const std::vector<std::shared_ptr<IHttpExtension>>&
@@ -213,10 +198,7 @@ public:
     }
 
     /**
-     * @brief Invokes `fn` on every registered extension, in registration order — the single
-     * fan-out primitive the handler uses to fire a hook, e.g.
-     * `registry.for_each([&](auto &e){ e->on_stream_open(id); })`. Zero iterations (hence a
-     * no-op) when nothing is registered.
+     * @brief Runs `fn` on every extension, in registration order; zero iterations if none.
      * @tparam Fn a callable taking the registered `std::shared_ptr<IHttpExtension>` (by ref).
      * @param fn the functor to run against each extension.
      */
@@ -233,4 +215,3 @@ private:
 };
 
 } // namespace io::layer::http2
-

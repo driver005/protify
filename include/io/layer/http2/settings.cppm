@@ -14,6 +14,7 @@ import shared;
 import telemetry;
 import :consts;
 import :frame;
+
 export namespace io::layer::http2 {
 
 enum class SettingsState : std::uint8_t
@@ -28,12 +29,11 @@ enum class SettingsState : std::uint8_t
 template<>
 class std::formatter<io::layer::http2::SettingsState>
 {
-    public:
+public:
     /**
-     * @brief No-op format-spec parser — this formatter doesn't support any `{:...}` spec
-     * options, just accepts whatever's there and moves on.
+     * @brief Accepts any format spec and consumes none of it.
      * @param ctx the parse context.
-     * @return an iterator right at the start of `ctx`, unmoved — no spec characters consumed.
+     * @return an iterator at the start of `ctx`, unmoved — no spec characters consumed.
      */
     static constexpr auto parse(std::format_parse_context& ctx)
     {
@@ -41,9 +41,7 @@ class std::formatter<io::layer::http2::SettingsState>
     }
 
     /**
-     * @brief Formats a `SettingsState` as its enumerator name (`"UNACKNOWLEDGED"` etc), falling
-     * back to `"UNKNOWN"` for anything the switch doesn't recognize — lowkey future-proofing
-     * against the enum growing without this formatter keeping up.
+     * @brief Formats a `SettingsState` as its enumerator name, or `"UNKNOWN"` if it grew legs.
      * @tparam FormatContext the format context type, deduced per `std::format` call site.
      * @param state the state to format.
      * @param ctx the format context to write into.
@@ -76,10 +74,8 @@ class Settings
 {
 public:
     /**
-     * @brief Builds a settings set at RFC 9113 spec defaults — 4096-byte header table, push
-     * enabled, 100 max concurrent streams (RFC says "initially infinite" but 100's the
-     * practical cap advertised here, bet), 65535 initial window, minimum 16384 frame size,
-     * unlimited header list size.
+     * @brief Builds a settings set at RFC 9113 defaults: 4096 table, push on, 100 streams.
+     * @note Max header list size starts unlimited (`uint32` max), not a spec default.
      */
     explicit Settings() :
         m_max_header_list_size{std::numeric_limits<std::uint32_t>::max()}
@@ -88,18 +84,11 @@ public:
     }
 
     /**
-     * @brief Applies one decoded SETTINGS id/value pair to the matching member, with
-     * per-setting validation where the spec demands it (ENABLE_PUSH must be 0/1,
-     * INITIAL_WINDOW_SIZE capped at 2^31-1, MAX_FRAME_SIZE bounded to [16384, 2^24-1]).
-     * @note Unknown setting ids (anything not 0x1–0x6) are RFC 9113 §6.5.2 spec-legal — they
-     * MUST be ignored for negotiation purposes, not rejected — but are recorded into
-     * `m_vendor_settings` so an `IHttpExtension` can still react to a vendor id (e.g.
-     * RFC 8441's `SETTINGS_ENABLE_CONNECT_PROTOCOL = 0x8`) instead of it vanishing outright.
+     * @brief Applies one decoded id/value pair, validating the three settings that need it.
+     * @note Unknown ids are spec-legal and recorded in `m_vendor_settings` for extension hooks.
      * @param setting_id the setting id (0x1 through 0x6 are recognized).
      * @param value the setting value to apply.
-     * @throws error::http::ConnectionError if ENABLE_PUSH isn't 0 or 1, INITIAL_WINDOW_SIZE
-     * exceeds `MAX_INITIAL_WINDOW_SIZE`, or MAX_FRAME_SIZE is outside `[MIN_FRAME_SIZE,
-     * MAX_FRAME_SIZE]`.
+     * @throws error::http::ConnectionError for a bad ENABLE_PUSH, window, or frame size.
      */
     void apply(std::uint16_t setting_id, std::uint32_t value)
     {
@@ -178,13 +167,9 @@ public:
     }
 
     /**
-     * @brief Copies the six negotiable SETTINGS fields (header table size, enable push, max
-     * concurrent streams, initial window size, max frame size, max header list size) from
-     * `other` onto `*this`. Deliberately leaves `m_state`, `m_last_stream_id`,
-     * `m_ping_tracker`, and `m_delta_window_on_settings` untouched — those track connection
-     * lifecycle, not wire-negotiated values, and must survive across repeated SETTINGS
-     * exchanges.
-     * @param other the decoded settings to copy the six negotiable fields from.
+     * @brief Copies the six negotiable fields (and vendor ids) from `other`.
+     * @note Leaves state, last stream id, ping tracker, and window delta alone on purpose.
+     * @param other the decoded settings to copy the negotiated fields from.
      */
     void apply_all(const Settings& other)
     {
@@ -202,10 +187,7 @@ public:
     }
 
     /**
-     * @brief Registers one vendor/extension setting id/value pair on this settings instance.
-     * On the outgoing (local) instance an extension calls this from `on_local_settings()` to
-     * advertise a vendor id (e.g. RFC 8441's `SETTINGS_ENABLE_CONNECT_PROTOCOL = 0x8`);
-     * `WriteSettingsAdaptor` emits it after the six spec fields.
+     * @brief Attaches a vendor setting id/value for `WriteSettingsAdaptor` to emit.
      * @param setting_id the vendor/extension setting id.
      * @param value the value for it.
      */
@@ -217,12 +199,7 @@ public:
     }
 
     /**
-     * @brief Grabs every vendor/extension setting id/value pair attached to this instance —
-     * one list serving both directions since no single `Settings` instance is ever both: on a
-     * decoded remote instance it holds the ids `apply()` didn't recognize (ids outside
-     * 0x1-0x6), on the local instance it holds `add_local_setting_override()` entries.
-     * `on_remote_settings` reads it on the remote side; `WriteSettingsAdaptor` reads it on the
-     * local side.
+     * @brief Every vendor id/value pair on this instance: overrides locally, unknown ids remotely.
      * @return the vendor id/value pairs on this instance.
      */
     [[nodiscard]] std::span<const std::pair<std::uint16_t, std::uint32_t>>
@@ -232,8 +209,7 @@ public:
     }
 
     /**
-     * @brief Static factory — builds a bare SETTINGS frame with the ACK flag set and an empty
-     * payload, the standard reply motion for an incoming non-ACK SETTINGS frame.
+     * @brief Builds a bare SETTINGS frame with ACK set and an empty payload.
      * @return a ready-to-send SETTINGS ACK frame.
      */
     static FrameBuilder<types::FrameRole::SENDER> generate_ack()
@@ -247,8 +223,7 @@ public:
     }
 
     /**
-     * @brief Sets the last stream id — used to record the GOAWAY threshold the remote peer has
-     * advertised.
+     * @brief Records the last stream id, e.g. the GOAWAY threshold the peer advertised.
      * @param stream_id the stream id to store.
      */
     void set_last_stream_id(const std::uint32_t& stream_id) noexcept
@@ -259,10 +234,9 @@ public:
     }
 
     /**
-     * @brief Records the pending send-window delta produced by an INITIAL_WINDOW_SIZE change,
-     * to be applied to every open stream once the SETTINGS frame carrying it gets acknowledged
-     * (see `Session::receive()`).
-     * @param delta the signed window delta to store — can be negative if the window shrank.
+     * @brief Stores the pending send-window delta from an INITIAL_WINDOW_SIZE change.
+     * @note Applied to every open stream once the carrying SETTINGS frame is ACKed.
+     * @param delta the signed window delta to store — negative if the window shrank.
      */
     void set_delta_window_on_settings(const std::int32_t& delta) noexcept
     {
@@ -283,11 +257,8 @@ public:
     }
 
     /**
-     * @brief Advances and returns the next stream id tracked by this settings instance,
-     * bumping by 2 to stay on the same parity.
-     * @note Distinct from `Session::next_client_stream()`, don't get it twisted — this is a
-     * lower-level id-bumping primitive on `Settings` itself, not the session's actual
-     * stream-creation path for outgoing client requests.
+     * @brief Bumps and returns the next stream id, stepping by 2 to keep parity.
+     * @note Not `Session::next_client_stream()`; this is the low-level id bumper only.
      * @return the newly bumped stream id.
      */
     std::uint32_t next_stream_id() noexcept
@@ -298,8 +269,7 @@ public:
     }
 
     /**
-     * @brief Checks whether the settings exchange has fully completed (peer's SETTINGS was
-     * ACKed and window deltas applied).
+     * @brief Whether the settings exchange is fully done.
      * @return true if state is IMPLEMENTED.
      */
     [[nodiscard]] bool is_finished() const noexcept
@@ -308,8 +278,7 @@ public:
     }
 
     /**
-     * @brief Checks whether the peer's SETTINGS has been ACKed but not yet fully implemented
-     * (window deltas not yet propagated to streams).
+     * @brief Whether the peer's SETTINGS is ACKed but window deltas are still pending.
      * @return true if state is ACKNOWLEDGED.
      */
     [[nodiscard]] bool is_acknowledged() const noexcept
@@ -318,7 +287,7 @@ public:
     }
 
     /**
-     * @brief Grabs SETTINGS_HEADER_TABLE_SIZE.
+     * @brief Returns SETTINGS_HEADER_TABLE_SIZE.
      * @return the HPACK dynamic table size this side is willing to use.
      */
     [[nodiscard]] const std::uint32_t& get_header_table_size() const noexcept
@@ -327,7 +296,7 @@ public:
     }
 
     /**
-     * @brief Grabs SETTINGS_ENABLE_PUSH.
+     * @brief Returns SETTINGS_ENABLE_PUSH.
      * @return true if server push is enabled.
      */
     [[nodiscard]] const bool& get_enable_push() const noexcept
@@ -336,7 +305,7 @@ public:
     }
 
     /**
-     * @brief Grabs SETTINGS_MAX_CONCURRENT_STREAMS.
+     * @brief Returns SETTINGS_MAX_CONCURRENT_STREAMS.
      * @return the max number of streams the remote may open simultaneously.
      */
     [[nodiscard]] const std::uint32_t& get_max_concurrent_streams() const noexcept
@@ -345,7 +314,7 @@ public:
     }
 
     /**
-     * @brief Grabs SETTINGS_INITIAL_WINDOW_SIZE.
+     * @brief Returns SETTINGS_INITIAL_WINDOW_SIZE.
      * @return the initial flow-control window for new streams.
      */
     [[nodiscard]] const std::uint32_t& get_initial_window_size() const noexcept
@@ -354,7 +323,7 @@ public:
     }
 
     /**
-     * @brief Grabs SETTINGS_MAX_FRAME_SIZE.
+     * @brief Returns SETTINGS_MAX_FRAME_SIZE.
      * @return the max frame payload size this side accepts.
      */
     [[nodiscard]] const std::uint32_t& get_max_frame_size() const noexcept
@@ -363,7 +332,7 @@ public:
     }
 
     /**
-     * @brief Grabs SETTINGS_MAX_HEADER_LIST_SIZE.
+     * @brief Returns SETTINGS_MAX_HEADER_LIST_SIZE.
      * @return the advisory max total header field size this side accepts.
      */
     [[nodiscard]] const std::uint32_t& get_max_header_list_size() const noexcept
@@ -372,7 +341,7 @@ public:
     }
 
     /**
-     * @brief Grabs the recorded last stream id (GOAWAY threshold).
+     * @brief Returns the recorded last stream id (GOAWAY threshold).
      * @return the last stream id.
      */
     [[nodiscard]] const std::uint32_t& get_last_stream_id() const noexcept
@@ -381,7 +350,7 @@ public:
     }
 
     /**
-     * @brief Grabs mutable access to the PING round-trip tracker.
+     * @brief Mutable access to the PING round-trip tracker.
      * @return the ping tracker.
      */
     io::extension::ping::PingTracker& get_ping_tracker() noexcept
@@ -390,7 +359,7 @@ public:
     }
 
     /**
-     * @brief Grabs the pending window delta from an unapplied INITIAL_WINDOW_SIZE change.
+     * @brief Returns the pending window delta from an unapplied INITIAL_WINDOW_SIZE change.
      * @return the delta — zero once it's been consumed and applied to open streams.
      */
     [[nodiscard]] const std::int32_t& get_delta_window_on_settings() const noexcept
@@ -448,21 +417,19 @@ private:
 
 class ReadSettingsAdaptor : public std::ranges::range_adaptor_closure<ReadSettingsAdaptor>
 {
-    public:
+public:
     /**
-     * @brief Defaulted, stateless — nothing to configure for reading settings off the wire.
+     * @brief Defaulted and stateless; nothing to configure for reading settings off the wire.
      */
     explicit constexpr ReadSettingsAdaptor() = default;
 
     /**
-     * @brief Decodes a SETTINGS payload — chunks `data` into 6-byte id/value pairs (dropping
-     * any trailing partial chunk that isn't a full 6 bytes) and folds each one through
-     * `Settings::apply()` onto a fresh `Settings{}`.
+     * @brief Decodes a SETTINGS payload into a fresh `Settings`, one 6-byte pair at a time.
+     * @note A trailing partial chunk that isn't a full 6 bytes is silently dropped.
      * @tparam R a viewable range of the raw SETTINGS payload bytes.
      * @param data the payload to decode.
      * @return a fresh `Settings` with every well-formed 6-byte pair applied.
-     * @throws error::http::ConnectionError if any decoded pair fails `Settings::apply()`'s
-     * validation (see that method for the specific per-setting rules).
+     * @throws error::http::ConnectionError if `Settings::apply()` rejects any pair.
      */
     template<std::ranges::viewable_range R>
     Settings operator()(R&& data) const
@@ -500,11 +467,11 @@ class ReadSettingsAdaptor : public std::ranges::range_adaptor_closure<ReadSettin
 
 class WriteSettingsAdaptor : public std::ranges::range_adaptor_closure<WriteSettingsAdaptor>
 {
-    public:
+public:
     /**
-     * @brief Range adaptor closure ctor — stashes the settings instance to encode. Bet, that's
-     * it, that's the whole ctor.
-     * @param settings the settings to encode. Stored by reference, must outlive this adaptor.
+     * @brief Stores the settings instance to encode.
+     * @warning Stored by reference; the settings must outlive this adaptor.
+     * @param settings the settings to encode.
      */
     explicit constexpr WriteSettingsAdaptor(Settings& settings) :
         m_settings{settings}
@@ -512,11 +479,8 @@ class WriteSettingsAdaptor : public std::ranges::range_adaptor_closure<WriteSett
     }
 
     /**
-     * @brief Encodes only the settings that differ from spec defaults — each non-default value
-     * gets emitted as a 6-byte id/value pair, defaults are skipped entirely to keep the
-     * SETTINGS frame lean.
-     * @note ENABLE_PUSH is the odd one out: it only gets emitted when *disabled*, since `true`
-     * is the default. Every other field compares against its numeric default the normal way.
+     * @brief Encodes only the settings that differ from spec defaults, as 6-byte pairs.
+     * @note ENABLE_PUSH is the odd one out: emitted only when disabled, since `true` is default.
      * @tparam R a viewable range this appends the encoded settings bytes onto.
      * @param range the range to append the encoded settings onto.
      * @return `range` followed by the encoded non-default settings, concatenated.
@@ -530,10 +494,11 @@ class WriteSettingsAdaptor : public std::ranges::range_adaptor_closure<WriteSett
         // appends it to the running buffer.
         auto emit = [&](const std::uint16_t SETTING_ID, const std::uint32_t VALUE)
         {
-            auto entry = std::views::empty<std::byte> |
-                         io::shared_codec::endian::WriteBigEndianAdaptor<std::uint16_t>{SETTING_ID} |
-                         io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{VALUE} |
-                         std::ranges::to<std::vector<std::byte>>();
+            auto entry =
+                std::views::empty<std::byte> |
+                io::shared_codec::endian::WriteBigEndianAdaptor<std::uint16_t>{SETTING_ID} |
+                io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{VALUE} |
+                std::ranges::to<std::vector<std::byte>>();
 
             settings_bytes.insert(settings_bytes.end(), entry.begin(), entry.end());
         };
@@ -582,4 +547,3 @@ private:
 };
 
 } // namespace io::layer::http2
-

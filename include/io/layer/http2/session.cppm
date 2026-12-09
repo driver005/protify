@@ -25,19 +25,13 @@ class Session
 {
 public:
     /**
-     * @brief Spins up a fresh HTTP/2 session — local/remote `Settings` both start at spec
-     * defaults, `m_last_client_stream_id` starts at 1 so the first client-initiated stream
-     * lands on the correct odd id 3 (next_client_stream() bumps by 2 before use), and the
-     * connection-level `Stream<false>` gets wired to the same settings pair everything else
-     * shares.
+     * @brief Builds a session with default settings and a connection-level `Stream<false>`.
+     * @warning `extension_registry` is stored by reference and must outlive the session.
      * @param send_callback callback the session uses to push bytes out to the transport.
      * @param close_callback callback the session calls to tear the connection down.
-     * @param extension_registry the process's one `HttpExtensionRegistry` — stored by reference
-     * (must outlive this session) and handed down to every `Stream`/`Handshake` call that needs
-     * to check for a registered `IHttpExtension`. An empty registry (no extension plugin
-     * configured) makes every one of those calls a no-op, same as before this mechanism existed.
-     * @param dispatch request/response dispatch hook, fired once a stream's remote side is
-     * done sending.
+     * @param extension_registry the process's `HttpExtensionRegistry`.
+     * @param dispatch request/response dispatch hook, fired once a stream's remote side is done.
+     * @param is_server whether this endpoint is the server; decides inbound HPACK sink.
      */
     explicit Session(
         ::shared::SendCallback send_callback,
@@ -54,7 +48,6 @@ public:
         m_dispatch{std::move(dispatch)},
         m_extension_registry{extension_registry}
     {
-
         // A new connection just opened — notify every extension.
         m_extension_registry.get().for_each(
             [](auto& extension)
@@ -65,9 +58,7 @@ public:
     }
 
     /**
-     * @brief Grabs the extension registry this session was constructed with — `ServerFlow`/
-     * `ClientFlow` read this back to hand the same registry to `Handshake::process()`, since
-     * `Handshake` doesn't own or construct one itself.
+     * @brief Returns the registry this session was built with, for `Handshake::process()`.
      * @return the extension registry.
      */
     [[nodiscard]] HttpExtensionRegistry& get_extension_registry() noexcept
@@ -76,13 +67,8 @@ public:
     }
 
     /**
-     * @brief Assigns `request` a fresh client stream id, frames it into HEADERS(+CONTINUATION)
-     * bytes, and ships it out.
-     * @note The `advance_send()` call right before `send_node()` fires with `Flags::END_STREAM`
-     * unconditionally, marked `TODO: check if that is correct?` in the source — meaning every
-     * request sent through here gets treated as ending the stream on the send side regardless
-     * of whether the request actually has a body still to come. Worth watching if this ever
-     * grows streaming-request support.
+     * @brief Tags `request` with a fresh client stream id, frames it, and ships it out.
+     * @note END_STREAM rides HEADERS only without a body; otherwise the last DATA frame closes.
      * @param request the request to send. Gets its stream id overwritten by this call.
      */
     void send(HttpRequest& request)
@@ -136,27 +122,10 @@ public:
     }
 
     /**
-     * @brief The core read-side state machine — parses one frame header at a time (buffered
-     * across calls via `m_safe_header` when a partial header or payload arrives), applies
-     * pending remote-settings window deltas once ACKed, then routes the frame to either the
-     * connection-level stream (id 0) or a per-stream `Stream<>`, kicking off `response()` if
-     * the peer's done sending on that stream.
-     * @warning This is a genuine multi-call state machine, not a one-shot parse. `m_safe_header`
-     * holds a parsed-but-not-yet-fully-payload-available header across calls — if you're
-     * tracing through this expecting one `receive()` call to always fully consume one frame,
-     * that's wrong for split reads, which is the entire point of the buffering in the first
-     * place. Two early-return points (incomplete header, incomplete payload) are `return`s
-     * with zero side effects other than logging, that's expected steady-state, not an error
-     * path.
-     * @warning `ConnectionError` and `StreamError` get handled very differently here:
-     * `ConnectionError` calls `close()`, which tears down the *entire* session (GOAWAY, kills
-     * every stream past the given id, invokes `m_closer`). `StreamError` instead sends a
-     * targeted RST_STREAM and calls `mark_stream_closed()` for just that one stream — the rest
-     * of the connection keeps running. Mixing up which exception type a given violation should
-     * throw upstream (in `FrameHeader::validate_*`, `StreamStateMachine::advance`, etc.) has
-     * connection-wide blast-radius consequences, not just local ones.
-     * @param reader the bytes received off the wire so far — gets consumed incrementally as
-     * frames are fully parsed off the front.
+     * @brief The core read path: drains every fully-buffered frame, one `receive_one()` at a time.
+     * @warning Multi-call machine: split frames park in `m_safe_header`, early returns are normal.
+     * @warning `ConnectionError` closes everything; `StreamError` resets one stream only.
+     * @param reader the bytes received so far, consumed as frames complete.
      */
     void receive(::io::buffering::BufferReader& reader)
     {
@@ -170,8 +139,7 @@ public:
             // and one write from the peer routinely carries several frames (SETTINGS +
             // WINDOW_UPDATE + HEADERS); parsing one and bailing leaves the rest parked until a
             // further read event that may never arrive (peer is waiting on the response).
-            while (receive_one(reader)) {
-            }
+            while (receive_one(reader)) {}
         } catch (const error::http::ConnectionError& e) {
             // Connection-wide violation — tear the whole session down via close()/GOAWAY.
             telemetry::warning("http2/session", "connection error: {}", e.what());
@@ -183,10 +151,7 @@ public:
             // the rest of the connection keeps running.
             std::array<std::byte, 4> payload{};
 
-            shared_codec::ByteCodec<>::write_big_endian(
-                payload,
-                std::to_underlying(e.get_code())
-            );
+            shared_codec::ByteCodec<>::write_big_endian(payload, std::to_underlying(e.get_code()));
 
             auto frame = FrameBuilder<types::FrameRole::SENDER>{}
                              .add_type(types::FrameType::RST_STREAM)
@@ -195,12 +160,7 @@ public:
                              .add_payload(payload)
                              .build();
 
-            telemetry::warning(
-                "http2/session",
-                "stream {} error: {}",
-                e.get_stream_id(),
-                e.what()
-            );
+            telemetry::warning("http2/session", "stream {} error: {}", e.get_stream_id(), e.what());
             telemetry::otel.event(
                 "http2.session.stream_error",
                 {{"stream_id", std::to_string(e.get_stream_id())}, {"error", e.what()}}
@@ -213,151 +173,143 @@ public:
 
 private:
     /**
-     * @brief Parses at most one frame off `reader`.
+     * @brief Parses and handles at most one frame off `reader`.
      * @param reader the buffered inbound bytes, consumed as a frame is completed.
-     * @return true if a complete frame was handled (caller should try the next one), false if
-     * the buffered bytes don't yet hold a whole header or payload.
+     * @return true if a complete frame was handled, false if more bytes are needed.
      */
     bool receive_one(::io::buffering::BufferReader& reader)
     {
         // No header buffered from a previous partial call — try to parse a fresh one.
         if (!m_safe_header.has_value()) {
-                auto header_opt = receive_header(reader);
-                // Not enough bytes yet for a full 9-byte header — bail quietly, next call
-                // with more bytes will pick back up.
-                if (!header_opt.has_value()) {
-                    return false;
-                }
-
-                auto header = header_opt.value();
-
-                // Reject anything past the GOAWAY threshold we've already advertised.
-                if (header.get_stream_id() > m_remote_settings.get_last_stream_id()) {
-                    throw error::http::ConnectionError{
-                        error::http::Http2ErrorCode::PROTOCOL_ERROR,
-                        "Received frame for stream ID above GOAWAY threshold",
-                        m_remote_settings.get_last_stream_id()
-                    };
-                }
-
-                // Remote settings just got ACKed — apply any pending initial-window delta to
-                // every live stream's send window, then flip settings to IMPLEMENTED.
-                if (m_remote_settings.is_acknowledged()) {
-                    if (m_remote_settings.get_delta_window_on_settings() > 0) {
-                        for (auto& [id, stream]: m_streams) {
-                            telemetry::debug(
-                                "http2/session",
-                                "stream {} send_window +{}",
-                                id,
-                                m_remote_settings.get_delta_window_on_settings()
-                            );
-
-                            stream->update_send_window(
-                                m_remote_settings.get_delta_window_on_settings()
-                            );
-                        }
-
-                        m_remote_settings.set_delta_window_on_settings(0);
-                        telemetry::debug(
-                            "http2/session",
-                            "remote settings ACK, windows updated"
-                        );
-                    }
-
-                    m_remote_settings.set_state(SettingsState::IMPLEMENTED);
-                }
-
-                // Stash the parsed header across calls until its payload fully arrives too.
-                m_safe_header = header_opt;
-            }
-
-            // Payload not fully buffered yet either — wait for more bytes, header stays parked
-            // in m_safe_header for the next call.
-            if (reader.size() < m_safe_header->get_length()) {
+            auto header_opt = receive_header(reader);
+            // Not enough bytes yet for a full 9-byte header — bail quietly, next call
+            // with more bytes will pick back up.
+            if (!header_opt.has_value()) {
                 return false;
             }
 
-            // Full frame (header + payload) is available now — pull the header back out and
-            // clear the stash so the next receive() starts fresh.
-            auto header = m_safe_header.value();
-            m_safe_header.reset();
+            auto header = header_opt.value();
 
-            auto stream_id = header.get_stream_id();
+            // Reject anything past the GOAWAY threshold we've already advertised.
+            if (header.get_stream_id() > m_remote_settings.get_last_stream_id()) {
+                throw error::http::ConnectionError{
+                    error::http::Http2ErrorCode::PROTOCOL_ERROR,
+                    "Received frame for stream ID above GOAWAY threshold",
+                    m_remote_settings.get_last_stream_id()
+                };
+            }
 
-            telemetry::debug(
-                "http2/session",
-                "frame type={} stream={} len={}",
-                header.get_type(),
-                stream_id,
-                header.get_length()
-            );
+            // Remote settings just got ACKed — apply any pending initial-window delta to
+            // every live stream's send window, then flip settings to IMPLEMENTED.
+            if (m_remote_settings.is_acknowledged()) {
+                if (m_remote_settings.get_delta_window_on_settings() > 0) {
+                    for (auto& [id, stream]: m_streams) {
+                        telemetry::debug(
+                            "http2/session",
+                            "stream {} send_window +{}",
+                            id,
+                            m_remote_settings.get_delta_window_on_settings()
+                        );
 
-            // Stream 0 is connection-level (SETTINGS, PING, GOAWAY, ...); anything else routes
-            // to its own per-stream Stream<>, kicking off the response once the peer's done
-            // sending on that stream.
-            if (stream_id == 0) {
-                if (auto frm =
-                        m_connection_stream.receive(header, reader, m_extension_registry.get());
-                    frm.has_value()) {
-                    send_frame(frm.value());
-                }
-            } else {
-                // Frames for a stream we already finished or reset are late deliveries — peers
-                // legitimately send WINDOW_UPDATE/RST_STREAM alongside or after END_STREAM, and
-                // a cancelled request can be racing its own response. RFC 9113 §5.1 allows
-                // ignoring them; treating them as a connection error tears down an otherwise
-                // healthy keep-alive connection.
-                if (auto closed = m_streams.find(stream_id);
-                    closed != m_streams.end() && !closed->second) {
-                    reader.consume(header.get_length());
-                    return true;
-                }
-
-                auto& stream = get_or_create_stream(stream_id);
-                if (auto reply = stream.receive(header, reader, m_extension_registry.get());
-                    reply.has_value()) {
-                    send_frame(reply.value());
-                }
-
-                // Connection-level window also drains as those bytes land — top it up too,
-                // otherwise a single stream's flow-control credit is useless.
-                if (m_connection_stream.needs_recv_window_update()) {
-                    if (const auto INCREMENT = m_connection_stream.recv_window_increment();
-                        INCREMENT != 0) {
-                        auto payload =
-                            std::views::empty<std::byte> |
-                            io::shared_codec::endian::WriteBigEndianAdaptor{INCREMENT} |
-                            std::ranges::to<std::vector<std::byte>>();
-
-                        m_connection_stream.apply_recv_window(INCREMENT);
-                        send_frame(
-                            FrameBuilder<types::FrameRole::SENDER>{}
-                                .add_type(types::FrameType::WINDOW_UPDATE)
-                                .add_flags(0)
-                                .add_stream_id(0)
-                                .add_payload(payload)
-                                .build()
+                        stream->update_send_window(
+                            m_remote_settings.get_delta_window_on_settings()
                         );
                     }
+
+                    m_remote_settings.set_delta_window_on_settings(0);
+                    telemetry::debug("http2/session", "remote settings ACK, windows updated");
                 }
 
-                // `is_remote_done()` stays true for the rest of the stream's life, and peers
-                // keep sending WINDOW_UPDATE/RST_STREAM after END_STREAM — dispatching on every
-                // such frame runs the handler again and emits a second response for the same
-                // stream. Dispatch exactly once.
-                if (stream.is_remote_done() && !m_dispatched.contains(stream_id)) {
-                    m_dispatched.insert(stream_id);
-                    response(stream.get_stream_id());
+                m_remote_settings.set_state(SettingsState::IMPLEMENTED);
+            }
+
+            // Stash the parsed header across calls until its payload fully arrives too.
+            m_safe_header = header_opt;
+        }
+
+        // Payload not fully buffered yet either — wait for more bytes, header stays parked
+        // in m_safe_header for the next call.
+        if (reader.size() < m_safe_header->get_length()) {
+            return false;
+        }
+
+        // Full frame (header + payload) is available now — pull the header back out and
+        // clear the stash so the next receive() starts fresh.
+        auto header = m_safe_header.value();
+        m_safe_header.reset();
+
+        auto stream_id = header.get_stream_id();
+
+        telemetry::debug(
+            "http2/session",
+            "frame type={} stream={} len={}",
+            header.get_type(),
+            stream_id,
+            header.get_length()
+        );
+
+        // Stream 0 is connection-level (SETTINGS, PING, GOAWAY, ...); anything else routes
+        // to its own per-stream Stream<>, kicking off the response once the peer's done
+        // sending on that stream.
+        if (stream_id == 0) {
+            if (auto frm = m_connection_stream.receive(header, reader, m_extension_registry.get());
+                frm.has_value()) {
+                send_frame(frm.value());
+            }
+        } else {
+            // Frames for a stream we already finished or reset are late deliveries — peers
+            // legitimately send WINDOW_UPDATE/RST_STREAM alongside or after END_STREAM, and
+            // a cancelled request can be racing its own response. RFC 9113 §5.1 allows
+            // ignoring them; treating them as a connection error tears down an otherwise
+            // healthy keep-alive connection.
+            if (auto closed = m_streams.find(stream_id);
+                closed != m_streams.end() && !closed->second) {
+                reader.consume(header.get_length());
+                return true;
+            }
+
+            auto& stream = get_or_create_stream(stream_id);
+            if (auto reply = stream.receive(header, reader, m_extension_registry.get());
+                reply.has_value()) {
+                send_frame(reply.value());
+            }
+
+            // Connection-level window also drains as those bytes land — top it up too,
+            // otherwise a single stream's flow-control credit is useless.
+            if (m_connection_stream.needs_recv_window_update()) {
+                if (const auto INCREMENT = m_connection_stream.recv_window_increment();
+                    INCREMENT != 0) {
+                    auto payload = std::views::empty<std::byte> |
+                                   io::shared_codec::endian::WriteBigEndianAdaptor{INCREMENT} |
+                                   std::ranges::to<std::vector<std::byte>>();
+
+                    m_connection_stream.apply_recv_window(INCREMENT);
+                    send_frame(
+                        FrameBuilder<types::FrameRole::SENDER>{}
+                            .add_type(types::FrameType::WINDOW_UPDATE)
+                            .add_flags(0)
+                            .add_stream_id(0)
+                            .add_payload(payload)
+                            .build()
+                    );
                 }
             }
-            return true;
+
+            // `is_remote_done()` stays true for the rest of the stream's life, and peers
+            // keep sending WINDOW_UPDATE/RST_STREAM after END_STREAM — dispatching on every
+            // such frame runs the handler again and emits a second response for the same
+            // stream. Dispatch exactly once.
+            if (stream.is_remote_done() && !m_dispatched.contains(stream_id)) {
+                m_dispatched.insert(stream_id);
+                response(stream.get_stream_id());
+            }
+        }
+        return true;
     }
 
 public:
     /**
-     * @brief Hands an already-encoded buffer node off to the transport. Thin wrapper, bet —
-     * every other send-path in this class eventually funnels down through here (or duplicates
-     * the same `m_submiter` call directly).
+     * @brief Hands pre-encoded bytes to the transport.
      * @param node the pre-encoded bytes to submit.
      */
     void send_node(::io::buffering::BufferNode&& node)
@@ -366,8 +318,7 @@ public:
     }
 
     /**
-     * @brief Encodes a `FrameBuilder` (header + payload, single frame — no chunking, unlike the
-     * `WriteFrameClosureAdapter` path used for HEADERS/DATA) and ships it out.
+     * @brief Encodes one `FrameBuilder` as a single frame and ships it; no chunking here.
      * @param frame the built frame to encode and send.
      */
     void send_frame(const FrameBuilder<types::FrameRole::SENDER>& frame)
@@ -384,14 +335,10 @@ public:
     }
 
     /**
-     * @brief Tears the whole connection down — sends GOAWAY with `code` and `stream_id`, drops
-     * any in-flight partial header, prunes every stream with an id greater than `stream_id`,
-     * then invokes the close callback.
-     * @warning Streams with id <= `stream_id` are deliberately kept around in `m_streams` after
-     * this — GOAWAY semantics say those may still get a response, per RFC 9113 §6.8.
+     * @brief Tears the connection down: GOAWAY, drop any parked header, prune streams, close.
+     * @warning Streams at or below `stream_id` deliberately survive (RFC 9113 §6.8).
      * @param code the GOAWAY error code to report to the peer.
-     * @param stream_id the last stream id the peer should consider as possibly still
-     * processed — defaults to 0, meaning "nothing more, full stop."
+     * @param stream_id the last stream id the peer should treat as possibly processed.
      */
     void close(error::http::Http2ErrorCode code, std::uint32_t stream_id = 0)
     {
@@ -425,7 +372,7 @@ public:
     }
 
     /**
-     * @brief Checks whether every stream on this session has finished.
+     * @brief Whether every stream on this session has finished.
      * @return true if no active streams remain.
      */
     [[nodiscard]] bool is_idle() const noexcept
@@ -435,7 +382,7 @@ public:
     }
 
     /**
-     * @brief Grabs the most recently assigned client-initiated stream id. Bet, plain getter.
+     * @brief The last client-initiated stream id handed out.
      * @return the last client stream id handed out by `next_client_stream()`.
      */
     [[nodiscard]] std::uint32_t get_last_client_stream_id() const noexcept
@@ -444,7 +391,7 @@ public:
     }
 
     /**
-     * @brief Grabs the local settings, read-only. Lowkey just a getter.
+     * @brief Read-only access to the local settings.
      * @return the local `Settings`.
      */
     [[nodiscard]] const Settings& get_local_settings() const noexcept
@@ -453,8 +400,7 @@ public:
     }
 
     /**
-     * @brief Grabs the local settings, mutable — used by `Handshake` to read the max frame size
-     * while wiring up the initial SETTINGS exchange.
+     * @brief Mutable local settings, used when wiring up the SETTINGS exchange.
      * @return the local `Settings`.
      */
     Settings& get_local_settings() noexcept
@@ -464,16 +410,10 @@ public:
 
 private:
     /**
-     * @brief Runs the registered dispatch handler for a stream whose remote side is done
-     * sending, defaults the response to NOT_FOUND up front (so an unhandled route/exception
-     * still gets a real HTTP status instead of nothing), then encodes and sends whatever the
-     * handler produced.
-     * @warning Any exception the dispatch handler throws gets caught and downgraded to a plain
-     * INTERNAL_SERVER_ERROR status — the actual exception details only make it as far as the
-     * logger, never back to the peer. If you're debugging a handler that's misbehaving, check
-     * the logs, not the wire response, that's where the real error went.
-     * @param stream_id the stream to respond on — must already exist in `m_streams`, this uses
-     * `.at()` which throws `std::out_of_range` on a bad id (uncaught here).
+     * @brief Runs the dispatch handler for a stream whose remote side is done, then sends.
+     * @note Defaults to NOT_FOUND (server only) so an unhandled route still ships a real status.
+     * @warning Handler exceptions become a plain INTERNAL_SERVER_ERROR; details hit the log only.
+     * @param stream_id the stream to respond on; must exist in `m_streams`.
      */
     void response(std::uint32_t stream_id)
     {
@@ -532,8 +472,8 @@ private:
     }
 
     /**
-     * @brief Encodes and ships the response for `stream_id`. Idempotent — safe to call from the
-     * handler's send callback or from the exception fallback path.
+     * @brief Encodes and ships the response for `stream_id`; idempotent from the handler's view.
+     * @note A stream closed while the handler ran simply drops the response, no crash.
      * @param stream_id the stream whose response should be framed and sent.
      */
     void send_response(std::uint32_t stream_id)
@@ -576,12 +516,8 @@ private:
     }
 
     /**
-     * @brief Advances to the next client-initiated stream id (odd, +2 from the last one used —
-     * starting at 1, so the very first stream lands on 3, not 1... actually the very first call
-     * lands on `1 + 2 = 3`) and creates the stream for it.
-     * @note If a true stream id 1 is ever needed (e.g. for HTTP/1.1 Upgrade-based h2c, which
-     * reserves stream 1), this class's starting value of `m_last_client_stream_id = 1` means
-     * it's never handed out through this path — first assignable id is 3.
+     * @brief Hands out the next client stream id (odd, +2) and creates that stream.
+     * @note Starts at 1, so the first id handed out is 3; id 1 is never used here.
      * @return the freshly created stream for the next client id.
      */
     Stream<>& next_client_stream()
@@ -592,17 +528,11 @@ private:
     }
 
     /**
-     * @brief Looks up an existing stream by id, or creates a fresh one wired to the shared
-     * connection-level stream, HPACK tables, and settings if it doesn't exist yet.
-     * @warning A stream id that's present in `m_streams` but mapped to a `nullptr` entry means
-     * "this stream existed and was explicitly closed" (see `mark_stream_closed()`) — that's
-     * treated as a hard `ConnectionError`, not silently re-created. Don't confuse "never seen
-     * this id" with "saw it, it's done" — they're different map states and this function reacts
-     * to them very differently.
+     * @brief Finds a stream by id, or creates one wired to the shared connection stream.
+     * @warning A present-but-null entry means closed on purpose, so this throws, not re-creates.
      * @param stream_id the stream id to look up or create. Must be nonzero.
      * @return a reference to the existing or newly-created stream.
-     * @throws error::http::ConnectionError if `stream_id` is 0, or if it maps to a
-     * previously-closed (nulled) entry.
+     * @throws error::http::ConnectionError if `stream_id` is 0 or maps to a closed entry.
      */
     Stream<>& get_or_create_stream(const std::uint32_t& stream_id)
     {
@@ -655,8 +585,7 @@ private:
     }
 
     /**
-     * @brief Builds and sends a GOAWAY frame. Duplicate teardown is guarded at the flow level
-     * (`ServerFlow::close`'s `m_closed`).
+     * @brief Builds and sends a GOAWAY frame; duplicate teardown is guarded by the flow layer.
      * @param code the GOAWAY error code.
      * @param stream_id the last processed stream id.
      */
@@ -680,12 +609,9 @@ private:
     }
 
     /**
-     * @brief Tries to parse one frame header (9 bytes) off the front of `target`, no cap,
-     * consuming those bytes only if there's enough available.
+     * @brief Parses one 9-byte frame header off `target`, consuming it only when complete.
      * @param target the bytes received so far.
-     * @return the parsed header if at least `HEADER_SIZE` bytes were available (and consumed),
-     * `std::nullopt` if there's not enough yet — caller's expected to wait for more bytes and
-     * retry.
+     * @return the parsed header, or `std::nullopt` if fewer than `HEADER_SIZE` bytes are here.
      */
     std::optional<FrameHeader<types::FrameRole::RECEIVER>>
     receive_header(::io::buffering::BufferReader& target)
@@ -711,14 +637,10 @@ private:
     }
 
     /**
-     * @brief Marks a stream as closed without removing its map entry — resets the
-     * `unique_ptr` to null rather than erasing the key, so a later lookup for this id in
-     * `get_or_create_stream()` finds the tombstone and rejects it instead of silently
-     * re-opening a stream that's already been through its full lifecycle.
-     * @param stream_id the stream to close. Must be nonzero and must already exist in
-     * `m_streams`.
-     * @throws error::http::ConnectionError if `stream_id` is 0, or if it isn't found in
-     * `m_streams` at all.
+     * @brief Tombstones a stream by nulling its entry, leaving the key for later rejection.
+     * @note If a router worker still holds pointers, the stream is retired, not destroyed.
+     * @param stream_id the stream to close. Must be nonzero and already exist in `m_streams`.
+     * @throws error::http::ConnectionError if `stream_id` is 0 or not found in `m_streams`.
      */
     void mark_stream_closed(std::uint32_t stream_id)
     {

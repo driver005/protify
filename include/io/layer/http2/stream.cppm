@@ -40,10 +40,8 @@ class ConnectionLevelHelper
 {
 public:
     /**
-     * @brief Builds the connection-level `Stream`'s helper state, tracking whatever GOAWAY
-     * error code should be reported if the connection needs to close.
-     * @param connection_error_code the error code to report on GOAWAY, defaults to
-     * NO_ERROR_CODE (clean shutdown).
+     * @brief Builds the connection-level helper state, tracking the GOAWAY error code to report.
+     * @param connection_error_code the error code to report on GOAWAY; defaults to a clean one.
      */
     ConnectionLevelHelper(
         error::http::Http2ErrorCode connection_error_code =
@@ -54,7 +52,7 @@ public:
     }
 
     /**
-     * @brief Sets the error code to report if/when this connection sends GOAWAY.
+     * @brief Sets the error code to report if this connection sends GOAWAY.
      * @param error_code the error code to store.
      */
     void set_connection_error_code(error::http::Http2ErrorCode error_code) noexcept
@@ -63,8 +61,8 @@ public:
     }
 
     /**
-     * @brief Grabs the currently-tracked connection error code. Bet, plain getter.
-     * @return the error code that'll be reported on GOAWAY.
+     * @brief The currently tracked connection error code.
+     * @return the error code that will be reported on GOAWAY.
      */
     [[nodiscard]] const error::http::Http2ErrorCode& get_connection_error_code() const noexcept
     {
@@ -79,17 +77,12 @@ class StreamLevelHelper
 {
 public:
     /**
-     * @brief Builds the per-stream helper state — a fresh `HttpRequest`/`HttpResponse` pair for
-     * `STREAM_ID`, an HPACK codec wired to the shared decode/encode tables plus this stream's
-     * own request/response, and a live (not-yet-consumed) header block buffer ready to receive
-     * HEADERS/CONTINUATION bytes.
+     * @brief Builds per-stream state: request/response pair, HPACK codec, header block buffer.
      * @param STREAM_ID the stream this helper belongs to.
-     * @param connection_stream reference to the shared connection-level stream, kept around so
-     * DATA/window-update accounting can bubble up to it.
+     * @param connection_stream shared connection-level stream for bubbling window accounting.
      * @param decoding_table the shared HPACK dynamic table for decoding incoming headers.
      * @param encoding_table the shared HPACK dynamic table for encoding outgoing headers.
-     * @param is_server true on a server session (inbound HEADERS decode into the request),
-     * false on a client session (inbound HEADERS decode into the response).
+     * @param is_server true if inbound HEADERS decode into the request, false into the response.
      */
     StreamLevelHelper(
         const std::uint32_t STREAM_ID,
@@ -117,8 +110,7 @@ public:
     // TODO: check if (STREAM_ID % 2 == 0); is true?
 
     /**
-     * @brief The object inbound DATA belongs on: the request body on a server, the response body
-     * on a client.
+     * @brief The body inbound DATA belongs on: request body on a server, response body on a client.
      * @return mutable buffer view for the role-appropriate incoming body.
      */
     [[nodiscard]] ::io::buffering::BufferView& get_incoming_body() noexcept
@@ -127,8 +119,7 @@ public:
     }
 
     /**
-     * @brief Flags whether this stream is mid-way through a HEADERS/PUSH_PROMISE block still
-     * waiting on trailing CONTINUATION frames.
+     * @brief Flags whether this stream is mid-block, still awaiting trailing CONTINUATION frames.
      * @param value true if more CONTINUATION frames are still expected.
      */
     void set_expecting_continuation(bool value) noexcept
@@ -137,8 +128,7 @@ public:
     }
 
     /**
-     * @brief Flags whether the remote side is fully done sending on this stream (drives
-     * `Session::receive()`'s decision to fire the response dispatch).
+     * @brief Flags whether the remote side is fully done sending on this stream.
      * @param value true once the remote side has sent END_STREAM.
      */
     void set_remote_done(bool value) noexcept
@@ -147,8 +137,7 @@ public:
     }
 
     /**
-     * @brief Drops the header block buffer, marking it as already-consumed — this is what
-     * makes `get_header_block()` throw on a second HEADERS collection attempt.
+     * @brief Drops the header block buffer, so a later `get_header_block()` throws.
      */
     void clear_header_block() noexcept
     {
@@ -156,14 +145,10 @@ public:
     }
 
     /**
-     * @brief Grabs mutable access to the pending header block buffer, for accumulating
-     * HEADERS/CONTINUATION payload bytes into before they get HPACK-decoded.
-     * @warning HTTP/2 only allows one HEADERS collection per stream lifecycle — a second
-     * attempt (header block already cleared via `clear_header_block()`) is a straight
-     * PROTOCOL_ERROR, not silently allowed. Trailers aren't a thing this tracks separately.
+     * @brief The pending header block buffer, accumulating HEADERS/CONTINUATION payload bytes.
+     * @warning One HEADERS collection per stream; a second try is a PROTOCOL_ERROR.
      * @return the live header block buffer.
-     * @throws error::http::ConnectionError if the header block was already cleared (i.e. a
-     * second collection of headers is being attempted on this stream).
+     * @throws error::http::ConnectionError if the block was already cleared.
      */
     ::io::buffering::BufferView& get_header_block()
     {
@@ -181,14 +166,9 @@ public:
     }
 
     /**
-     * @brief The trailers-aware counterpart to `get_header_block()`. The first HEADERS block
-     * (before `m_primary_headers_done`) routes straight through to `get_header_block()` (same
-     * single-collection guard). Once the primary headers are done, a further HEADERS block is
-     * trailers, which accumulate into a separate lazily-created buffer — a legitimate second
-     * collection, not a protocol error.
+     * @brief Where this HEADERS block's bytes go: primary block, or the separate trailer buffer.
      * @return the live buffer HEADERS/CONTINUATION payload bytes should accumulate into.
-     * @throws error::http::ConnectionError only via `get_header_block()` if the primary block
-     * was already cleared but `m_primary_headers_done` wasn't set (the empty-primary edge case).
+     * @throws error::http::ConnectionError via `get_header_block()` in the empty-primary case.
      */
     ::io::buffering::BufferView& get_header_block_for_write()
     {
@@ -202,8 +182,7 @@ public:
     }
 
     /**
-     * @brief Drops the trailer block buffer, marking it consumed — mirrors
-     * `clear_header_block()`'s role but for the trailers path.
+     * @brief Drops the trailer block buffer, marking it consumed.
      */
     void clear_trailer_block() noexcept
     {
@@ -211,8 +190,7 @@ public:
     }
 
     /**
-     * @brief Marks the primary (request/response) HEADERS block as decoded, so any further
-     * HEADERS block on this stream is treated as trailers.
+     * @brief Marks the primary HEADERS block decoded, so the next HEADERS block is trailers.
      */
     void mark_primary_headers_done() noexcept
     {
@@ -220,7 +198,7 @@ public:
     }
 
     /**
-     * @brief Whether the primary HEADERS block has already been decoded on this stream.
+     * @brief Whether the primary HEADERS block has already been decoded.
      * @return true once `mark_primary_headers_done()` has run.
      */
     [[nodiscard]] bool primary_headers_done() const noexcept
@@ -229,8 +207,7 @@ public:
     }
 
     /**
-     * @brief Grabs the shared connection-level stream this stream's window accounting bubbles
-     * up through. Lowkey the glue between per-stream and connection-wide flow control.
+     * @brief The shared connection-level stream this stream's window accounting bubbles into.
      * @return a reference wrapper to the connection-level stream.
      */
     std::reference_wrapper<Stream<false>> get_connection_stream() noexcept
@@ -239,7 +216,7 @@ public:
     }
 
     /**
-     * @brief Grabs mutable access to this stream's request.
+     * @brief Mutable access to this stream's request.
      * @return the request.
      */
     HttpRequest& get_request() noexcept
@@ -248,7 +225,7 @@ public:
     }
 
     /**
-     * @brief Grabs mutable access to this stream's response.
+     * @brief Mutable access to this stream's response.
      * @return the response.
      */
     HttpResponse& get_response() noexcept
@@ -257,7 +234,7 @@ public:
     }
 
     /**
-     * @brief Grabs mutable access to this stream's HPACK codec.
+     * @brief Mutable access to this stream's HPACK codec.
      * @return the HPACK codec.
      */
     codec::hpack::Hpack<>& get_hpack() noexcept
@@ -266,7 +243,7 @@ public:
     }
 
     /**
-     * @brief Checks whether this stream is still waiting on trailing CONTINUATION frames.
+     * @brief Whether this stream is still waiting on trailing CONTINUATION frames.
      * @return true if more CONTINUATION frames are expected.
      */
     [[nodiscard]] bool get_expecting_continuation() const noexcept
@@ -275,8 +252,8 @@ public:
     }
 
     /**
-     * @brief Checks whether the remote side has finished sending on this stream.
-     * @return true if END_STREAM's already been received.
+     * @brief Whether the remote side has finished sending on this stream.
+     * @return true if END_STREAM has already been received.
      */
     [[nodiscard]] bool get_is_remote_done() const noexcept
     {
@@ -301,16 +278,10 @@ class Stream
 {
 public:
     /**
-     * @brief Connection-level ctor — builds the special stream-id-0 `Stream` that handles
-     * connection-scoped frames (SETTINGS, PING, GOAWAY, connection-level WINDOW_UPDATE). State
-     * machine starts pinned to id 0, send/recv windows seeded from the remote's advertised
-     * initial window size.
-     * @note Only enabled `requires(!IsStreamBased)` — the stream-level ctor right below covers
-     * `IsStreamBased = true`. Mutually exclusive overloads via the requires-clause, same
-     * pattern as `Handshake::process()`.
+     * @brief Builds the stream id 0 instance that owns connection-scoped frames.
+     * @note Only enabled for `!IsStreamBased`; windows seed from the remote initial window.
      * @param local_settings reference to the session's local settings.
-     * @param remote_settings reference to the session's remote settings, used to seed the
-     * initial flow-control windows.
+     * @param remote_settings reference to the session's remote settings.
      */
     Stream(
         std::reference_wrapper<Settings> local_settings,
@@ -328,27 +299,18 @@ public:
     }
 
     /**
-     * @brief Stream-level ctor — builds a real per-request `Stream` bound to `STREAM_ID`, with
-     * parity validated up front against `is_client_initiated` (RFC 9113 §5.1.1: client streams
-     * are odd, server-initiated ones are even).
-     * @note Only enabled `requires(IsStreamBased)` — the connection-level ctor above covers
-     * `IsStreamBased = false`.
-     * @warning `is_client_initiated` defaults to `true`, and the two branches throw *different*
-     * error types for what's conceptually the same class of violation — a bad-parity client
-     * stream id throws `ConnectionError{PROTOCOL_ERROR}`, but a bad-parity server-initiated one
-     * throws `ConnectionError{INTERNAL_ERROR}`. Worth knowing if you're catching by error code
-     * upstream, they're not symmetric.
+     * @brief Builds a per-request stream for `STREAM_ID`, validating id parity up front.
+     * @note Only enabled for `IsStreamBased`; client streams are odd, servers push even ids.
+     * @warning Parity errors differ: bad client id PROTOCOL_ERROR, bad server id INTERNAL_ERROR.
      * @param STREAM_ID the stream id this instance represents.
      * @param connection_stream reference to the shared connection-level stream.
      * @param decoding_table the shared HPACK dynamic table for decoding.
      * @param encoding_table the shared HPACK dynamic table for encoding.
      * @param local_settings reference to the session's local settings.
-     * @param remote_settings reference to the session's remote settings, used to seed the
-     * initial flow-control windows.
-     * @param is_client_initiated true if `STREAM_ID` should be validated as client-initiated
-     * (odd), false to validate as server-initiated (even). Defaults to true.
-     * @throws error::http::ConnectionError if `STREAM_ID`'s parity doesn't match
-     * `is_client_initiated`.
+     * @param remote_settings reference to the session's remote settings.
+     * @param is_client_initiated true to validate `STREAM_ID` as odd (client), false as even.
+     * @param is_server true if inbound HEADERS decode into the request.
+     * @throws error::http::ConnectionError if `STREAM_ID`'s parity doesn't match.
      */
     Stream(
         const std::uint32_t STREAM_ID,
@@ -367,10 +329,13 @@ public:
         m_recv_window{static_cast<std::int32_t>(remote_settings.get().get_initial_window_size())},
         m_local_settings{local_settings},
         m_remote_settings{remote_settings},
-        m_stream_helper{
-            StreamLevelHelper{
-                STREAM_ID, connection_stream, decoding_table, encoding_table, is_server}
-        }
+        m_stream_helper{StreamLevelHelper{
+            STREAM_ID,
+            connection_stream,
+            decoding_table,
+            encoding_table,
+            is_server
+        }}
     {
         if (is_client_initiated) {
             // As a server, frames we receive from a client MUST be odd if non-zero
@@ -393,8 +358,7 @@ public:
     }
 
     /**
-     * @brief Dtor — runs the same cleanup as `cleanup_resources()`, clearing the receive
-     * buffer and (stream-based only) the continuation-expected flag. No drama, clean motion.
+     * @brief Runs `cleanup_resources()` on the way out.
      */
     ~Stream()
     {
@@ -407,22 +371,15 @@ public:
     Stream& operator=(Stream&&) = default;
 
     /**
-     * @brief Connection-level frame receiver — handles WINDOW_UPDATE, GOAWAY, PING, SETTINGS
-     * at the connection scope; DATA/HEADERS/PUSH_PROMISE/CONTINUATION/RST_STREAM are all
-     * rejected outright since they're never valid on the connection-level stream.
-     * @note Only enabled `requires(!IsStreamBased)`. The stream-based overload right below
-     * handles `IsStreamBased = true` — same name, mutually exclusive via requires-clause.
-     * @warning PRIORITY throws unconditionally here — this implementation doesn't support
-     * PRIORITY frames at all (deprecated in RFC 9113), so receiving one is treated the same as
-     * a genuinely malformed connection-level frame.
+     * @brief Connection-level receiver: WINDOW_UPDATE, GOAWAY, PING, SETTINGS only.
+     * @note Only enabled for `!IsStreamBased`; the stream overload covers the other role.
+     * @warning PRIORITY throws unconditionally — this implementation never supported it.
      * @tparam Role the sender/receiver role tag on the incoming `FrameHeader`.
      * @param header the already-parsed frame header.
-     * @param reader the reader positioned at the frame's payload — gets consumed by exactly
-     * `header.get_length()` bytes before returning, regardless of frame type.
-     * @return a reply frame to send back (SETTINGS ACK, PING ACK, or an echoed GOAWAY), or
-     * `std::nullopt` if nothing needs sending back for this frame.
-     * @throws error::http::ConnectionError for PRIORITY, or for any stream-scoped frame type
-     * received at connection level.
+     * @param reader the reader at the payload; consumed by exactly `header.get_length()` bytes.
+     * @param extension_registry receives window/ping/frame hooks.
+     * @return a reply frame (SETTINGS ACK, PING ACK, echoed GOAWAY), or `std::nullopt`.
+     * @throws error::http::ConnectionError for PRIORITY or any stream-scoped frame type here.
      */
     template<types::FrameRole Role>
         requires(!IsStreamBased)
@@ -477,7 +434,9 @@ public:
 
                     auto payload =
                         std::views::empty<std::byte> |
-                        io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{header.get_stream_id()} |
+                        io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{
+                            header.get_stream_id()
+                        } |
                         io::shared_codec::endian::WriteBigEndianAdaptor<std::uint32_t>{
                             std::to_underlying(m_stream_helper.get_connection_error_code())
                         };
@@ -570,8 +529,7 @@ public:
                             reader.grow_view(view, header.get_length());
                         }
                         auto payload = view | std::ranges::to<std::vector<std::byte>>();
-                        bool end_stream =
-                            (header.get_flags() & types::Flags::END_STREAM) != 0;
+                        bool end_stream = (header.get_flags() & types::Flags::END_STREAM) != 0;
                         extension_registry.for_each(
                             [&](auto& extension)
                             {
@@ -596,31 +554,17 @@ public:
     }
 
     /**
-     * @brief Stream-level frame receiver — the workhorse for per-request frame handling: runs
-     * the frame through `m_state_machine.advance()` first (so illegal transitions throw before
-     * any data gets touched), then dispatches DATA into the request body, HEADERS/PUSH_PROMISE/
-     * CONTINUATION into the header block (decoding via `handle_header()` once END_HEADERS
-     * lands), WINDOW_UPDATE into send-window accounting, and RST_STREAM into an immediate
-     * cleanup + rethrow as `StreamError`. Marks the stream remote-done once HALF_CLOSED_REMOTE
-     * is reached, and runs cleanup if the state machine lands on CLOSED.
-     * @note Only enabled `requires(IsStreamBased)` — see the connection-level overload above
-     * for `IsStreamBased = false`.
-     * @warning If `m_stream_helper.get_expecting_continuation()` is true and a non-CONTINUATION
-     * frame shows up, that's an immediate PROTOCOL_ERROR before the state machine even runs —
-     * HEADERS fragments can't be interleaved with other frame types on the same stream, RFC
-     * 9113 §6.10 is strict about this.
-     * @warning PRIORITY, SETTINGS, PING, and GOAWAY are all rejected here — this stream-level
-     * path is exclusively for per-request frame types, the connection-scoped ones only belong
-     * on the connection-level `receive()` overload above.
+     * @brief Stream-level receiver: the workhorse for per-request frames.
+     * @note Only enabled for `IsStreamBased`; see the connection-level overload.
+     * @warning Any non-CONTINUATION frame mid-block is an immediate PROTOCOL_ERROR (§6.10).
+     * @warning PRIORITY, SETTINGS, PING, GOAWAY are all rejected here — connection-scoped only.
      * @tparam Role the sender/receiver role tag on the incoming `FrameHeader`.
      * @param header the already-parsed frame header.
-     * @param reader the reader positioned at the frame's payload — gets consumed by exactly
-     * `header.get_length()` bytes before returning.
-     * @throws error::http::ConnectionError for illegal state transitions, unexpected
-     * CONTINUATION interleaving, incomplete DATA/HEADERS reads, or frame types not valid at
-     * stream level (PRIORITY/SETTINGS/PING/GOAWAY).
-     * @throws error::http::StreamError on RST_STREAM (stream reset by the peer), or on a
-     * flow-control window violation.
+     * @param reader the reader at the payload; consumed by exactly `header.get_length()` bytes.
+     * @param extension_registry receives data/header/reset/window hooks.
+     * @return a reply frame (currently only WINDOW_UPDATE top-ups), or `std::nullopt`.
+     * @throws error::http::ConnectionError for illegal transitions, interleaving, bad frames.
+     * @throws error::http::StreamError on RST_STREAM or a flow-control violation.
      */
     template<types::FrameRole Role>
         requires IsStreamBased
@@ -818,8 +762,8 @@ public:
                     // Peer's killing this stream, lowkey no warning — clean up immediately and
                     // surface it as a StreamError so the session can respond with a targeted
                     // teardown instead of a full GOAWAY.
-                    auto error_code =
-                        reader | std::views::take(4) | io::shared_codec::endian::ReadBigEndianAdaptor<>{};
+                    auto error_code = reader | std::views::take(4) |
+                                      io::shared_codec::endian::ReadBigEndianAdaptor<>{};
 
                     extension_registry.for_each(
                         [&](auto& extension)
@@ -878,8 +822,7 @@ public:
                             reader.grow_view(view, header.get_length());
                         }
                         auto payload = view | std::ranges::to<std::vector<std::byte>>();
-                        bool end_stream =
-                            (header.get_flags() & types::Flags::END_STREAM) != 0;
+                        bool end_stream = (header.get_flags() & types::Flags::END_STREAM) != 0;
                         extension_registry.for_each(
                             [&](auto& extension)
                             {
@@ -919,32 +862,14 @@ public:
     }
 
     /**
-     * @brief Fires once a full header block (HEADERS + any CONTINUATION frames) has arrived —
-     * HPACK-decodes `view` straight into `m_request`/`m_response` via the wired-up `Hpack<>`
-     * codec, then clears the header block so a second attempt on this stream gets rejected by
-     * `get_header_block()`'s guard.
-     * @warning If `view` is empty when this runs (an END_HEADERS-flagged frame with zero
-     * payload bytes, first frame in the block), the entire body — decode AND
-     * `clear_header_block()` — gets skipped by the `if (view.size() > 0)` guard. That leaves
-     * the header block un-cleared even though END_HEADERS already fired, meaning a genuinely
-     * illegal second HEADERS collection on this stream would slip right past
-     * `get_header_block()`'s "already consumed" check instead of getting rejected. Edge case,
-     * but a real gap in the double-collection guard.
-     * @note A second HEADERS block on the same stream (after `mark_primary_headers_done()`) is
-     * treated as trailers: decoded into a throwaway request via the shared HPACK decoding table
-     * (so dynamic-table state stays in sync regardless of which object the fields land in) and
-     * handed to `IHttpExtension::on_trailers()`. The primary block decodes into `m_request` and
-     * fires `on_request_incoming()`. Both paths fire `on_header_added()` per decoded field.
+     * @brief Decodes a completed header block into the request/response, then clears it.
+     * @warning An empty `view` skips the clear, so a later second HEADERS block slips past.
+     * @note A second HEADERS block is trailers, decoded into a throwaway request.
      * @param view the accumulated header block bytes to decode.
-     * @param extension_registry the registry whose extensions get the per-field / request /
-     * trailers hooks.
-     * @throws error::http::StreamError if HPACK decoding doesn't consume the entire payload, or
-     * if decoding itself fails (compression error or a bad dynamic-table index).
+     * @param extension_registry the registry receiving the field/request/trailer hooks.
+     * @throws error::http::StreamError if HPACK decoding fails or leaves bytes unconsumed.
      */
-    void handle_header(
-        ::io::buffering::BufferView& view,
-        HttpExtensionRegistry& extension_registry
-    )
+    void handle_header(::io::buffering::BufferView& view, HttpExtensionRegistry& extension_registry)
     {
         // Fire on_header_added() for every decoded field of `req` — visits the static/dynamic
         // HeaderEntry variant, resolving a static field's Token name back to its string.
@@ -961,7 +886,8 @@ public:
                     {
                         using NameType = std::decay_t<decltype(field->get_name())>;
                         if constexpr (std::is_same_v<NameType, interfaces::io::types::Token>) {
-                            header_name = interfaces::io::types::TokenCodec::to_string(field->get_name());
+                            header_name =
+                                interfaces::io::types::TokenCodec::to_string(field->get_name());
                         } else {
                             header_name = field->get_name();
                         }
@@ -1079,21 +1005,12 @@ public:
     }
 
     /**
-     * @brief Stream-level flow-control accounting — debits `size` bytes off the send or recv
-     * window, and bubbles the same debit up to the connection-level stream since HTTP/2 flow
-     * control is two-tiered (both a stream window AND a connection-wide window have to have
-     * room).
-     * @note Only enabled `requires(IsStreamBased)` — the connection-level overload right below
-     * handles `IsStreamBased = false` and doesn't bubble anywhere further up (it IS the top).
-     * @warning Call order matters here: the connection-level debit happens *before* this
-     * stream's own send-window check. If the connection-level `consume_window()` throws (it
-     * shares this same window-violation logic), this stream's window never gets touched at all
-     * — the two windows can only ever be checked in that fixed order, not independently.
+     * @brief Debits `size` bytes off the send or recv window, bubbling up to the connection.
+     * @note Only enabled for `IsStreamBased`; the connection-level overload is the top of chain.
+     * @warning The connection-level debit runs first; if it throws, this window is untouched.
      * @param size the byte count to debit from the window.
-     * @param is_sender true to debit the send window (our outgoing data), false to debit the
-     * recv window (data received from the peer).
-     * @throws error::http::StreamError if debiting the send window would exceed what's
-     * available, or if debiting the recv window drives it negative.
+     * @param is_sender true to debit the send window, false to debit the recv window.
+     * @throws error::http::StreamError if the send window is short or recv goes negative.
      */
     void consume_window(std::int32_t size, bool is_sender)
         requires IsStreamBased
@@ -1134,13 +1051,11 @@ public:
     }
 
     /**
-     * @brief Connection-level flow-control accounting — same debit logic as the stream-level
-     * overload above, but this is the top of the chain, nothing further to bubble up to.
-     * @note Only enabled `requires(!IsStreamBased)`.
+     * @brief Connection-level window debit: same logic, nothing left to bubble up to.
+     * @note Only enabled for `!IsStreamBased`.
      * @param size the byte count to debit from the window.
      * @param is_sender true to debit the send window, false to debit the recv window.
-     * @throws error::http::StreamError if debiting the send window would exceed what's
-     * available, or if debiting the recv window drives it negative.
+     * @throws error::http::StreamError if the send window is short or recv goes negative.
      */
     void consume_window(std::int32_t size, bool is_sender)
         requires(!IsStreamBased)
@@ -1171,9 +1086,7 @@ public:
     }
 
     /**
-     * @brief Checks both preconditions for sending `size` bytes of DATA — legal stream state
-     * (per `StreamStateMachine::can_send_data()`) AND enough send-window room. Both gotta be
-     * true, no half-measures.
+     * @brief Whether `size` bytes of DATA may go out: state allows it and the window has room.
      * @param size the byte count you're asking about sending.
      * @return true if both the state machine and the send window allow it.
      */
@@ -1183,15 +1096,11 @@ public:
     }
 
     /**
-     * @brief Applies a WINDOW_UPDATE increment to the send window, propagating it down to the
-     * connection-level stream too when this is a stream-based instance.
-     * @note `increment` is unsigned, so the `<= 0` check below is really just an `== 0` check —
-     * there's no way for an unsigned value to go negative, that's not a bug, just worth not
-     * misreading the comparison as a sign check.
+     * @brief Applies a WINDOW_UPDATE increment, propagating it to the connection stream too.
+     * @note `increment` is unsigned, so the `<= 0` check is really `== 0`.
      * @param increment the window increment to apply. Must be nonzero.
      * @throws error::http::ConnectionError if `increment` is 0.
-     * @throws error::http::StreamError if applying `increment` would push the send window past
-     * `MAX_INITIAL_WINDOW_SIZE` (2^31-1).
+     * @throws error::http::StreamError if the send window would exceed `MAX_INITIAL_WINDOW_SIZE`.
      */
     void update_send_window(const std::uint32_t& increment)
     {
@@ -1230,10 +1139,8 @@ public:
     }
 
     /**
-     * @brief Checks whether the remote side has finished sending on this stream — thin
-     * pass-through to the stream helper's flag.
-     * @note Only enabled `requires(IsStreamBased)` — the connection-level stream doesn't track
-     * this concept.
+     * @brief Whether the remote side has finished sending on this stream.
+     * @note Only enabled for `IsStreamBased`; the connection stream has no such concept.
      * @return true if the remote side has sent END_STREAM.
      */
     [[nodiscard]] bool is_remote_done() const noexcept
@@ -1243,8 +1150,8 @@ public:
     }
 
     /**
-     * @brief Grabs mutable access to this stream's request.
-     * @note Only enabled `requires(IsStreamBased)`.
+     * @brief Mutable access to this stream's request.
+     * @note Only enabled for `IsStreamBased`.
      * @return the request.
      */
     [[nodiscard]] HttpRequest& get_request() noexcept
@@ -1254,8 +1161,8 @@ public:
     }
 
     /**
-     * @brief Grabs mutable access to this stream's response.
-     * @note Only enabled `requires(IsStreamBased)`.
+     * @brief Mutable access to this stream's response.
+     * @note Only enabled for `IsStreamBased`.
      * @return the response.
      */
     [[nodiscard]] HttpResponse& get_response() noexcept
@@ -1265,17 +1172,12 @@ public:
     }
 
     /**
-     * @brief Advances the state machine for a frame *we're* about to send, cleaning up if that
-     * lands the stream in CLOSED.
-     * @note Only enabled `requires(IsStreamBased)`.
-     * @note `is_local` is `true` here: this method is specifically for frames the local side is
-     * sending. It used to pass `false`, which routed an END_STREAM transition to
-     * HALF_CLOSED_REMOTE — the state then claimed the *peer* had half-closed, so the first
-     * response frame coming back was rejected as "DATA/HEADERS on half-closed (remote) stream".
+     * @brief Advances the state machine for a frame we're about to send, cleaning up on CLOSED.
+     * @note Only enabled for `IsStreamBased`.
+     * @note `is_local` is our send direction; pass false and the peer's response gets rejected.
      * @param type the frame type driving this transition.
      * @param flags the frame's raw flags byte.
-     * @throws error::http::ConnectionError or error::http::StreamError per
-     * `StreamStateMachine::advance()`'s usual rules.
+     * @throws error::http::ConnectionError or error::http::StreamError per `advance()`.
      */
     void advance_send(const types::FrameType& type, const std::uint8_t& flags)
         requires IsStreamBased
@@ -1289,29 +1191,25 @@ public:
     }
 
     /**
-     * @brief Checks whether this stream's receive window has drained past the halfway point
-     * and could use a WINDOW_UPDATE to top it back up. Bet, standard flow-control housekeeping.
-     * @return true if the recv window is under half the remote's initial window size.
+     * @brief Whether the recv window has drained past halfway and wants a WINDOW_UPDATE.
+     * @return true if the recv window is under half our advertised initial window size.
      */
     [[nodiscard]] bool needs_recv_window_update() const
     {
         // Our receive window is governed by the INITIAL_WINDOW_SIZE *we* advertised (local
         // settings), not the peer's.
-        return m_recv_window < static_cast<std::int32_t>(
-                                   m_local_settings.get().get_initial_window_size() / 2
-                               );
+        return m_recv_window <
+               static_cast<std::int32_t>(m_local_settings.get().get_initial_window_size() / 2);
     }
 
     /**
-     * @brief Computes how much to top the recv window back up to its full initial size.
-     * @return the increment that would restore the recv window to the remote's initial window
-     * size.
+     * @brief How much to top the recv window back up to its full initial size.
+     * @return the increment that restores the recv window, or 0 if already full.
      */
     [[nodiscard]] std::uint32_t recv_window_increment() const
     {
-        const auto TARGET = static_cast<std::int32_t>(
-            m_local_settings.get().get_initial_window_size()
-        );
+        const auto TARGET =
+            static_cast<std::int32_t>(m_local_settings.get().get_initial_window_size());
         if (TARGET <= m_recv_window) {
             return 0;
         }
@@ -1328,9 +1226,8 @@ public:
     }
 
     /**
-     * @brief Grabs the current send window.
-     * @return the send window, in bytes (may be used for either DATA-sending eligibility
-     * checks or just introspection).
+     * @brief Current send window in bytes.
+     * @return the send window.
      */
     [[nodiscard]] const std::int32_t& send_window() const noexcept
     {
@@ -1338,8 +1235,8 @@ public:
     }
 
     /**
-     * @brief Grabs the current recv window.
-     * @return the recv window, in bytes.
+     * @brief Current recv window in bytes.
+     * @return the recv window.
      */
     [[nodiscard]] const std::int32_t& recv_window() const noexcept
     {
@@ -1347,7 +1244,7 @@ public:
     }
 
     /**
-     * @brief Grabs this stream's id. Straightforward W of a getter.
+     * @brief This stream's id.
      * @return the stream id.
      */
     [[nodiscard]] const std::uint32_t& get_stream_id() const noexcept
@@ -1356,7 +1253,7 @@ public:
     }
 
     /**
-     * @brief Grabs the current stream state.
+     * @brief Current stream state.
      * @return the stream's current state.
      */
     [[nodiscard]] const types::StreamState& get_state() const noexcept
@@ -1369,22 +1266,14 @@ private:
         std::conditional_t<IsStreamBased, StreamLevelHelper, ConnectionLevelHelper>;
 
     /**
-     * @brief Handles an incoming SETTINGS frame at the connection level — ACKs get their own
-     * short-circuit path (marks local settings as acknowledged, nothing else to do), non-ACKs
-     * get decoded, written back onto `m_remote_settings` via `Settings::apply_all()`, diffed
-     * for an INITIAL_WINDOW_SIZE change (which needs to ripple through to every open stream's
-     * send window via `update_send_window()`), then get a SETTINGS ACK built to send back.
-     * @note Only enabled `requires(!IsStreamBased)` — SETTINGS is connection-scoped, never
-     * valid on a real stream (see the stream-level `receive()` override which rejects it
-     * outright).
+     * @brief Handles a connection-level SETTINGS frame: ACK short-circuit, decode, reply.
+     * @note Only enabled for `!IsStreamBased`; SETTINGS is never valid on a real stream.
+     * @warning The payload range is bounded by `header.get_length()`; unbounded reads bleed on.
      * @param header the SETTINGS frame's header.
      * @param reader the reader positioned at the SETTINGS payload.
-     * @param extension_registry the registry whose extensions get `on_settings_ack()` /
-     * `on_remote_settings()`.
-     * @return a SETTINGS ACK to send back, or `std::nullopt` if the incoming frame was itself
-     * already an ACK (nothing to reply to).
-     * @throws error::http::ConnectionError if a non-ACK SETTINGS arrives after the initial
-     * exchange already finished, or if decoding the payload fails (see `Settings::apply()`).
+     * @param extension_registry receives `on_settings_ack()` / `on_remote_settings()`.
+     * @return a SETTINGS ACK, or `std::nullopt` if the incoming frame was already an ACK.
+     * @throws error::http::ConnectionError for a late non-ACK SETTINGS or a decode failure.
      */
     std::optional<FrameBuilder<types::FrameRole::SENDER>> handle_settings(
         const FrameHeader<types::FrameRole::RECEIVER>& header,
@@ -1425,8 +1314,7 @@ private:
         // Bound the range to the frame's own payload: decoding off the raw reader walks straight
         // past the SETTINGS frame into whatever frames follow it, so the tail of the buffer gets
         // parsed as bogus settings entries.
-        auto settings =
-            reader | std::views::take(header.get_length()) | ReadSettingsAdaptor{};
+        auto settings = reader | std::views::take(header.get_length()) | ReadSettingsAdaptor{};
         m_remote_settings.get().apply_all(settings);
 
         // Let every extension observe the peer's applied settings — apply_all() carried the
@@ -1467,9 +1355,7 @@ private:
     }
 
     /**
-     * @brief Resets per-stream transient state — for stream-based instances resets the
-     * expecting-continuation flag so a fresh HEADERS block can start clean. Called from the
-     * dtor and from both `receive()` overloads whenever the state machine lands on CLOSED.
+     * @brief Resets per-stream transient state; called from the dtor and on CLOSED.
      */
     void cleanup_resources()
     {

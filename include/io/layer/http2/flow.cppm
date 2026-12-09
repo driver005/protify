@@ -16,14 +16,10 @@ class ServerFlow
 {
 public:
     /**
-     * @brief Wires up a fresh server-side flow — spins up the `Session` and hands the
-     * `Handshake` a submitter callback that routes straight back into `m_session.send_node()`.
-     * Handshake starts life not-completed, obviously, nothing's happened yet.
+     * @brief Wires a server-side flow: `Session`, then a `Handshake` that submits via the session.
      * @param send callback the session uses to push bytes out to the transport.
      * @param close callback the session calls to tear the connection down.
-     * @param extension_registry the process's one `HttpExtensionRegistry`, forwarded straight
-     * into the `Session` ctor — see that ctor's own doc comment for why it's a required
-     * reference rather than something `Session` resolves ambiently.
+     * @param extension_registry the process's `HttpExtensionRegistry`, forwarded into `Session`.
      * @param dispatch request/response dispatch hook, forwarded into the `Session`.
      */
     ServerFlow(
@@ -49,10 +45,8 @@ public:
     ServerFlow& operator=(ServerFlow&&) = delete;
 
     /**
-     * @brief Tears this connection's session down — sends GOAWAY and invokes the close callback
-     * the transport wired up at accept time (which is what actually closes the underlying
-     * socket).
-     * @param code the GOAWAY error code to report to the peer; defaults to a clean shutdown.
+     * @brief Tears the session down: GOAWAY, then the close callback that closes the socket.
+     * @param code the GOAWAY error code to report; defaults to a clean shutdown.
      */
     void close(error::http::Http2ErrorCode code = error::http::Http2ErrorCode::NO_ERROR_CODE)
     {
@@ -64,14 +58,8 @@ public:
     }
 
     /**
-     * @brief Builds the read callback the transport layer calls whenever bytes come in off the
-     * wire. Runs the connection-preface handshake first (once, gated by
-     * `m_handshake_completed`), and only after that's locked in does it start forwarding real
-     * frame bytes down into `m_session.receive()`.
-     * @warning A bad preface closes the connection with PROTOCOL_ERROR and just returns —
-     * whatever came in after the bad preface never reaches the session. Same energy for a
-     * still-incomplete preface: it bails quietly and waits for more bytes next call, no
-     * logging, that's expected steady-state not an error.
+     * @brief Builds the transport read callback: preface first, then frames into the session.
+     * @warning A bad preface closes with PROTOCOL_ERROR; a short one just waits for more.
      * @return the read callback, bound to `this`, ready to hand off to the transport.
      */
     ::shared::ReadCallback on_read()
@@ -112,7 +100,7 @@ public:
     }
 
     /**
-     * @brief Checks whether this connection has nothing left to send and no active streams.
+     * @brief Whether the connection has nothing left to send and no active streams.
      * @return true if the connection is finished and can be closed.
      */
     [[nodiscard]] bool is_idle() noexcept
@@ -133,13 +121,10 @@ public:
     using OnConnectCallback = std::function<::shared::ReadCallback()>;
 
     /**
-     * @brief Wires up a fresh client-side flow, same deal as `ServerFlow`'s ctor — `Session`
-     * gets built, `Handshake` gets a submitter callback that routes back through
-     * `m_session.send_node()`.
+     * @brief Wires a client-side flow, same shape as `ServerFlow`'s ctor.
      * @param on_send callback the session uses to push bytes out to the transport.
      * @param close callback the session calls to tear the connection down.
-     * @param extension_registry the process's one `HttpExtensionRegistry`, forwarded straight
-     * into the `Session` ctor.
+     * @param extension_registry the process's `HttpExtensionRegistry`, forwarded into `Session`.
      * @param dispatch request/response dispatch hook, forwarded into the `Session`.
      */
     ClientFlow(
@@ -171,13 +156,9 @@ public:
     ClientFlow& operator=(ClientFlow&&) = delete;
 
     /**
-     * @brief Builds the on-connect callback — fires the client handshake (unconditionally, no
-     * preface-checking needed on this side since the client is the one sending it) and then
-     * returns the read callback that'll handle every byte coming back after that point.
-     * @note Unlike `ServerFlow::on_read()`, there's no completed-flag gating here — client-side
-     * handshake is fire-and-forget synchronous before the read callback even gets constructed.
-     * @return a callback that, once invoked, runs the handshake and hands back the steady-state
-     * read callback.
+     * @brief Builds the on-connect callback: fires the client handshake, returns the read callback.
+     * @note No completed-flag gating here; the client handshake is fire-and-forget synchronous.
+     * @return a callback that runs the handshake and hands back the steady-state read callback.
      */
     OnConnectCallback on_connect()
     {
@@ -203,11 +184,9 @@ public:
     }
 
     /**
-     * @brief Hands a request off to the session for framing and dispatch. Thin wrapper, bet —
-     * all the actual stream-assignment and HEADERS/DATA framing motion lives in
-     * `Session::send()`.
-     * @param request the request to send. Session tags it with a fresh client stream id.
-     * @return the stream id the session assigned — the response-correlation key.
+     * @brief Sends a request; stream assignment and HEADERS/DATA framing live in `Session::send()`.
+     * @param request the request to send; the session tags it with a fresh client stream id.
+     * @return the assigned stream id — the response-correlation key.
      */
     std::uint32_t sender(HttpRequest& request)
     {
@@ -216,7 +195,7 @@ public:
     }
 
     /**
-     * @brief Whether this connection has nothing left to send and no active streams.
+     * @brief Whether the connection has nothing left to send and no active streams.
      * @return true if the session is idle.
      */
     [[nodiscard]] bool is_idle() noexcept

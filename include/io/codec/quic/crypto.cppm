@@ -16,10 +16,8 @@ export class CryptoError : public std::runtime_error
 {
 public:
     /**
-     * @brief Builds a runtime_error whose message is `ctx` plus whatever OpenSSL's error queue
-     * says went down — pulls the top error off the queue at construction time, so build this
-     * right after the failing call, no motion in between.
-     * @param ctx short label for what operation failed (e.g. "RAND_bytes").
+     * @brief Builds the message from `ctx` plus the top OpenSSL error; call it right after.
+     * @param ctx short label for the failed operation (e.g. "RAND_bytes").
      */
     explicit CryptoError(std::string_view ctx) :
         std::runtime_error(std::string(ctx) + ": " + ssl_error())
@@ -28,8 +26,7 @@ public:
 
 private:
     /**
-     * @brief Pops the most recent OpenSSL error off the thread-local error queue and renders it
-     * as a human-readable string.
+     * @brief Pops the newest error off OpenSSL's thread-local queue and renders it.
      * @return the formatted OpenSSL error string.
      */
     static std::string ssl_error()

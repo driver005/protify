@@ -82,12 +82,11 @@ class Context
 {
 public:
     /**
-     * @brief Builds the io_uring ring right away — no lazy init here, by the time this ctor
-     * returns the ring is live and ready to take SQEs.
+     * @brief Builds the ring immediately; there is no lazy init.
      * @param entries submission queue depth to reserve.
      * @param flags io_uring setup flags (e.g. `liburing::SETUP_SQPOLL`).
-     * @param wq_fd shared async worker-queue fd to attach to, or 0 for a fresh one.
-     * @throws std::system_error via panic_on_err() if `io_uring_queue_init_params` fails.
+     * @param wq_fd worker-queue fd to attach to, or 0 for a fresh one.
+     * @throws std::system_error via `panic_on_err()` if init fails.
      */
     Context(int entries = 64, std::uint32_t flags = 0, std::uint32_t wq_fd = 0) :
         m_ring{}
@@ -97,8 +96,7 @@ public:
     };
 
     /**
-     * @brief Tears the ring down exactly once via cleanup(). Leverager<Context>'s dtor is
-     * defaulted, so this runs as ordinary member destruction.
+     * @brief Tears the ring down once via `cleanup()`; idempotent.
      */
     ~Context() noexcept
     {
@@ -106,22 +104,22 @@ public:
     }
 
     // Non-copyable, non-movable
-    /** @brief Deleted — copying an owning `io_uring` ring would double-own kernel resources. */
+    /** @brief Deleted: copying an owning `io_uring` ring would double-own kernel resources. */
     Context(const Context&) = delete;
-    /** @brief Deleted — same reasoning as the copy ctor. */
+    /** @brief Deleted: same reasoning as the copy ctor. */
     Context& operator=(const Context&) = delete;
-    /** @brief Deleted — no move either, the ring's address is baked into in-flight SQEs. */
+    /** @brief Deleted: the ring's address is baked into in-flight SQEs. */
     Context(Context&&) = delete;
-    /** @brief Deleted — mirrors the move ctor. */
+    /** @brief Deleted, mirroring the move ctor. */
     Context& operator=(Context&&) = delete;
 
     /**
-     * @brief Actually stands up the io_uring ring via `io_uring_queue_init_params`. Called from
-     * the ctor — you shouldn't need to call this yourself unless you're doing something unusual.
+     * @brief Stands up the ring via `io_uring_queue_init_params`; an SQPOLL retry drops it.
+     * @note Called from the ctor; only call it yourself if you know why.
      * @param entries submission queue depth to reserve.
      * @param flags io_uring setup flags.
-     * @param wq_fd shared async worker-queue fd to attach to, or 0 for a fresh one.
-     * @throws std::system_error via panic_on_err() if the underlying init call fails.
+     * @param wq_fd worker-queue fd to attach to, or 0 for a fresh one.
+     * @throws std::system_error via `panic_on_err()` if the init call fails.
      */
     void init(int entries, std::uint32_t flags, std::uint32_t wq_fd)
     {
@@ -155,8 +153,7 @@ public:
         verbose_print("Linux io_uring initialized");
     };
 
-    /** @brief Tears down the io_uring ring via `io_uring_queue_exit`. Called from the dtor and
-     * safe to call again — the initialized flag makes repeat calls no-ops. */
+    /** @brief Tears down the ring via `io_uring_queue_exit`; repeat calls are no-ops. */
     void cleanup() noexcept
     {
         if (m_initialized) {
@@ -166,13 +163,10 @@ public:
     };
 
     /**
-     * @brief Grabs a fresh submission queue entry, force-flushing pending completions and
-     * resubmitting if the SQ is full so it can retry. This is the gate every async op method
-     * goes through before filling in its `io_uring_prep_*` call.
-     * @return a ready-to-fill SQE pointer. Never null on return — panic() fires instead of
-     * handing back nullptr, so callers don't need to check.
-     * @throws std::system_error via panic() if the ring is out of memory (`ENOMEM`) even after
-     * a flush-and-retry.
+     * @brief Hands out a fresh SQE, flushing and resubmitting when the SQ is full.
+     * @note Every async op goes through here before its `io_uring_prep_*` call.
+     * @return a ready-to-fill SQE; never null, it panics instead.
+     * @throws std::system_error via `panic()` on `ENOMEM` even after a retry.
      */
     liburing::io_uring_sqe* get_sqe_safe()
     {
@@ -197,15 +191,10 @@ public:
     };
 
     /**
-     * @brief Stamps SQE flags, wraps the callback in a heap-allocated `pending_op`, and hangs
-     * it off the SQE's user_data so process_completions() can find it later.
-     * @warning `op.release()` deliberately leaks ownership into the SQE — that raw pointer only
-     * gets reclaimed and `delete`d inside process_completions() when the matching CQE shows up.
-     * If the op never completes (ring torn down mid-flight, etc.) that `pending_op` leaks. Real
-     * footgun if you tear down the ring with ops still in flight.
-     * @param sqe the submission queue entry to finish preparing — must already have its
-     * `io_uring_prep_*` call filled in by the caller.
-     * @param callback completion callback to run once the matching CQE lands.
+     * @brief Stamps SQE flags and hangs a heap `PendingOp` off the SQE's `user_data`.
+     * @warning `release()` hands ownership to the SQE; an op that never completes leaks.
+     * @param sqe the SQE to finish; its `io_uring_prep_*` call must already be filled in.
+     * @param callback completion callback for the matching CQE.
      * @param iflags io_uring SQE flags (e.g. `IOSQE_IO_LINK`).
      */
     static void
@@ -222,8 +211,7 @@ public:
     };
 
     /**
-     * @brief Drains every ready CQE, reclaims its `PendingOp`, and fires the stashed callback
-     * with the syscall result — the other half of submit_async()'s handoff.
+     * @brief Drains ready CQEs, reclaims each `PendingOp`, and fires its callback with the result.
      */
     void process_completions()
     {
@@ -263,8 +251,7 @@ public:
 
     /**
      * @brief Overwrites the pending-CQE counter directly.
-     * @param count the new count to set — mostly here for tests/edge cases, normal flow just lets
-     * process_completions() manage this itself.
+     * @param count the new count; here for tests, normal flow manages it internally.
      */
     void set_cqe_count(unsigned count)
     {
@@ -272,7 +259,7 @@ public:
     }
 
     /**
-     * @brief Grabs the raw ring pointer for handing to `liburing::io_uring_prep_*` calls.
+     * @brief The raw ring pointer, for `liburing::io_uring_prep_*` calls.
      * @return a mutable pointer to `m_ring`.
      */
     [[nodiscard]] liburing::io_uring* get_ring() noexcept
@@ -281,7 +268,7 @@ public:
     }
 
     /**
-     * @brief Const overload of get_ring().
+     * @brief Const `get_ring()` overload.
      * @return a const pointer to `m_ring`.
      */
     [[nodiscard]] const liburing::io_uring* get_ring() const noexcept
@@ -304,29 +291,25 @@ private:
 };
 
 /**
- * @brief io_uring specialization ctor — builds `m_context` as a live `Context{entries, flags,
- * wq_fd}` right away. Full param contract lives on the primary declaration in types.cppm.
+ * @brief io_uring ctor: builds a live `Context{entries, flags, wq_fd}`.
  */
 template<>
 Leverager<Context>::Leverager(int entries, std::uint32_t flags, std::uint32_t wq_fd) :
     m_context{Context{entries, flags, wq_fd}} {};
 
 /**
- * @brief io_uring specialization dtor — defaulted, so `m_context` is torn down exactly once via
- * ordinary member destruction and its dtor runs `cleanup()` once.
+ * @brief io_uring dtor: defaulted, so `m_context`'s own dtor runs `cleanup()` once.
  */
 template<>
 Leverager<Context>::~Leverager() noexcept = default;
 
 /**
- * @brief io_uring specialization of run() — submits whatever's queued and blocks for at least
- * one completion, then drains the completion queue.
+ * @brief io_uring `run()`: submits what's queued, blocks for one completion, then drains.
  */
 template<>
 void Leverager<Context>::run()
 {
-    if (m_context.pending_ops() == 0 &&
-        liburing::io_uring_cq_ready(m_context.get_ring()) == 0) {
+    if (m_context.pending_ops() == 0 && liburing::io_uring_cq_ready(m_context.get_ring()) == 0) {
         return;
     }
     int ret = liburing::io_uring_submit_and_wait(m_context.get_ring(), 1);
@@ -339,8 +322,7 @@ void Leverager<Context>::run()
 }
 
 /**
- * @brief io_uring specialization of readv() — preps via `io_uring_prep_readv`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `readv()`: preps via `io_uring_prep_readv`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::readv(
@@ -358,8 +340,7 @@ void Leverager<Context>::readv(
 }
 
 /**
- * @brief io_uring specialization of readv2() — preps via `io_uring_prep_readv2`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `readv2()`: preps via `io_uring_prep_readv2`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::readv2(
@@ -378,8 +359,7 @@ void Leverager<Context>::readv2(
 }
 
 /**
- * @brief io_uring specialization of writev() — preps via `io_uring_prep_writev`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `writev()`: preps via `io_uring_prep_writev`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::writev(
@@ -397,8 +377,7 @@ void Leverager<Context>::writev(
 }
 
 /**
- * @brief io_uring specialization of writev2() — preps via `io_uring_prep_writev2`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `writev2()`: preps via `io_uring_prep_writev2`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::writev2(
@@ -417,8 +396,7 @@ void Leverager<Context>::writev2(
 }
 
 /**
- * @brief io_uring specialization of read() — preps via `io_uring_prep_read`. Full param contract
- * lives on the primary declaration in types.cppm.
+ * @brief io_uring `read()`: preps via `io_uring_prep_read`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::read(
@@ -436,8 +414,7 @@ void Leverager<Context>::read(
 }
 
 /**
- * @brief io_uring specialization of write() — preps via `io_uring_prep_write`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `write()`: preps via `io_uring_prep_write`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::write(
@@ -455,9 +432,7 @@ void Leverager<Context>::write(
 }
 
 /**
- * @brief io_uring specialization of read_fixed() — preps via `io_uring_prep_read_fixed`. Full
- * param contract (including the buffer-registration requirement) lives on the primary
- * declaration in types.cppm.
+ * @brief io_uring `read_fixed()`: preps via `io_uring_prep_read_fixed`; buffer must be registered.
  */
 template<>
 void Leverager<Context>::read_fixed(
@@ -476,8 +451,7 @@ void Leverager<Context>::read_fixed(
 }
 
 /**
- * @brief io_uring specialization of write_fixed() — preps via `io_uring_prep_write_fixed`. Full
- * param contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `write_fixed()`: preps via `io_uring_prep_write_fixed`; params on the decl.
  */
 template<>
 void Leverager<Context>::write_fixed(
@@ -496,8 +470,7 @@ void Leverager<Context>::write_fixed(
 }
 
 /**
- * @brief io_uring specialization of fsync() — preps via `io_uring_prep_fsync`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `fsync()`: preps via `io_uring_prep_fsync`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::fsync(
@@ -513,10 +486,8 @@ void Leverager<Context>::fsync(
 }
 
 /**
- * @brief io_uring specialization of sync_file_range() — preps via the generic `io_uring_prep_rw`
- * entry point using `liburing::OP_SYNC_FILE_RANGE`, then patches `sync_range_flags` onto the
- * SQE directly since there's no dedicated `io_uring_prep_sync_file_range` helper here. Full
- * param contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `sync_file_range()`: generic `io_uring_prep_rw` plus a patched flags field.
+ * @note No dedicated prep helper here, so `sync_range_flags` goes onto the SQE directly.
  */
 template<>
 void Leverager<Context>::sync_file_range(
@@ -545,8 +516,7 @@ void Leverager<Context>::sync_file_range(
 }
 
 /**
- * @brief io_uring specialization of recvmsg() — preps via `io_uring_prep_recvmsg`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `recvmsg()`: preps via `io_uring_prep_recvmsg`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::recvmsg(
@@ -563,8 +533,7 @@ void Leverager<Context>::recvmsg(
 }
 
 /**
- * @brief io_uring specialization of sendmsg() — preps via `io_uring_prep_sendmsg`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `sendmsg()`: preps via `io_uring_prep_sendmsg`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::sendmsg(
@@ -581,8 +550,7 @@ void Leverager<Context>::sendmsg(
 }
 
 /**
- * @brief io_uring specialization of recv() — preps via `io_uring_prep_recv`. Full param contract
- * lives on the primary declaration in types.cppm.
+ * @brief io_uring `recv()`: preps via `io_uring_prep_recv`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::recv(
@@ -600,8 +568,7 @@ void Leverager<Context>::recv(
 }
 
 /**
- * @brief io_uring specialization of send() — preps via `io_uring_prep_send`. Full param contract
- * lives on the primary declaration in types.cppm.
+ * @brief io_uring `send()`: preps via `io_uring_prep_send`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::send(
@@ -619,9 +586,7 @@ void Leverager<Context>::send(
 }
 
 /**
- * @brief io_uring specialization of poll() — preps via `io_uring_prep_poll_add`, a real readiness
- * watch (unlike the win32 backend's stub). Full param contract lives on the primary declaration
- * in types.cppm.
+ * @brief io_uring readiness `poll()`: real `io_uring_prep_poll_add` watch, unlike win32's stub.
  */
 template<>
 void Leverager<Context>::poll(
@@ -637,8 +602,7 @@ void Leverager<Context>::poll(
 }
 
 /**
- * @brief io_uring specialization of yield() — preps via `io_uring_prep_nop`. Full param contract
- * lives on the primary declaration in types.cppm.
+ * @brief io_uring `yield()`: preps via `io_uring_prep_nop`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::yield(completion_callback callback, std::uint8_t iflags)
@@ -649,8 +613,7 @@ void Leverager<Context>::yield(completion_callback callback, std::uint8_t iflags
 }
 
 /**
- * @brief io_uring specialization of accept() — preps via `io_uring_prep_accept`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `accept()`: preps via `io_uring_prep_accept`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::accept(
@@ -668,8 +631,7 @@ void Leverager<Context>::accept(
 }
 
 /**
- * @brief io_uring specialization of connect() — preps via `io_uring_prep_connect`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `connect()`: preps via `io_uring_prep_connect`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::connect(
@@ -686,8 +648,7 @@ void Leverager<Context>::connect(
 }
 
 /**
- * @brief io_uring specialization of timeout() — preps via `io_uring_prep_timeout` with a fixed
- * count/flags of 0. Full param contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `timeout()`: preps via `io_uring_prep_timeout`, count and flags fixed at 0.
  */
 template<>
 void Leverager<Context>::timeout(
@@ -702,8 +663,7 @@ void Leverager<Context>::timeout(
 }
 
 /**
- * @brief io_uring specialization of openat() — preps via `io_uring_prep_openat`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `openat()`: preps via `io_uring_prep_openat`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::openat(
@@ -721,8 +681,7 @@ void Leverager<Context>::openat(
 }
 
 /**
- * @brief io_uring specialization of close() — preps via `io_uring_prep_close`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `close()`: preps via `io_uring_prep_close`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::close(
@@ -737,8 +696,7 @@ void Leverager<Context>::close(
 }
 
 /**
- * @brief io_uring specialization of statx() — preps via `io_uring_prep_statx`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `statx()`: preps via `io_uring_prep_statx`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::statx(
@@ -757,8 +715,7 @@ void Leverager<Context>::statx(
 }
 
 /**
- * @brief io_uring specialization of splice() — preps via `io_uring_prep_splice`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `splice()`: preps via `io_uring_prep_splice`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::splice(
@@ -778,8 +735,7 @@ void Leverager<Context>::splice(
 }
 
 /**
- * @brief io_uring specialization of tee() — preps via `io_uring_prep_tee`. Full param contract
- * lives on the primary declaration in types.cppm.
+ * @brief io_uring `tee()`: preps via `io_uring_prep_tee`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::tee(
@@ -797,8 +753,7 @@ void Leverager<Context>::tee(
 }
 
 /**
- * @brief io_uring specialization of shutdown() — preps via `io_uring_prep_shutdown`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `shutdown()`: preps via `io_uring_prep_shutdown`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::shutdown(
@@ -814,8 +769,7 @@ void Leverager<Context>::shutdown(
 }
 
 /**
- * @brief io_uring specialization of renameat() — preps via `io_uring_prep_renameat`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `renameat()`: preps via `io_uring_prep_renameat`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::renameat(
@@ -834,8 +788,7 @@ void Leverager<Context>::renameat(
 }
 
 /**
- * @brief io_uring specialization of mkdirat() — preps via `io_uring_prep_mkdirat`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `mkdirat()`: preps via `io_uring_prep_mkdirat`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::mkdirat(
@@ -852,8 +805,7 @@ void Leverager<Context>::mkdirat(
 }
 
 /**
- * @brief io_uring specialization of symlinkat() — preps via `io_uring_prep_symlinkat`. Full
- * param contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `symlinkat()`: preps via `io_uring_prep_symlinkat`; params on the decl.
  */
 template<>
 void Leverager<Context>::symlinkat(
@@ -870,8 +822,7 @@ void Leverager<Context>::symlinkat(
 }
 
 /**
- * @brief io_uring specialization of linkat() — preps via `io_uring_prep_linkat`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `linkat()`: preps via `io_uring_prep_linkat`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::linkat(
@@ -890,8 +841,7 @@ void Leverager<Context>::linkat(
 }
 
 /**
- * @brief io_uring specialization of unlinkat() — preps via `io_uring_prep_unlinkat`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `unlinkat()`: preps via `io_uring_prep_unlinkat`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::unlinkat(
@@ -908,8 +858,7 @@ void Leverager<Context>::unlinkat(
 }
 
 /**
- * @brief io_uring specialization of msg_ring() — preps via `io_uring_prep_msg_ring`. Full param
- * contract lives on the primary declaration in types.cppm.
+ * @brief io_uring `msg_ring()`: preps via `io_uring_prep_msg_ring`; params on the primary decl.
  */
 template<>
 void Leverager<Context>::msg_ring(
@@ -927,9 +876,7 @@ void Leverager<Context>::msg_ring(
 }
 
 /**
- * @brief io_uring specialization of poll() — peeks a single CQE without blocking, and only
- * drains completions if one's actually ready. Full contract lives on the primary declaration
- * in types.cppm.
+ * @brief io_uring non-blocking `poll()`: peeks one CQE and drains only if one is ready.
  */
 template<>
 void Leverager<Context>::poll()
@@ -942,9 +889,7 @@ void Leverager<Context>::poll()
 }
 
 /**
- * @brief io_uring specialization of stop() — just flips `m_running` false, no wake-up needed
- * since a blocked `io_uring_submit_and_wait` call isn't parked on this flag anyway (unlike the
- * win32 IOCP backend, which has to explicitly wake the completion port).
+ * @brief io_uring `stop()`: flips `m_running` false; a blocked submit-and-wait will notice.
  */
 template<>
 void Leverager<Context>::stop()
@@ -953,8 +898,8 @@ void Leverager<Context>::stop()
 }
 
 /**
- * @brief io_uring specialization of register_files() — wraps `io_uring_register_files`.
- * @throws std::system_error via panic_on_err() if the registration syscall fails.
+ * @brief io_uring `register_files()`: wraps `io_uring_register_files`.
+ * @throws std::system_error via `panic_on_err()` if registration fails.
  */
 template<>
 void Leverager<Context>::register_files(std::span<const int> fds)
@@ -968,9 +913,8 @@ void Leverager<Context>::register_files(std::span<const int> fds)
 }
 
 /**
- * @brief io_uring specialization of register_files_update() — wraps
- * `io_uring_register_files_update`.
- * @throws std::system_error via panic_on_err() if the update syscall fails.
+ * @brief io_uring `register_files_update()`: wraps `io_uring_register_files_update`.
+ * @throws std::system_error via `panic_on_err()` if the update fails.
  */
 template<>
 void Leverager<Context>::register_files_update(unsigned off, std::span<int> files)
@@ -985,7 +929,7 @@ void Leverager<Context>::register_files_update(unsigned off, std::span<int> file
 }
 
 /**
- * @brief io_uring specialization of unregister_files() — wraps `io_uring_unregister_files`.
+ * @brief io_uring `unregister_files()`: wraps `io_uring_unregister_files`.
  * @return the raw syscall result.
  */
 template<>
@@ -995,8 +939,8 @@ int Leverager<Context>::unregister_files() noexcept
 }
 
 /**
- * @brief io_uring specialization of register_buffers() — wraps `io_uring_register_buffers`.
- * @throws std::system_error via panic_on_err() if the registration syscall fails.
+ * @brief io_uring `register_buffers()`: wraps `io_uring_register_buffers`.
+ * @throws std::system_error via `panic_on_err()` if registration fails.
  */
 template<>
 void Leverager<Context>::register_buffers(std::span<const iovec> iovecs)
@@ -1010,7 +954,7 @@ void Leverager<Context>::register_buffers(std::span<const iovec> iovecs)
 }
 
 /**
- * @brief io_uring specialization of unregister_buffers() — wraps `io_uring_unregister_buffers`.
+ * @brief io_uring `unregister_buffers()`: wraps `io_uring_unregister_buffers`.
  * @return the raw syscall result.
  */
 template<>
@@ -1020,8 +964,7 @@ int Leverager<Context>::unregister_buffers() noexcept
 }
 
 /**
- * @brief io_uring specialization of register_file() — forwards to register_files() with a
- * one-element span over `fd`.
+ * @brief io_uring `register_file()`: forwards to `register_files()` with a one-element span.
  */
 template<>
 void Leverager<Context>::register_file(int file_descriptor)
@@ -1030,8 +973,8 @@ void Leverager<Context>::register_file(int file_descriptor)
 }
 
 /**
- * @brief io_uring specialization of unregister_file() — forwards to register_files_update() with
- * a single `-1` sentinel to clear the slot.
+ * @brief io_uring `unregister_file()`: forwards to `register_files_update()` with a `-1` sentinel.
+ * @warning `noexcept` here, yet the update path can throw; fixing it needs a cross-backend audit.
  */
 // FIXME(clang-tidy): bugprone-exception-escape — register_files_update() calls panic_on_err(),
 // which throws std::system_error on syscall failure; this function is declared noexcept in the
@@ -1046,4 +989,3 @@ void Leverager<Context>::unregister_file(unsigned int file_descriptor) noexcept
 }
 
 } // namespace io::base::leverage
-

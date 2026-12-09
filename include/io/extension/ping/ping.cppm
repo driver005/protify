@@ -1,6 +1,7 @@
 export module io_extension_ping;
 
 import std;
+
 export namespace io::extension::ping {
 
 class PingTracker
@@ -13,7 +14,7 @@ public:
 
     class RttStats
     {
-        public:
+    public:
         Duration m_srtt{};   ///< smoothed RTT (EWMA, α=0.125)
         Duration m_rttvar{}; ///< RTT variance (EWMA, β=0.25)
         Duration m_min_rtt{Duration::max()};
@@ -29,14 +30,14 @@ public:
 
     class Action
     {
-        public:
+    public:
         ActionKind m_kind;
         Payload m_payload; ///< valid when kind == SEND_PING
     };
 
     class Config
     {
-        public:
+    public:
         /// How long to wait before sending a keepalive PING when idle.
         Duration m_keepalive_interval = std::chrono::seconds(20);
         /// How long to wait for a PING ACK before declaring the peer dead.
@@ -48,18 +49,16 @@ public:
     };
 
     /**
-     * @brief Default ctor, bet — just delegates to the Config-taking ctor with a stock
-     * Config{}, so you get sane defaults without having to spell them out yourself.
+     * @brief Default ctor: same as the Config ctor with stock defaults.
      */
     PingTracker() noexcept :
         PingTracker(Config{})
     {
     }
 
-    // Takes an explicit Config — no defaulted argument, so no NSDMI-in-default-arg issue.
     /**
-     * @brief Builds a tracker around a caller-supplied Config, seeding the activity clock to
-     * now and pre-reserving the RTT window so the first few samples don't trigger reallocs.
+     * @brief Builds a tracker around a caller-supplied Config.
+     * @note Seeds the activity clock to now and reserves the RTT window up front.
      * @param cfg the keepalive/timeout/window tuning knobs for this tracker.
      */
     explicit PingTracker(Config cfg) noexcept :
@@ -69,16 +68,10 @@ public:
         m_rtt_window.reserve(m_cfg.m_rtt_window);
     }
 
-    /// Generate a new PING payload and record the send time.
-    /// Returns std::nullopt if we already have max_inflight unanswered pings.
     /**
-     * @brief Mints a fresh random PING payload and files it as inflight, unless we're already
-     * capped out — max_inflight's the ceiling, no exceptions, that's the L you eat if you're
-     * already maxed.
-     * @param now the current time, used to timestamp the pending ping; defaults to
-     * `Clock::now()`.
-     * @return the new payload to send, or `std::nullopt` if `max_inflight` unanswered pings are
-     * already outstanding.
+     * @brief Mints a random PING payload and files it as inflight, unless already capped out.
+     * @param now the current time, stamped onto the pending ping; defaults to `Clock::now()`.
+     * @return the new payload to send, or `std::nullopt` if `max_inflight` pings are pending.
      */
     [[nodiscard]]
     std::optional<Payload> make_ping(TimePoint now = Clock::now())
@@ -95,15 +88,11 @@ public:
         return ping_payload;
     }
 
-    /// Call when a PING+ACK frame is received with this payload.
-    /// Returns true if the payload matched a pending ping (expected case).
     /**
-     * @brief Matches an incoming PING ACK against the inflight table, and if it hits, records
-     * the round-trip time and marks the connection alive again.
+     * @brief Matches a PING ACK against the inflight table; on a hit, records the RTT.
      * @param payload the ACK's payload, matched against what `make_ping()` sent out.
      * @param now the current time, used to compute the RTT sample; defaults to `Clock::now()`.
-     * @return true if `payload` matched a pending ping (the expected case); false for an
-     * unsolicited or duplicate ACK, which the caller may want to log.
+     * @return true if `payload` matched a pending ping; false for a stray or duplicate ACK.
      */
     bool on_ack(const Payload& payload, TimePoint now = Clock::now())
     {
@@ -122,16 +111,10 @@ public:
         return true;
     }
 
-    /// Call from the I/O loop at regular intervals.
-    /// Returns an Action the session should perform, or nullopt if nothing needed.
     /**
-     * @brief Ticks the keepalive state machine — first checks if any inflight ping has blown
-     * past its timeout (peer's cooked, time for GOAWAY), then checks if the connection's gone
-     * idle long enough to warrant a fresh keepalive PING.
-     * @param now the current time to check timeouts/idleness against; defaults to
-     * `Clock::now()`.
-     * @return `Action{SendGoaway}` if an inflight ping timed out, `Action{SendPing, payload}`
-     * if idle with nothing inflight, or `std::nullopt` if there's nothing to do right now.
+     * @brief Ticks the keepalive state machine: timeout check first, then idle check.
+     * @param now the current time to check timeouts/idleness against; defaults to `Clock::now()`.
+     * @return `SEND_GOAWAY` on a blown ping, `SEND_PING` when idle, or `std::nullopt`.
      */
     [[nodiscard]]
     std::optional<Action> check_keepalive(TimePoint now = Clock::now())
@@ -156,10 +139,8 @@ public:
         return std::nullopt;
     }
 
-    /// Call whenever any non-PING data is sent or received to reset the idle clock.
     /**
-     * @brief Bumps the idle clock — call this on any non-PING traffic so `check_keepalive()`
-     * doesn't think the connection went quiet when it didn't.
+     * @brief Bumps the idle clock on any non-PING traffic.
      * @param now the new "last activity" timestamp; defaults to `Clock::now()`.
      */
     void note_activity(TimePoint now = Clock::now()) noexcept
@@ -168,8 +149,7 @@ public:
     }
 
     /**
-     * @brief Gets the rolling RTT stats — smoothed RTT, variance, min/max, sample count. Tight
-     * numbers here are the W, means the link's behaving.
+     * @brief Rolling RTT stats: smoothed RTT, variance, min/max, sample count.
      * @return the current RttStats snapshot.
      */
     [[nodiscard]] const RttStats& rtt_stats() const noexcept
@@ -178,8 +158,7 @@ public:
     }
 
     /**
-     * @brief Checks whether this tracker's declared the peer dead off a blown ping timeout —
-     * once this flips there's no walking it back, GOAWAY's already the call.
+     * @brief Whether a blown ping timeout has declared the peer dead; not reversible.
      * @return true once `check_keepalive()` has flagged a timeout, false otherwise.
      */
     [[nodiscard]] bool timed_out() const noexcept
@@ -188,7 +167,7 @@ public:
     }
 
     /**
-     * @brief Gets how many PINGs are currently awaiting an ACK.
+     * @brief How many PINGs are still waiting for a reply.
      * @return the count of pending pings.
      */
     [[nodiscard]] std::size_t inflight() const noexcept
@@ -196,9 +175,8 @@ public:
         return m_inflight.size();
     }
 
-    /// Latest RTT samples (bounded ring, oldest first).
     /**
-     * @brief Gets the rolling RTT sample window.
+     * @brief The rolling window of recent RTT samples.
      * @return the latest RTT samples in a bounded ring, oldest sample first.
      */
     [[nodiscard]] std::span<const Duration> rtt_window() const noexcept
@@ -209,15 +187,14 @@ public:
 private:
     class PendingPing
     {
-        public:
+    public:
         TimePoint m_sent_at;
     };
 
     /**
-     * @brief Pulls the first 8 bytes of a ping payload out as a plain integer key — cheap way
-     * to stash/match payloads in the inflight map without hashing the whole vector every time.
-     * @param payload the payload to key; must be at least 8 bytes (payloads always are, see
-     * random_payload()).
+     * @brief Takes the first 8 bytes of a payload as an integer key, avoiding a full-vector hash.
+     * @warning Reads 8 bytes unconditionally; ping payloads are always that long.
+     * @param payload the payload to key.
      * @return the first 8 bytes of `payload`, memcpy'd into a `std::uint64_t`.
      */
     static std::uint64_t payload_key(const Payload& payload) noexcept
@@ -228,8 +205,7 @@ private:
     }
 
     /**
-     * @brief Rolls a fresh 8-byte random payload for a PING frame — not crypto-grade, just
-     * needs to be unpredictable enough that an ACK obviously matches the ping that caused it.
+     * @brief Rolls a fresh 8-byte random payload; non-crypto, just needs to be unpredictable.
      * @return an 8-byte payload seeded from a thread-local Mersenne Twister.
      */
     static Payload random_payload() noexcept
@@ -247,9 +223,7 @@ private:
     }
 
     /**
-     * @brief Folds a fresh RTT sample into the rolling window plus the smoothed RTT/variance
-     * EWMA — lowkey the same alpha/beta constants TCP uses per RFC 6298, so the smoothing
-     * behaves the way everyone already expects.
+     * @brief Folds one RTT sample into the window and the RFC 6298 alpha/beta EWMA.
      * @param rtt the just-measured round-trip time to fold in.
      */
     void record_rtt(Duration rtt)

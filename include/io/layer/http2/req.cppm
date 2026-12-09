@@ -12,15 +12,15 @@ import io_buffering;
 import utils_encode;
 import interfaces;
 import :frame;
+
 export namespace io::layer::http2 {
 
 class HttpRequest : public interfaces::io::IRequest
 {
 public:
     /**
-     * @brief Builds an HTTP/2 request for the given stream, static-header array starts fully
-     * empty (all null shared_ptrs).
-     * @param stream_id the stream this request rides on, forwarded straight to `IRequest`.
+     * @brief Builds a request for `stream_id`; static-header slots all start null.
+     * @param stream_id the stream this request rides on, forwarded to `IRequest`.
      */
     explicit HttpRequest(std::uint32_t stream_id) :
         interfaces::io::IRequest{stream_id},
@@ -30,8 +30,8 @@ public:
 
     // // --- Builder methods ---
     // HttpRequest &&with_method(shared::http::HttpMethod method) && {
-    //     add_header(interfaces::io::types::Token::METHOD, interfaces::io::types::MethodCodec::to_string(method));
-    //     return std::move(*this);
+    //     add_header(interfaces::io::types::Token::METHOD,
+    //     interfaces::io::types::MethodCodec::to_string(method)); return std::move(*this);
     // }
     // HttpRequest &&with_method(std::string_view method) && {
     //     add_header(interfaces::io::types::Token::METHOD, method);
@@ -103,48 +103,31 @@ public:
     // [[nodiscard]] HttpRequest build() && { return std::move(*this); }
 
     /**
-     * @brief Deleted — this holds a swiss hashmap and a fixed-size array of shared header
-     * pointers, copying gets messy fast, moving's the only supported way to relocate one of
-     * these.
+     * @brief Deleted: copying a swiss hashmap plus shared header slots is a mess; move instead.
      */
     HttpRequest(const HttpRequest&) = delete;
     /**
-     * @brief Deleted, same reasoning as the copy ctor right above.
+     * @brief Deleted, same reasoning as the copy ctor.
      */
     HttpRequest& operator=(const HttpRequest&) = delete;
     /**
-     * @brief Defaulted move ctor — cheap relocation, no deep header copies involved.
+     * @brief Defaulted move ctor: cheap relocation, no deep header copies.
      */
     constexpr HttpRequest(HttpRequest&&) noexcept = default;
     /**
-     * @brief Defaulted move assign, matches the move ctor right above.
+     * @brief Defaulted move assign, matching the move ctor.
      */
     constexpr HttpRequest& operator=(HttpRequest&&) noexcept = default;
     /**
-     * @brief Defaulted destructor — overrides `IRequest`'s virtual destructor, no extra
-     * teardown logic needed beyond the members' own destructors.
+     * @brief Defaulted dtor overriding `IRequest`'s; members clean themselves up.
      */
     ~HttpRequest() override = default;
 
     /**
-     * @brief `IRequest::set_header()` override — the real header-setting engine for HTTP/2
-     * requests. String names get tokenized first; known tokens land in the fixed
-     * `m_static_headers` array (COOKIE gets special-cased to concatenate with the RFC-mandated
-     * `; ` separator instead of overwriting), unrecognized names fall through to the swiss
-     * hashmap `m_headers`.
-     * @warning Straight up cooked edge case, not vibes: call this with an unrecognized string
-     * name AND an empty `value`. `interfaces::io::types::TokenCodec::lookup()` fails, `!value.empty()` is false so the
-     * merge-or-insert-then-`return` branch is skipped, so execution falls through to
-     * `m_headers.insert(...)` and then straight into `auto token = token_opt.value();` with
-     * `token_opt` holding no value at all. That's an unconditional `std::bad_optional_access`
-     * thrown, uncaught, for what looks like a totally reasonable call (set a custom header to
-     * an empty string). Every other combination of known/unknown name × empty/non-empty value
-     * is fine — it's specifically unknown-name-plus-empty-value that's an L waiting to happen.
+     * @brief Sets a header: known tokens go static, COOKIE concatenates, the rest go dynamic.
      * @param name_or_token the header name, or its interned token.
      * @param value the header value.
-     * @throws std::invalid_argument if given an empty string name, or if given `Token::NONE`.
-     * @throws std::bad_optional_access if given an unrecognized string name with an empty
-     * value — see warning above.
+     * @throws std::invalid_argument if given an empty string name, or `Token::NONE`.
      */
     void set_header(
         std::variant<std::string_view, interfaces::io::types::Token> name_or_token,
@@ -233,9 +216,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::remove_header()` override — nulls out the slot in `m_static_headers`
-     * for a known token (or a string name that tokenizes to one), otherwise erases it from the
-     * `m_headers` hashmap.
+     * @brief Removes a header: known tokens null their static slot, the rest erase from the map.
      * @param name_or_token the header name (or token) to remove.
      */
     void remove_header(
@@ -269,16 +250,10 @@ public:
     }
 
     /**
-     * @brief Estimates the total on-wire size this request will take up once framed — header
-     * block (across however many HEADERS+CONTINUATION frames it needs to fit in
-     * `max_frame_payload`-sized chunks) plus the DATA frame(s) carrying the body.
-     * @note Not part of the `IRequest` contract, this is HTTP/2-specific — used upstream to
-     * pre-size the `BufferNode` before actually encoding the request (see `Session::send()`).
-     * @note An empty body still counts 9 bytes for a mandatory empty DATA frame carrying
-     * END_STREAM — matches the same "always at least one frame" logic
-     * `WriteFrameClosureAdapter` enforces when it actually writes the bytes.
-     * @param max_frame_payload the local SETTINGS_MAX_FRAME_SIZE, used to figure out how many
-     * frames the header block and body each need to split across.
+     * @brief Estimates the on-wire size of this request once framed.
+     * @note HTTP/2-specific, not part of `IRequest`; used to pre-size the `BufferNode`.
+     * @note An empty body still counts 9 bytes for the mandatory END_STREAM DATA frame.
+     * @param max_frame_payload local SETTINGS_MAX_FRAME_SIZE, used to count frame splits.
      * @return the estimated total wire size in bytes.
      */
     [[nodiscard]] std::size_t get_size(std::size_t max_frame_payload) const noexcept
@@ -333,9 +308,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::find_header()` override — checks `m_static_headers` for a known token
-     * (or a tokenizable string name) first, falls back to the `m_headers` hashmap for anything
-     * that doesn't tokenize.
+     * @brief Finds a header: static slot for known tokens, dynamic map otherwise.
      * @param name_or_token the header name, or its interned token.
      * @return the header's value, or an empty `string_view` if it isn't set.
      */
@@ -378,12 +351,8 @@ public:
     }
 
     /**
-     * @brief `IRequest::clear_headers()` override.
-     * @warning This is a straight-up no-op right now, body's empty — the `TODO` says it plain:
-     * "add clear functions in qpack else this gets bad." Calling this does NOT actually clear
-     * `m_static_headers` or `m_headers`, and it definitely doesn't touch whatever's already
-     * sitting in the HPACK dynamic table for this stream. Anyone calling this expecting a clean
-     * slate is getting cooked — the headers are all still there afterward, silently.
+     * @brief Does nothing at all today; the TODO says clear functions come with the qpack work.
+     * @warning Calling this leaves every header exactly where it was, HPACK table included.
      */
     void clear_headers() & noexcept override
     {
@@ -391,9 +360,8 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_headers()` override — collects every non-null static header plus
-     * everything in the dynamic `m_headers` hashmap into one flat vector.
-     * @return every header currently set on this request, static ones first then dynamic.
+     * @brief Flattens every non-null static header plus the dynamic map into one vector.
+     * @return every header currently set, static ones first then dynamic.
      */
     [[nodiscard]] std::vector<interfaces::io::HeaderEntry> get_headers() const noexcept override
     {
@@ -412,7 +380,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_body()` override — mutable access.
+     * @brief Mutable body access.
      * @return a mutable `BufferView` over the body bytes.
      */
     [[nodiscard]] ::io::buffering::BufferView& get_body() noexcept override
@@ -421,7 +389,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_body()` const override — read-only access.
+     * @brief Read-only body access.
      * @return a read-only `BufferView` over the body bytes.
      */
     [[nodiscard]] const ::io::buffering::BufferView& get_body() const noexcept override
@@ -430,12 +398,8 @@ public:
     }
 
     /**
-     * @brief `IRequest::set_body()` override — wraps `body` in a freshly-allocated `BufferNode`
-     * and installs it as this request's entire body chain.
-     * @note An empty `body` leaves `m_body` untouched (no node pushed), so `get_body().empty()`
-     * still reads true — same as a request that never had its body set at all, and matches
-     * `WriteHttpRequestAdaptor::operator()`'s own `get_body().empty()` check for the
-     * empty-DATA-frame path.
+     * @brief Installs `body` as the request's whole body chain via a fresh `BufferNode`.
+     * @note An empty `body` leaves `m_body` untouched, so `get_body().empty()` stays true.
      * @param body the bytes to install as the request body.
      */
     void set_body(std::vector<std::byte>&& body) & override
@@ -455,10 +419,7 @@ public:
     // TODO: think of a solution for this!!!
     // virtual void set_no_decompress(bool disable) & noexcept { std::abort(); }
     /**
-     * @brief `IRequest::set_addr()` override — sets the AUTHORITY header. Correctly wired to
-     * `Token::AUTHORITY`, worth noting only because the connection-level `IRequest::add_addr()`
-     * base-class helper has a genuine copy-paste bug where it stomps AUTHORIZATION instead —
-     * this override does NOT share that bug, it's right.
+     * @brief Sets the AUTHORITY header — correctly, unlike the base class's buggy `add_addr()`.
      * @param addr the address to set as the AUTHORITY header.
      */
     // FIXME(clang-tidy): bugprone-exception-escape — set_header() is documented to throw
@@ -471,7 +432,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_method()` override.
+     * @brief Returns the HTTP method.
      * @return the method string, or empty if unset.
      */
     [[nodiscard]] std::string_view get_method() const noexcept override
@@ -480,7 +441,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_path()` override.
+     * @brief Returns the request path.
      * @return the path string, or empty if unset.
      */
     [[nodiscard]] std::string_view get_path() const noexcept override
@@ -489,7 +450,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_host()` override.
+     * @brief Returns the Host header.
      * @return the host string, or empty if unset.
      */
     [[nodiscard]] std::string_view get_host() const noexcept override
@@ -498,7 +459,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_scheme()` override.
+     * @brief Returns the scheme.
      * @return the scheme string, or empty if unset.
      */
     [[nodiscard]] std::string_view get_scheme() const noexcept override
@@ -507,7 +468,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_authority()` override.
+     * @brief Returns the authority.
      * @return the authority string, or empty if unset.
      */
     [[nodiscard]] std::string_view get_authority() const noexcept override
@@ -516,7 +477,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_content_type()` override.
+     * @brief Returns the Content-Type header.
      * @return the content-type string, or empty if unset.
      */
     [[nodiscard]] std::string_view get_content_type() const noexcept override
@@ -525,7 +486,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_accept()` override.
+     * @brief Returns the Accept header.
      * @return the accept string, or empty if unset.
      */
     [[nodiscard]] std::string_view get_accept() const noexcept override
@@ -534,7 +495,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_user_agent()` override.
+     * @brief Returns the User-Agent header.
      * @return the user-agent string, or empty if unset.
      */
     [[nodiscard]] std::string_view get_user_agent() const noexcept override
@@ -543,7 +504,7 @@ public:
     }
 
     /**
-     * @brief `IRequest::get_authorization()` override.
+     * @brief Returns the Authorization header.
      * @return the authorization string, or empty if unset.
      */
     [[nodiscard]] std::string_view get_authorization() const noexcept override
@@ -555,12 +516,13 @@ public:
 private:
     class FactoryTag
     {
-        public:};
+    public:
+    };
 
     /**
-     * @brief Tag-dispatched factory ctor — builds a request pre-loaded with METHOD and PATH in
-     * one shot. `FactoryTag` exists purely to disambiguate this overload from the public
-     * `HttpRequest(stream_id)` ctor, it carries no data of its own.
+     * @brief Tag-dispatched factory ctor: pre-loads METHOD and PATH in one shot.
+     * @note `FactoryTag` only disambiguates this from the public `(stream_id)` ctor.
+     * @param tag unused discriminator.
      * @param stream_id the stream this request rides on.
      * @param method the HTTP method to set.
      * @param path the request path to set.
@@ -574,13 +536,15 @@ private:
         HttpRequest{stream_id}
     {
         // Pre-load the two headers every request needs — method first, then path.
-        set_header(interfaces::io::types::Token::METHOD, interfaces::io::types::MethodCodec::to_string(method));
+        set_header(
+            interfaces::io::types::Token::METHOD,
+            interfaces::io::types::MethodCodec::to_string(method)
+        );
         set_header(interfaces::io::types::Token::PATH, path);
     }
 
     /**
-     * @brief Looks up a static header field by its token slot directly, bypassing
-     * `find_header()`'s string-view-only return.
+     * @brief Looks up a static header slot by token, bypassing `find_header()`'s view result.
      * @param token the token to look up.
      * @return the header field shared_ptr for that slot, or `nullptr` if unset.
      */
@@ -608,15 +572,14 @@ private:
 
 class WriteHttpRequestAdaptor : public std::ranges::range_adaptor_closure<WriteHttpRequestAdaptor>
 {
-    public:
+public:
     /**
-     * @brief Range adaptor closure ctor — stashes the request to encode, the HPACK table to
-     * encode headers against, and the frame-chunking config.
-     * @param req the request to encode. Stored by reference, must outlive this adaptor.
+     * @brief Stores the request, HPACK table, and frame-chunking config to encode with.
+     * @warning All references; the caller must outlive this adaptor.
+     * @param req the request to encode.
      * @param table the HPACK dynamic table to encode header field references against.
-     * @param max_frame_size the slice size the header block and body payload each get chunked
-     * to.
-     * @param flags base flags applied to the DATA frame(s) when the body's non-empty.
+     * @param max_frame_size the slice size for header block and body payload chunks.
+     * @param flags base flags applied to the DATA frame(s) when the body is non-empty.
      */
     explicit constexpr WriteHttpRequestAdaptor(
         HttpRequest& req,
@@ -632,17 +595,9 @@ class WriteHttpRequestAdaptor : public std::ranges::range_adaptor_closure<WriteH
     }
 
     /**
-     * @brief Encodes the full request onto `output` — HPACK-encodes the headers into one or
-     * more HEADERS/CONTINUATION frames (END_HEADERS set on the last chunk), then appends either
-     * the body as DATA frame(s) or a single empty END_STREAM DATA frame if there's no body.
-     * @warning The HPACK encoder's flush callback runs synchronously, mutating `first_frame`
-     * across calls — first flush emits HEADERS, every flush after that emits CONTINUATION. Get
-     * the encoder's flush ordering wrong somehow and frame types desync from what the peer
-     * expects, that's a real footgun in header-block continuation logic generally, not
-     * something unique to this call site but worth knowing going in.
-     * @note Deduced `auto` return, but there's no `return` statement in the body — this
-     * actually resolves to `void`. All the real work happens through `append_range()` calls
-     * mutating `output` in place, not through a return value at all.
+     * @brief Encodes the request onto `output`: HPACK headers, then body frames.
+     * @warning The callback runs repeatedly: use `output` as an lvalue or hit a use-after-move.
+     * @note Declared `auto` but never returns — resolves to `void`; work happens in place.
      * @tparam R a viewable range this appends the encoded request bytes onto.
      * @param output the range to append the encoded request onto — mutated in place.
      */
@@ -667,8 +622,8 @@ class WriteHttpRequestAdaptor : public std::ranges::range_adaptor_closure<WriteH
             m_max_frame_size,
             [&](std::span<const std::byte> data, codec::hpack::HpackFlushReason reason)
             {
-                const auto TYPE = first_frame ? types::FrameType::HEADERS
-                                              : types::FrameType::CONTINUATION;
+                const auto TYPE =
+                    first_frame ? types::FrameType::HEADERS : types::FrameType::CONTINUATION;
                 // END_HEADERS only lands on the final chunk — the encoder tells us via
                 // `reason`.
                 const std::uint8_t FLAGS =

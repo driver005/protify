@@ -3,14 +3,14 @@ export module io_layer_http2:helper;
 import std;
 import io_types;
 import :frame;
+
 export namespace io::layer::http2 {
 
 class StreamStateMachine
 {
 public:
     /**
-     * @brief Builds a state machine for the given stream, starting in IDLE per RFC 9113 §5.1 —
-     * every stream begins idle before its first HEADERS/PUSH_PROMISE.
+     * @brief Builds a state machine for one stream, starting IDLE per RFC 9113 §5.1.
      * @param stream_id the stream id this machine tracks state for.
      */
     explicit StreamStateMachine(std::uint32_t stream_id) :
@@ -19,29 +19,15 @@ public:
     }
 
     /**
-     * @brief The full HTTP/2 stream state machine transition function (RFC 9113 §5.1) — feed it
-     * the frame type/flags that just got sent or received and it either advances `m_state` or
-     * throws if the transition is illegal for the current state.
-     * @warning This is the single highest-stakes method in the whole HTTP/2 layer state-machine
-     * wise. A few things to watch: PRIORITY and CONTINUATION never drive a transition at all
-     * (early-return before the switch even runs) — RST_STREAM always slams straight to CLOSED
-     * regardless of current state, no matter what state you're coming from. Miss either of
-     * those special cases when reasoning about this and you'll assume states transition that
-     * never actually do.
-     * @warning HALF_CLOSED_LOCAL/HALF_CLOSED_REMOTE branch hard on `is_local` — sending
-     * DATA/HEADERS while half-closed-local, or receiving them while half-closed-remote, is a
-     * `StreamError` (not `ConnectionError`, that distinction matters for cleanup scope). Get
-     * `is_local` backwards at a call site and this silently validates the wrong direction,
-     * that's a real L waiting to happen for whoever wires this up wrong.
+     * @brief Applies one RFC 9113 §5.1 transition, or throws if the frame is illegal here.
+     * @warning PRIORITY and CONTINUATION never transition; RST_STREAM always jumps to CLOSED.
+     * @warning Half-closed handlers hinge on `is_local`; wrong-direction data throws `StreamError`.
      * @param TYPE the frame type driving this transition.
      * @param FLAGS the frame's raw flags byte — only END_STREAM is inspected here.
      * @param is_local true if this frame is being sent by us, false if received from the peer.
-     * @return the stream's new state after applying the transition (may be unchanged from
-     * before, e.g. staying OPEN).
-     * @throws error::http::ConnectionError for protocol-violating transitions (illegal frame on
-     * IDLE/RESERVED_LOCAL/RESERVED_REMOTE/CLOSED).
-     * @throws error::http::StreamError for DATA/HEADERS sent or received against the wrong
-     * direction on a half-closed stream.
+     * @return the stream's new state (often unchanged, e.g. staying OPEN).
+     * @throws error::http::ConnectionError for illegal frames on IDLE/RESERVED/CLOSED.
+     * @throws error::http::StreamError for DATA/HEADERS against a half-closed direction.
      */
     types::StreamState
     advance(const types::FrameType& TYPE, const std::uint8_t& FLAGS, bool is_local)
@@ -80,7 +66,7 @@ public:
     }
 
     /**
-     * @brief Grabs the current stream state.
+     * @brief Returns the current stream state.
      * @return the stream's current state.
      */
     [[nodiscard]] const types::StreamState& get_state() const noexcept
@@ -89,7 +75,7 @@ public:
     }
 
     /**
-     * @brief Grabs the stream id this machine tracks.
+     * @brief Returns the stream id this machine tracks.
      * @return the stream id.
      */
     [[nodiscard]] const std::uint32_t& id() const noexcept
@@ -98,8 +84,7 @@ public:
     }
 
     /**
-     * @brief Checks whether the stream is fully OPEN (neither side has half-closed). Bet, plain
-     * state check.
+     * @brief Whether both directions are still open.
      * @return true if the state is exactly OPEN.
      */
     [[nodiscard]] bool is_open() const noexcept
@@ -108,9 +93,8 @@ public:
     }
 
     /**
-     * @brief Checks whether it's still legal for us to send DATA on this stream.
-     * @return true if OPEN or HALF_CLOSED_REMOTE — the two states where our send direction is
-     * still alive.
+     * @brief Whether our send direction is still alive.
+     * @return true if OPEN or HALF_CLOSED_REMOTE.
      */
     [[nodiscard]] bool can_send_data() const noexcept
     {
@@ -119,9 +103,8 @@ public:
     }
 
     /**
-     * @brief Checks whether it's still legal to receive DATA on this stream.
-     * @return true if OPEN or HALF_CLOSED_LOCAL — the two states where the peer's send
-     * direction is still alive.
+     * @brief Whether the peer's send direction is still alive.
+     * @return true if OPEN or HALF_CLOSED_LOCAL.
      */
     [[nodiscard]] bool can_receive_data() const noexcept
     {
@@ -130,7 +113,7 @@ public:
     }
 
     /**
-     * @brief Checks whether the stream has fully closed. Lowkey the terminal state check.
+     * @brief Terminal state check.
      * @return true if the state is CLOSED.
      */
     [[nodiscard]] bool is_closed() const noexcept
@@ -140,10 +123,7 @@ public:
 
 private:
     /**
-     * @brief Sets `m_state` to `next` and hands it straight back — the one spot every actual
-     * state mutation in advance() funnels through, keeps the write and the return value
-     * consistent in one place instead of duplicating `m_state = next; return m_state;` at every
-     * call site.
+     * @brief Stores `next` and returns it — the one funnel every mutation goes through.
      * @param next the state to transition into.
      * @return `next`, echoed back after being stored.
      */
@@ -154,17 +134,14 @@ private:
     }
 
     /**
-     * @brief advance()'s IDLE-state handler (RFC 9113 §5.1) — HEADERS opens the stream
-     * (straight to half-closed if END_STREAM rides along), PUSH_PROMISE reserves it, anything
-     * else is a protocol error.
+     * @brief IDLE handler: HEADERS opens (or half-closes), PUSH_PROMISE reserves, rest throws.
      * @param TYPE the frame type driving this transition.
      * @param end_stream whether the frame carried END_STREAM.
      * @param is_local true if this frame is being sent by us, false if received from the peer.
      * @return the stream's new state.
      * @throws error::http::ConnectionError for anything other than HEADERS/PUSH_PROMISE.
      */
-    types::StreamState
-    handle_idle(const types::FrameType& TYPE, bool end_stream, bool is_local)
+    types::StreamState handle_idle(const types::FrameType& TYPE, bool end_stream, bool is_local)
     {
         if (TYPE == types::FrameType::HEADERS) {
             // Sending or receiving HEADERS opens the stream.
@@ -181,8 +158,7 @@ private:
             // PUSH_PROMISE transitions the *promised* (this) stream.
             // Sending → ReservedLocal; receiving → ReservedRemote.
             return apply(
-                is_local ? types::StreamState::RESERVED_LOCAL
-                         : types::StreamState::RESERVED_REMOTE
+                is_local ? types::StreamState::RESERVED_LOCAL : types::StreamState::RESERVED_REMOTE
             );
         }
         // Anything else on an idle stream is a PROTOCOL_ERROR (§5.1).
@@ -194,8 +170,7 @@ private:
     }
 
     /**
-     * @brief advance()'s OPEN-state handler — END_STREAM half-closes it (direction depends on
-     * who sent it), otherwise the stream stays fully open.
+     * @brief OPEN handler: END_STREAM half-closes toward the sender, else state stands pat.
      * @param end_stream whether the frame carried END_STREAM.
      * @param is_local true if this frame is being sent by us, false if received from the peer.
      * @return the stream's new state.
@@ -214,8 +189,7 @@ private:
     }
 
     /**
-     * @brief advance()'s HALF_CLOSED_LOCAL-state handler — sending DATA/HEADERS from here is a
-     * StreamError; receiving END_STREAM closes the stream.
+     * @brief HALF_CLOSED_LOCAL handler: we must not send DATA/HEADERS; peer END_STREAM closes.
      * @param TYPE the frame type driving this transition.
      * @param end_stream whether the frame carried END_STREAM.
      * @param is_local true if this frame is being sent by us, false if received from the peer.
@@ -245,8 +219,7 @@ private:
     }
 
     /**
-     * @brief advance()'s HALF_CLOSED_REMOTE-state handler — receiving DATA/HEADERS here is a
-     * StreamError; sending END_STREAM closes the stream.
+     * @brief HALF_CLOSED_REMOTE handler: peer must not send DATA/HEADERS; our END_STREAM closes.
      * @param TYPE the frame type driving this transition.
      * @param end_stream whether the frame carried END_STREAM.
      * @param is_local true if this frame is being sent by us, false if received from the peer.
@@ -275,16 +248,13 @@ private:
     }
 
     /**
-     * @brief advance()'s RESERVED_LOCAL-state handler — our follow-up HEADERS moves it to
-     * half-closed-remote; the peer may still adjust flow-control or cancel via WINDOW_UPDATE/
-     * RST_STREAM; anything else is off-script.
+     * @brief RESERVED_LOCAL handler: our HEADERS moves to half-closed-remote, peer may poke.
      * @param TYPE the frame type driving this transition.
      * @param is_local true if this frame is being sent by us, false if received from the peer.
      * @return the stream's new state.
-     * @throws error::http::ConnectionError for anything not covered above.
+     * @throws error::http::ConnectionError for anything else.
      */
-    types::StreamState
-    handle_reserved_local(const types::FrameType& TYPE, bool is_local)
+    types::StreamState handle_reserved_local(const types::FrameType& TYPE, bool is_local)
     {
         // We pushed this promise, so we're the one who follows up with the actual HEADERS —
         // that moves it on to half-closed-remote (peer still owes its response).
@@ -292,8 +262,8 @@ private:
             return apply(types::StreamState::HALF_CLOSED_REMOTE);
         }
         // Peer's still lowkey allowed to adjust flow-control or bail on the pushed stream.
-        if (!is_local && (TYPE == types::FrameType::WINDOW_UPDATE ||
-                          TYPE == types::FrameType::RST_STREAM)) {
+        if (!is_local &&
+            (TYPE == types::FrameType::WINDOW_UPDATE || TYPE == types::FrameType::RST_STREAM)) {
             return m_state; // peer may send these
         }
         // Anything else here is off-script for a reserved-local stream.
@@ -305,16 +275,13 @@ private:
     }
 
     /**
-     * @brief advance()'s RESERVED_REMOTE-state handler — the peer's follow-up HEADERS moves it
-     * to half-closed-local; we may still adjust flow-control or cancel via WINDOW_UPDATE/
-     * RST_STREAM; anything else is off-script.
+     * @brief RESERVED_REMOTE handler: peer HEADERS moves to half-closed-local, we may poke.
      * @param TYPE the frame type driving this transition.
      * @param is_local true if this frame is being sent by us, false if received from the peer.
      * @return the stream's new state.
-     * @throws error::http::ConnectionError for anything not covered above.
+     * @throws error::http::ConnectionError for anything else.
      */
-    types::StreamState
-    handle_reserved_remote(const types::FrameType& TYPE, bool is_local)
+    types::StreamState handle_reserved_remote(const types::FrameType& TYPE, bool is_local)
     {
         // Peer pushed this promise and now follows up with HEADERS — moves us to
         // half-closed-local (we still owe the response on our side).
@@ -322,8 +289,8 @@ private:
             return apply(types::StreamState::HALF_CLOSED_LOCAL);
         }
         // We're still allowed to adjust flow-control or cancel the pushed stream ourselves.
-        if (is_local && (TYPE == types::FrameType::WINDOW_UPDATE ||
-                         TYPE == types::FrameType::RST_STREAM)) {
+        if (is_local &&
+            (TYPE == types::FrameType::WINDOW_UPDATE || TYPE == types::FrameType::RST_STREAM)) {
             return m_state;
         }
 
@@ -336,26 +303,23 @@ private:
     }
 
     /**
-     * @brief advance()'s CLOSED-state handler — WINDOW_UPDATE/RST_STREAM from the peer are
-     * tolerated (post-close race per §5.1); DATA/HEADERS from the peer or anything else is a
-     * connection error.
+     * @brief CLOSED handler: late peer WINDOW_UPDATE/RST_STREAM are tolerated, rest is fatal.
      * @param TYPE the frame type driving this transition.
      * @param is_local true if this frame is being sent by us, false if received from the peer.
      * @return the stream's (unchanged) state.
-     * @throws error::http::ConnectionError for DATA/HEADERS or anything not covered above.
+     * @throws error::http::ConnectionError for DATA/HEADERS or anything else.
      */
     types::StreamState handle_closed(const types::FrameType& TYPE, bool is_local)
     {
         // WINDOW_UPDATE and RST_STREAM may arrive briefly after closure
         // due to race conditions — permit them silently (§5.1).
-        if (!is_local && (TYPE == types::FrameType::WINDOW_UPDATE ||
-                          TYPE == types::FrameType::RST_STREAM)) {
+        if (!is_local &&
+            (TYPE == types::FrameType::WINDOW_UPDATE || TYPE == types::FrameType::RST_STREAM)) {
             return m_state;
         }
 
         // DATA or HEADERS on a closed stream → connection error
-        if (!is_local &&
-            (TYPE == types::FrameType::DATA || TYPE == types::FrameType::HEADERS)) {
+        if (!is_local && (TYPE == types::FrameType::DATA || TYPE == types::FrameType::HEADERS)) {
             throw error::http::ConnectionError(
                 error::http::Http2ErrorCode::STREAM_CLOSED,
                 std::format("Received `{}` on closed stream", TYPE),
@@ -371,11 +335,8 @@ private:
     }
 
     /**
-     * @brief Guard used by RST_STREAM handling in advance() — a stream still sitting in IDLE
-     * has never been opened, so an RST_STREAM against it is a protocol violation, not a normal
-     * close.
-     * @param type the frame type to name in the thrown error (always RST_STREAM in practice,
-     * this is the only call site).
+     * @brief Rejects RST_STREAM against a stream that never left IDLE.
+     * @param type the frame type to name in the thrown error (always RST_STREAM here).
      * @throws error::http::ConnectionError if the stream is currently IDLE.
      */
     void require_not_idle(types::FrameType type) const
@@ -395,4 +356,3 @@ private:
 };
 
 } // namespace io::layer::http2
-

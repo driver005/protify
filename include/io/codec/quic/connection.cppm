@@ -27,15 +27,11 @@ public:
     using StreamDataFn =
         std::function<void(std::uint64_t stream_id, std::vector<std::byte> data, bool fin)>;
 
-    // Takes ownership of a connection SSL* from SSL_accept_connection().
     /**
-     * @brief Wraps a fresh connection SSL* and takes ownership of it, bet.
-     * @warning `conn_ssl` must come from `SSL_accept_connection()` — this class calls
-     * `SSL_free` on it in the destructor, so double-free or a dangling SSL* is on the caller if
-     * that contract's broken.
-     * @param conn_ssl connection SSL* from `SSL_accept_connection()`; ownership transfers here.
-     * @param on_stream_data callback fired with each stream's data as it arrives; optional, can
-     * also be wired later via on_stream().
+     * @brief Wraps a fresh connection `SSL*` and takes ownership.
+     * @warning Must come from `SSL_accept_connection()`; the dtor calls `SSL_free` on it.
+     * @param conn_ssl connection `SSL*`; ownership transfers here.
+     * @param on_stream_data callback fired per stream chunk as it arrives; optional.
      */
     explicit Connection(SSL* conn_ssl, StreamDataFn on_stream_data = {}) :
         m_ssl(conn_ssl),
@@ -44,8 +40,7 @@ public:
     }
 
     /**
-     * @brief Frees every open stream SSL* still tracked in `m_streams`, then the connection
-     * SSL* itself — full teardown, no leaks.
+     * @brief Frees every tracked stream `SSL*`, then the connection `SSL*` itself.
      */
     ~Connection()
     {
@@ -59,15 +54,14 @@ public:
         }
     }
 
-    /** @brief Copying's a straight L here — SSL* ownership can't be shared, so it's deleted. */
+    /** @brief Deleted: `SSL*` ownership can't be shared. */
     Connection(const Connection&) = delete;
-    /** @brief Same deal as the copy ctor — SSL* ownership can't be shared, deleted. */
+    /** @brief Same deal as the copy ctor: `SSL*` ownership can't be shared. */
     Connection& operator=(const Connection&) = delete;
 
     /**
-     * @brief Steals the SSL* and all stream/state from `other`, leaving it null so its
-     * destructor is a no-op.
-     * @param other the connection being moved from; left in a null/empty state after this runs.
+     * @brief Steals `other`'s `SSL*` and stream state, leaving it null so its dtor no-ops.
+     * @param other the connection being moved from; left empty after this runs.
      */
     Connection(Connection&& other) noexcept :
         m_ssl(std::exchange(other.m_ssl, nullptr)),
@@ -79,10 +73,9 @@ public:
     }
 
     /**
-     * @brief Steals the SSL* and all stream/state from `other`, freeing whatever this
-     * connection already held first, then leaves `other` null so its destructor is a no-op.
-     * @param other the connection being moved from; left in a null/empty state after this runs.
-     * @return *this.
+     * @brief Frees what this connection holds, then steals `other`'s SSL* and state.
+     * @param other the connection being moved from; left empty after this runs.
+     * @return `*this`.
      */
     Connection& operator=(Connection&& other) noexcept
     {
@@ -102,17 +95,10 @@ public:
         return *this;
     }
 
-    // Drive the QUIC engine. Call whenever SSL_get_event_timeout fires,
-    // or after new UDP data is available on the fd.
     /**
-     * @brief Pumps the QUIC engine one tick — drains OpenSSL's internal events, drives the
-     * handshake to completion if it isn't done yet, then polls streams once connected.
-     * @note Call this whenever `SSL_get_event_timeout` fires, or right after new UDP data lands
-     * on the fd. Skipping ticks stalls the whole connection — no events, no handshake progress,
-     * no stream reads.
-     * @warning Handshake failure (any `SSL_get_error` other than WANT_READ/WANT_WRITE) flips
-     * state straight to Closed with no retry — that's terminal for this connection, not a
-     * transient hiccup.
+     * @brief Pumps the QUIC engine one tick: events, handshake, then stream polling.
+     * @note Call on `SSL_get_event_timeout` or new UDP data; skipping ticks stalls the connection.
+     * @warning Any handshake error besides WANT_READ/WANT_WRITE flips to Closed for good.
      */
     void tick()
     {
@@ -151,16 +137,11 @@ public:
         }
     }
 
-    // Open a persistent server-initiated stream stored in m_streams.
-    // Returns its QUIC stream id, or UINT64_MAX on failure.
-    // Used for long-lived streams (e.g. H3 control stream).
     /**
-     * @brief Opens a persistent server-initiated stream and stashes it in `m_streams` so it
-     * stays alive across ticks — this is the motion for long-lived streams like the H3 control
-     * stream.
+     * @brief Opens a persistent server-initiated stream, tracked in `m_streams` across ticks.
+     * @note The motion for long-lived streams like the H3 control stream.
      * @param unidirectional true for a uni stream, false (default) for bidi.
-     * @return the new stream's QUIC stream id, or `UINT64_MAX` if the connection isn't
-     * Connected yet or `SSL_new_stream` came back null.
+     * @return the QUIC stream id, or `UINT64_MAX` if not Connected or the open failed.
      */
     std::uint64_t open_stream(bool unidirectional = false)
     {
@@ -178,18 +159,13 @@ public:
         return ID;
     }
 
-    // Open a stream, write data, and optionally send FIN.
-    // If fin=false the stream is kept alive in m_streams under its id.
     /**
-     * @brief Opens a fresh stream, writes `data` to it in one shot, and (by default) sends FIN
-     * and frees it — a one-and-done send.
+     * @brief Opens a stream, writes `data`, and by default FINs and frees it.
+     * @warning No partial-write recovery: the return says whether every byte landed.
      * @param data the bytes to write to the new stream.
-     * @param fin true (default) closes the stream right after writing; false keeps it alive in
-     * `m_streams` under its id for further writes via write_stream().
+     * @param fin true (default) closes the stream after writing; false keeps it in `m_streams`.
      * @param unidirectional true for a uni stream, false (default) for bidi.
-     * @return true if the connection was Connected, stream creation succeeded, and every byte
-     * of `data` got written; false otherwise. No partial-write recovery — check the return,
-     * don't assume it landed.
+     * @return true if Connected, stream creation succeeded, and all of `data` got written.
      */
     bool send_stream(std::span<const std::byte> data, bool fin = true, bool unidirectional = false)
     {
@@ -216,16 +192,13 @@ public:
         return written == data.size();
     }
 
-    // Write to a specific already-open stream by id.
     /**
-     * @brief Writes to an already-open stream by id, optionally FIN-ing and freeing it after.
-     * @param stream_id id of a stream already tracked in `m_streams` (from open_stream() or a
-     * non-FIN send_stream()) — unknown ids are a straight L, no throw, just false back.
+     * @brief Writes to an already-open stream by id, optionally FIN-ing and freeing it.
+     * @note An unknown id just returns false; no throw.
+     * @param stream_id id of a stream tracked in `m_streams`.
      * @param data the bytes to write.
-     * @param fin false (default) leaves the stream open for more writes; true shuts it down and
-     * erases it from `m_streams` after this write.
-     * @return true if `stream_id` was found and every byte of `data` got written; false
-     * otherwise.
+     * @param fin true shuts the stream down and erases it after this write.
+     * @return true if `stream_id` was found and all of `data` got written.
      */
     bool write_stream(std::uint64_t stream_id, std::span<const std::byte> data, bool fin = false)
     {
@@ -248,10 +221,9 @@ public:
     }
 
     /**
-     * @brief Wires up the callback fired once, right when the handshake completes — the hook
-     * point for opening server-initiated streams before any peer data shows up.
-     * @param callback the callback to run on connect; replaces whatever was set before, no
-     * motion if left default-constructed.
+     * @brief Wires the callback fired once, right when the handshake completes.
+     * @note The hook for opening server-initiated streams before peer data shows up.
+     * @param callback run on connect; replaces any previous one.
      */
     void on_connected(std::function<void()> callback)
     {
@@ -259,8 +231,7 @@ public:
     }
 
     /**
-     * @brief Wires up the callback fired per-stream as data arrives — same slot as the ctor
-     * param, this just lets you set/replace it after construction.
+     * @brief Sets or replaces the per-stream data callback after construction.
      * @param callback the callback to run for each chunk of stream data.
      */
     void on_stream(StreamDataFn callback)
@@ -268,13 +239,10 @@ public:
         m_on_stream_data = std::move(callback);
     }
 
-    // Needed by quic::Server to schedule SSL_get_event_timeout.
     /**
-     * @brief Gets the raw underlying SSL* — needed by quic::Server to schedule
-     * `SSL_get_event_timeout`.
-     * @warning This hands out the raw pointer with zero lifetime guarantees beyond "as long as
-     * this Connection lives." Don't stash it past that, don't free it yourself.
-     * @return the connection's native SSL* handle.
+     * @brief The raw `SSL*`, for `quic::Server` to schedule `SSL_get_event_timeout`.
+     * @warning No lifetime guarantee beyond this Connection; don't stash it, don't free it.
+     * @return the connection's native `SSL*` handle.
      */
     [[nodiscard]] SSL* native() const noexcept
     {
@@ -282,7 +250,7 @@ public:
     }
 
     /**
-     * @brief Gets where this connection is at in the handshake/closing lifecycle.
+     * @brief Where this connection sits in the handshake/closing lifecycle.
      * @return the current ConnState.
      */
     [[nodiscard]] ConnState state() const noexcept
@@ -291,7 +259,7 @@ public:
     }
 
     /**
-     * @brief Checks if the connection made it through the handshake and is live.
+     * @brief Whether the handshake finished and the connection is live.
      * @return true if state is Connected.
      */
     [[nodiscard]] bool connected() const noexcept
@@ -301,15 +269,9 @@ public:
 
 private:
     /**
-     * @brief Drains newly-accepted streams into `m_streams`, then walks every tracked stream
-     * and reads whatever's available, firing `m_on_stream_data` and cleaning up finished/reset
-     * streams as it goes. This is the whole read side of the connection, no cap.
-     * @note Read state gets checked per-stream via `SSL_get_stream_read_state` — NONE gets
-     * skipped, RESET_* and CONN_CLOSED get discarded immediately, OK/FINISHED get drained then
-     * the stream's freed and erased on FIN.
-     * @warning The read loop grows its scratch buffer by doubling until a read returns short —
-     * a stream that keeps producing exactly-buffer-sized chunks could, in theory, keep growing
-     * that allocation. Not bounded here, just flagging the shape of it.
+     * @brief Accepts new streams, then drains every tracked stream and fires the data callback.
+     * @note NONE is skipped; RESET states are discarded; OK and FINISHED are drained.
+     * @warning The scratch buffer doubles on full reads, so exact-fit chunks grow it unbounded.
      */
     void poll_streams()
     {

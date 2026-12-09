@@ -19,9 +19,8 @@ class HttpResponse : public interfaces::io::IResponse
 {
 public:
     /**
-     * @brief Builds an HTTP/2 response for the given stream, static-header array starts fully
-     * empty (all null shared_ptrs).
-     * @param stream_id the stream this response rides on, forwarded straight to `IResponse`.
+     * @brief Builds a response for `stream_id`; static-header slots all start null.
+     * @param stream_id the stream this response rides on, forwarded to `IResponse`.
      */
     explicit HttpResponse(std::uint32_t stream_id) :
         interfaces::io::IResponse{stream_id},
@@ -30,45 +29,33 @@ public:
     }
 
     /**
-     * @brief Deleted — this holds a swiss hashmap and a fixed-size array of shared header
-     * pointers, copying gets messy fast, moving's the only supported way to relocate one of
-     * these.
+     * @brief Deleted: copying a swiss hashmap plus shared header slots is a mess; move instead.
      */
     HttpResponse(const HttpResponse&) = delete;
     /**
-     * @brief Deleted, same reasoning as the copy ctor right above.
+     * @brief Deleted, same reasoning as the copy ctor.
      */
     HttpResponse& operator=(const HttpResponse&) = delete;
     /**
-     * @brief Defaulted move ctor — cheap relocation, no deep header copies involved.
+     * @brief Defaulted move ctor: cheap relocation, no deep header copies.
      */
     constexpr HttpResponse(HttpResponse&&) noexcept = default;
     /**
-     * @brief Defaulted move assign, matches the move ctor right above.
+     * @brief Defaulted move assign, matching the move ctor.
      */
     constexpr HttpResponse& operator=(HttpResponse&&) noexcept = default;
     /**
-     * @brief Defaulted destructor override — no resources of its own to release beyond what
-     * `IResponse`'s virtual destructor already handles.
+     * @brief Defaulted dtor; `IResponse`'s virtual dtor does the actual cleanup.
      */
     ~HttpResponse() override = default;
 
     /**
-     * @brief `IResponse::set_header()` override — the real header-setting engine for HTTP/2
-     * responses. String names get tokenized first; known tokens land in the fixed
-     * `m_static_headers` array (COOKIE gets special-cased to concatenate with the RFC-mandated
-     * `; ` separator instead of overwriting), unrecognized names fall through to the swiss
-     * hashmap `m_headers`.
-     * @warning Same cooked edge case as `HttpRequest::set_header()` in req.cppm, identical
-     * logic copy-pasted here: call this with an unrecognized string name AND an empty `value`
-     * and it falls through past the merge-or-insert-then-`return` branch straight into
-     * `token_opt.value()` with `token_opt` holding no value. That's an unconditional
-     * `std::bad_optional_access`, uncaught, for what looks like a perfectly normal call.
+     * @brief Sets a header: known tokens go static, COOKIE concatenates, the rest go dynamic.
+     * @warning Unknown name plus empty `value` hits `token_opt.value()` empty: uncaught throw.
      * @param name_or_token the header name, or its interned token.
      * @param value the header value.
-     * @throws std::invalid_argument if given an empty string name, or if given `Token::NONE`.
-     * @throws std::bad_optional_access if given an unrecognized string name with an empty
-     * value — see warning above.
+     * @throws std::invalid_argument if given an empty string name, or `Token::NONE`.
+     * @throws std::bad_optional_access if given an unknown name with an empty value.
      */
     void set_header(
         std::variant<std::string_view, interfaces::io::types::Token> name_or_token,
@@ -152,9 +139,7 @@ public:
     }
 
     /**
-     * @brief `IResponse::remove_header()` override — nulls out the slot in `m_static_headers`
-     * for a known token (or a string name that tokenizes to one), otherwise erases it from the
-     * `m_headers` hashmap.
+     * @brief Removes a header: known tokens null their static slot, the rest erase from the map.
      * @param name_or_token the header name (or token) to remove.
      */
     void remove_header(
@@ -187,8 +172,7 @@ public:
     }
 
     /**
-     * @brief `IResponse::set_status()` override — sets the STATUS pseudo-header from a status
-     * code enum, converting it to the string HTTP/2 wants on the wire.
+     * @brief Sets the STATUS pseudo-header from a status enum.
      * @param status the status to set.
      */
     void set_status(interfaces::io::types::Status status) & override
@@ -200,9 +184,8 @@ public:
     }
 
     /**
-     * @brief `IResponse::get_headers()` override — collects every non-null static header plus
-     * everything in the dynamic `m_headers` hashmap into one flat vector.
-     * @return every header currently set on this response, static ones first then dynamic.
+     * @brief Flattens every non-null static header plus the dynamic map into one vector.
+     * @return every header currently set, static ones first then dynamic.
      */
     [[nodiscard]] std::vector<interfaces::io::HeaderEntry> get_headers() const noexcept override
     {
@@ -221,15 +204,10 @@ public:
     }
 
     /**
-     * @brief Returns an approximation of the total on-wire size of the complete HTTP/2 response
-     * (header frames + data frames + payload).
-     * @note Not part of the `IResponse` contract, this is HTTP/2-specific — same estimation
-     * shape as `HttpRequest::get_size()` over in req.cppm, used to pre-size the `BufferNode`
-     * before actually encoding the response (see `Session::response()`).
-     * @note An empty body still counts 9 bytes for a mandatory empty DATA frame carrying
-     * END_STREAM, matching what `WriteFrameClosureAdapter` actually emits on the wire.
-     * @param max_frame_payload the local SETTINGS_MAX_FRAME_SIZE, used to figure out how many
-     * frames the header block and body each need to split across.
+     * @brief Estimates the full on-wire size: header frames, data frames, and payload.
+     * @note HTTP/2-specific, not part of `IResponse`; mirrors `HttpRequest::get_size()`.
+     * @note An empty body still counts 9 bytes for the mandatory END_STREAM DATA frame.
+     * @param max_frame_payload local SETTINGS_MAX_FRAME_SIZE, used to count frame splits.
      * @return the estimated total wire size in bytes.
      */
     [[nodiscard]] std::size_t get_size(const std::size_t& max_frame_payload) const noexcept
@@ -283,10 +261,8 @@ public:
     }
 
     /**
-     * @brief `IResponse::set_body()` override — adopts `body`'s buffer into a `BufferNode` (O(1)
-     * move, no byte copy) and installs it as this response's body chain.
-     * @note An empty `body` leaves `m_body` untouched (no node pushed), matching the
-     * `get_body().empty()` checks in `WriteHttpResponseAdaptor`.
+     * @brief Adopts `body` into a `BufferNode` and installs it as the body chain.
+     * @note An empty `body` leaves `m_body` untouched, matching the writer's check.
      * @param body the bytes to install as the response body.
      */
     void set_body(std::vector<std::byte> body) & noexcept override
@@ -301,7 +277,7 @@ public:
     }
 
     /**
-     * @brief `IResponse::get_body()` override — mutable access.
+     * @brief Mutable body access.
      * @return a mutable `BufferView` over the body bytes.
      */
     [[nodiscard]] ::io::buffering::BufferView& get_body() noexcept override
@@ -310,7 +286,7 @@ public:
     }
 
     /**
-     * @brief `IResponse::get_body()` const override — read-only access.
+     * @brief Read-only body access.
      * @return a read-only `BufferView` over the body bytes.
      */
     [[nodiscard]] const ::io::buffering::BufferView& get_body() const noexcept override
@@ -319,18 +295,15 @@ public:
     }
 
     /**
-     * @brief `IResponse::get_status()` override — parses the STATUS header back into the enum.
-     * @note Without this every read-side `IResponse` call (a client correlating a response, the
-     * `core_client` register recording the span status) hit the base class's `std::abort()`.
+     * @brief Parses the STATUS header back into the enum.
+     * @note Without this override, read-side callers hit the base class's `std::abort()`.
      * @return the parsed status, or a zero-valued `Status` when the header is missing.
      */
     [[nodiscard]] interfaces::io::types::Status get_status() const noexcept override
     {
-        const std::string_view VALUE =
-            find_static(interfaces::io::types::Token::STATUS);
+        const std::string_view VALUE = find_static(interfaces::io::types::Token::STATUS);
         std::uint16_t code = 0;
-        const auto [END, ERROR] =
-            std::from_chars(VALUE.data(), VALUE.data() + VALUE.size(), code);
+        const auto [END, ERROR] = std::from_chars(VALUE.data(), VALUE.data() + VALUE.size(), code);
         if (ERROR != std::errc{} || END == VALUE.data()) {
             return interfaces::io::types::Status{};
         }
@@ -338,8 +311,7 @@ public:
     }
 
     /**
-     * @brief `IResponse::get_status_text()` override — no reason phrase is carried on the wire
-     * in HTTP/2, so this is always empty.
+     * @brief Always empty: HTTP/2 carries no reason phrase on the wire.
      * @return an empty view.
      */
     [[nodiscard]] std::string_view get_status_text() const noexcept override
@@ -347,55 +319,55 @@ public:
         return {};
     }
 
-    /// @brief `IResponse::get_content_type()` override.
+    /// @brief Returns the Content-Type header, empty when unset.
     [[nodiscard]] std::string_view get_content_type() const noexcept override
     {
         return find_static(interfaces::io::types::Token::CONTENT_TYPE);
     }
 
-    /// @brief `IResponse::get_content_length()` override.
+    /// @brief Returns the current body byte count, not the Content-Length header.
     [[nodiscard]] std::size_t get_content_length() const noexcept override
     {
         return static_cast<std::size_t>(m_body.size());
     }
 
-    /// @brief `IResponse::get_location()` override.
+    /// @brief Returns the Location header, empty when unset.
     [[nodiscard]] std::string_view get_location() const noexcept override
     {
         return find_static(interfaces::io::types::Token::LOCATION);
     }
 
-    /// @brief `IResponse::get_etag()` override.
+    /// @brief Returns the ETag header, empty when unset.
     [[nodiscard]] std::string_view get_etag() const noexcept override
     {
         return find_static(interfaces::io::types::Token::E_TAG);
     }
 
-    /// @brief `IResponse::get_date()` override.
+    /// @brief Returns the Date header, empty when unset.
     [[nodiscard]] std::string_view get_date() const noexcept override
     {
         return find_static(interfaces::io::types::Token::DATE);
     }
 
-    /// @brief `IResponse::get_server()` override.
+    /// @brief Returns the Server header, empty when unset.
     [[nodiscard]] std::string_view get_server() const noexcept override
     {
         return find_static(interfaces::io::types::Token::SERVER);
     }
 
-    /// @brief `IResponse::get_cache_control()` override.
+    /// @brief Returns the Cache-Control header, empty when unset.
     [[nodiscard]] std::string_view get_cache_control() const noexcept override
     {
         return find_static(interfaces::io::types::Token::CACHE_CONTROL);
     }
 
-    /// @brief `IResponse::get_last_modified()` override.
+    /// @brief Returns the Last-Modified header, empty when unset.
     [[nodiscard]] std::string_view get_last_modified() const noexcept override
     {
         return find_static(interfaces::io::types::Token::LAST_MODIFIED);
     }
 
-    /// @brief `IResponse::get_set_cookies()` override — scans the dynamic header map.
+    /// @brief Scans the dynamic header map for every Set-Cookie entry.
     [[nodiscard]] std::vector<interfaces::io::HeaderEntry> get_set_cookies() const noexcept override
     {
         std::vector<interfaces::io::HeaderEntry> result;
@@ -408,8 +380,7 @@ public:
     }
 
     /**
-     * @brief `IResponse::is_keep_alive()` override — HTTP/2 connections are persistent by
-     * construction, there's no "close after this response" signal.
+     * @brief Always true: HTTP/2 connections are persistent by construction.
      * @return always true.
      */
     [[nodiscard]] bool is_keep_alive() const noexcept override
@@ -417,38 +388,38 @@ public:
         return true;
     }
 
-    /// @brief `IResponse::is_informational()` override — 1xx range.
+    /// @brief 1xx range check.
     [[nodiscard]] bool is_informational() const noexcept override
     {
         return in_status_range(100, 199);
     }
 
-    /// @brief `IResponse::is_success()` override — 2xx range.
+    /// @brief 2xx range check.
     [[nodiscard]] bool is_success() const noexcept override
     {
         return in_status_range(200, 299);
     }
 
-    /// @brief `IResponse::is_redirection()` override — 3xx range.
+    /// @brief 3xx range check.
     [[nodiscard]] bool is_redirection() const noexcept override
     {
         return in_status_range(300, 399);
     }
 
-    /// @brief `IResponse::is_client_error()` override — 4xx range.
+    /// @brief 4xx range check.
     [[nodiscard]] bool is_client_error() const noexcept override
     {
         return in_status_range(400, 499);
     }
 
-    /// @brief `IResponse::is_server_error()` override — 5xx range.
+    /// @brief 5xx range check.
     [[nodiscard]] bool is_server_error() const noexcept override
     {
         return in_status_range(500, 599);
     }
 
 private:
-    /// @brief Numeric status code carried on the STATUS header, 0 when unset.
+    /// @brief Numeric status code, 0 when unset.
     [[nodiscard]] std::uint16_t numeric_status() const noexcept
     {
         return interfaces::io::types::StatusInfo::code(get_status());
@@ -465,15 +436,14 @@ private:
     [[nodiscard]] std::string_view
     find_static(const interfaces::io::types::Token& token) const noexcept
     {
-        const auto& field = m_static_headers[std::to_underlying(
-            token
-        )]; // FIXME(clang-tidy): unchecked operator[], consider .at(); non-constant array index
+        const auto& field =
+            m_static_headers[std::to_underlying(token)]; // FIXME(clang-tidy): unchecked operator[],
+                                                         // consider .at(); non-constant array index
         return field ? std::string_view{field->get_value()} : std::string_view{};
     }
 
     /**
-     * @brief Looks up a static header field by its token slot directly, bypassing whatever a
-     * `find_header()`-style string-view-only accessor would give you.
+     * @brief Looks up a static header slot by token, bypassing string-name tokenization.
      * @param token the token to look up.
      * @return the header field shared_ptr for that slot, or `nullptr` if unset.
      */
@@ -498,15 +468,14 @@ private:
 
 class WriteHttpResponseAdaptor : public std::ranges::range_adaptor_closure<WriteHttpResponseAdaptor>
 {
-    public:
+public:
     /**
-     * @brief Range adaptor closure ctor — stashes the response to encode, the HPACK table to
-     * encode headers against, and the frame-chunking config.
-     * @param res the response to encode. Stored by reference, must outlive this adaptor.
+     * @brief Stores the response, HPACK table, and frame-chunking config to encode with.
+     * @warning All references; the caller must outlive this adaptor.
+     * @param res the response to encode.
      * @param table the HPACK dynamic table to encode header field references against.
-     * @param max_frame_size the slice size the header block and body payload each get chunked
-     * to.
-     * @param flags base flags applied to the DATA frame(s) when the body's non-empty.
+     * @param max_frame_size the slice size for header block and body payload chunks.
+     * @param flags base flags applied to the DATA frame(s) when the body is non-empty.
      */
     explicit constexpr WriteHttpResponseAdaptor(
         HttpResponse& res,
@@ -522,16 +491,9 @@ class WriteHttpResponseAdaptor : public std::ranges::range_adaptor_closure<Write
     }
 
     /**
-     * @brief Encodes the full response onto `output` — HPACK-encodes the headers into one or
-     * more HEADERS/CONTINUATION frames (END_HEADERS set on the last chunk), then appends either
-     * the body as DATA frame(s) or a single empty END_STREAM DATA frame if there's no body.
-     * @warning Mirrors `WriteHttpRequestAdaptor::operator()` in req.cppm exactly, same
-     * synchronous-flush-callback footgun applies — first HPACK flush emits HEADERS, every one
-     * after emits CONTINUATION, driven by a mutable `first_frame` captured in the encoder's
-     * callback.
-     * @note Deduced `auto` return, but there's no `return` statement in the body — this
-     * actually resolves to `void`. All the real work happens through `append_range()` calls
-     * mutating `output` in place.
+     * @brief Encodes the response onto `output`: HPACK headers, then body frames.
+     * @warning Same flush shape as the request side: first flush HEADERS, later ones CONTINUATION.
+     * @note Declared `auto` but never returns — resolves to `void`; work happens in place.
      * @tparam R a viewable range this appends the encoded response bytes onto.
      * @param output the range to append the encoded response onto — mutated in place.
      */
@@ -557,8 +519,8 @@ class WriteHttpResponseAdaptor : public std::ranges::range_adaptor_closure<Write
             m_max_frame_size,
             [&](std::span<const std::byte> data, codec::hpack::HpackFlushReason reason)
             {
-                const auto TYPE = first_frame ? types::FrameType::HEADERS
-                                              : types::FrameType::CONTINUATION;
+                const auto TYPE =
+                    first_frame ? types::FrameType::HEADERS : types::FrameType::CONTINUATION;
                 // Only the last chunk gets END_HEADERS — the encoder signals that via `reason`.
                 const std::uint8_t FLAGS =
                     (reason == codec::hpack::HpackFlushReason::END)

@@ -9,41 +9,18 @@ import :session;
 export namespace io::layer::http2 {
 
 /**
- * @brief Per-session HTTP/2 frame executor: a `shared::HandlerBase` contract that owns frame
- * parsing, decoupling it from the socket read.
- *
- * The socket receiver hands newly-read bytes off via `feed()` and returns immediately (same spirit
- * as the http2 dispatch handing requests to `router::RouterExecutor`). This handler —
- * registered as its own `contract` worker and **infinitely self-rescheduling** like the
- * socket sender/receiver contracts — parses **one** frame off `m_handoff` per turn via
- * `Session::receive()`, then reschedules; buffered frames drain across successive turns.
- *
- * @warning Fixes the edge-triggered bug where a client that coalesces `HEADERS + DATA` into a
- * single write left the trailing frame stranded: `Session::receive()` parses one frame per call,
- * and the plain receiver only calls it when new bytes arrive — so a complete-but-unparsed frame
- * would sit forever with no further read to trigger it. This contract reschedules regardless of
- * reads, so the leftover is parsed on the next turn — no dependency on a future read.
- *
- * ## Why parsing is serial per connection
- * Frame demux is inherently sequential: you must read a frame's 9-byte header to learn its length
- * before the next frame boundary is known — no reading ahead. HPACK's dynamic table and the
- * connection-level flow-control window are ordered, shared state too. So one executor per
- * connection does all framing. Parallelism comes from (a) many connections, each with its own
- * executor, and (b) request handlers, which `router::RouterExecutor` runs on the worker pool
- * once a request has been demuxed and handed off.
- *
- * ## Buffer & guard
- * One buffer, `m_handoff`: `feed()` (socket receiver contract) splices bytes onto its tail;
- * `resume()` (this executor contract) parses off its head. `m_resume` guards `resume()` against
- * re-entrancy only — mirroring the sync Receiver's `m_stalled`; `feed()` is not guarded.
+ * @brief Per-session HTTP/2 frame executor: owns frame parsing, decoupled from the socket read.
+ * @note Socket receiver `feed()`s bytes in and returns; each executor turn parses one frame.
+ * @warning Fixes the old stall where a coalesced trailing frame waited on a new read.
+ * @note Parsing is serial per connection; parallelism comes from many connections.
+ * @note One buffer, `m_handoff`: `feed()` splices onto its tail, `resume()` parses off its head.
  */
 class SessionExecutor : public ::shared::HandlerBase
 {
 public:
     /**
      * @brief Binds the executor to the session it drains frames into.
-     * @param session the owning flow's `Session`; must outlive this executor (it's the flow's own
-     * member, sitting right next to this one).
+     * @param session the owning flow's `Session`; must outlive this executor.
      */
     explicit SessionExecutor(Session& session) noexcept :
         m_session{session}
@@ -57,8 +34,7 @@ public:
     }
 
     /**
-     * @brief The per-tick work: resume() and either reschedule or release depending on the outcome
-     * — same release-on-done pattern as the sync Sender/Receiver.
+     * @brief Per-tick work: resume(), then reschedule or release — same pattern as the sync pair.
      * @return the callable the contract worker invokes on schedule.
      */
     ::shared::WorkerFunction on_execute() override
@@ -74,15 +50,9 @@ public:
     }
 
     /**
-     * @brief Parses one frame off `m_handoff` this turn, guarded against a concurrent drain by
-     * `m_resume` (same re-entrancy pattern as the sync Sender/Receiver's resume()). Once a close
-     * has been requested and everything's drained — buffer empty and the session has no active
-     * streams — returns false so the caller releases this contract; otherwise returns true to keep
-     * going.
-     * @note One `receive()` per turn is enough: the contract reschedules unconditionally (see
-     * on_execute()), so buffered-but-not-yet-parsed frames get picked up on the next turn without
-     * depending on a socket read to trigger them.
-     * @return false when closed and fully drained (release), true otherwise (keep rescheduling).
+     * @brief Parses one frame off `m_handoff`, guarded against a concurrent drain by `m_resume`.
+     * @note Returns false once closing, drained, and streamless, telling the caller to release.
+     * @return false when closed and fully drained, true to keep rescheduling.
      */
     bool resume()
     {
@@ -121,10 +91,9 @@ public:
     }
 
     /**
-     * @brief Hands newly-read frame bytes off to the executor. Called on the socket receiver
-     * thread; moves the receiver's buffer nodes onto `m_handoff` (zero-copy splice) and returns
-     * straight away — the actual parse runs later on this executor's worker turn.
-     * @param view the receiver's buffer of freshly-read bytes; drained empty by the splice.
+     * @brief Splices newly-read bytes onto `m_handoff` and returns; parsing happens later.
+     * @warning Called on the socket receiver thread; the splice drains `view` empty.
+     * @param view the receiver's freshly-read bytes; drained empty by the splice.
      */
     void feed(::io::buffering::BufferReader& view)
     {
@@ -132,10 +101,8 @@ public:
     }
 
     /**
-     * @brief Requests a graceful stop. The executor keeps running (draining any bytes still in
-     * flight) and only releases its own contract once everything's drained and the session has no
-     * active streams left — so a final response/GOAWAY still gets parsed before this handler goes
-     * idle. The owning flow polls the contract (see `is_idle()` there) to know when that happened.
+     * @brief Requests a graceful stop; in-flight bytes still get parsed before release.
+     * @note The owning flow polls the contract's `is_idle()` to learn when the drain finished.
      */
     void mark_close() noexcept
     {
@@ -143,14 +110,13 @@ public:
     }
 
 private:
-    /// @brief Reads the guard (acquire ordering). Pairs with set_resume()'s release store — same
-    /// approach as the sync Receiver/Sender's get_stalled()/set_stalled().
+    /// @brief Reads the guard with acquire ordering, pairing with set_resume().
     [[nodiscard]] bool get_resume() const noexcept
     {
         return m_resume.load(std::memory_order_acquire);
     }
 
-    /// @brief Sets the guard (release ordering).
+    /// @brief Sets the guard with release ordering.
     void set_resume(bool value) noexcept
     {
         m_resume.store(value, std::memory_order_release);

@@ -10,6 +10,7 @@ import :extension;
 import :consts;
 import :settings;
 import :frame;
+
 export namespace io::layer::http2 {
 
 enum class HandshakeState : std::uint8_t
@@ -25,10 +26,8 @@ class Handshake
 {
 public:
     /**
-     * @brief Builds a handshake bound to the local settings and a submitter callback for
-     * flushing the outgoing SETTINGS frame (and, client-side, the connection preface).
-     * @param settings the local `Settings` to advertise — read from and written back through
-     * during `send_handshake()`.
+     * @brief Binds the handshake to the local settings and to a callback that flushes bytes.
+     * @param settings the local `Settings` to advertise; read and written by `send_handshake()`.
      * @param submiter callback that actually pushes the built handshake bytes out.
      */
     Handshake(Settings& settings, shared::SendCallback submiter) :
@@ -38,17 +37,11 @@ public:
     }
 
     /**
-     * @brief Server-side handshake step — sends the local SETTINGS frame (once, idempotent
-     * across repeated calls) then checks whatever's arrived so far against the expected
-     * connection preface.
-     * @note Only enabled `requires(IsServer)` — the client overload right below covers the
-     * other role. Same method name, mutually exclusive via the requires-clause, so only one
-     * of the two ever actually exists for a given `IsServer` instantiation.
+     * @brief Server-side step: sends local SETTINGS (idempotent), then checks the preface.
+     * @note Only the `IsServer` instantiation gets this overload; the client one covers the rest.
      * @param view the bytes received so far, checked against `HTTP2_CONNECTION_PREFACE`.
-     * @param extension_registry the process's one `HttpExtensionRegistry`, forwarded to
-     * `send_handshake()` to fold in any registered extension's local SETTINGS overrides.
-     * @return `AWAITING_PREFACE` if not enough bytes yet, `COMPLETED` if the preface matched
-     * (and got consumed off `view`), `PREFACE_ERROR` if what's there doesn't match.
+     * @param extension_registry forwarded to `send_handshake()` for extension SETTINGS overrides.
+     * @return `AWAITING_PREFACE`, `COMPLETED` (preface consumed off `view`), or `PREFACE_ERROR`.
      */
     HandshakeState
     process(::io::buffering::BufferReader& view, HttpExtensionRegistry& extension_registry)
@@ -63,14 +56,10 @@ public:
     }
 
     /**
-     * @brief Client-side handshake step — clients send the preface, they don't receive one, so
-     * this just fires the SETTINGS frame (which also prepends the connection preface bytes,
-     * see `send_handshake()`) and reports done immediately, no waiting-for-bytes state needed.
-     * @note Only enabled `requires(!IsServer)` — mutually exclusive with the server overload
-     * above via the requires-clause.
-     * @param extension_registry the process's one `HttpExtensionRegistry`, forwarded to
-     * `send_handshake()` to fold in any registered extension's local SETTINGS overrides.
-     * @return always `COMPLETED` — there's nothing left to wait on from this side.
+     * @brief Client-side step: sends the preface plus SETTINGS, declares itself done, no waiting.
+     * @note Only enabled for `!IsServer`; mutually exclusive with the server overload.
+     * @param extension_registry forwarded to `send_handshake()` for extension SETTINGS overrides.
+     * @return always `COMPLETED` — this side has nothing to wait for.
      */
     HandshakeState process(HttpExtensionRegistry& extension_registry)
         requires(!IsServer)
@@ -85,11 +74,9 @@ public:
 
 private:
     /**
-     * @brief Checks `view`'s leading bytes against the fixed 24-byte HTTP/2 connection preface
-     * (`"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"`), consuming them off `view` if they match.
+     * @brief Compares `view`'s leading bytes to the fixed 24-byte preface, consuming them on match.
      * @param view the bytes received so far.
-     * @return `AWAITING_PREFACE` if `view` doesn't have 24 bytes yet, `COMPLETED` with the
-     * preface consumed if it matches, `PREFACE_ERROR` if it's there but wrong.
+     * @return `AWAITING_PREFACE` (too few bytes), `COMPLETED` (consumed), or `PREFACE_ERROR`.
      */
     HandshakeState is_valid_preface(::io::buffering::BufferReader& view) const
     {
@@ -123,14 +110,9 @@ private:
     }
 
     /**
-     * @brief Sends the initial local SETTINGS frame — client side also prepends the raw
-     * connection preface bytes ahead of it in the same buffer node, server side sends just the
-     * SETTINGS frame on its own. Guarded by `m_sent_settings` so repeated `process()` calls
-     * (which happen naturally while waiting for more preface bytes server-side) don't
-     * double-send.
-     * @note This is the one real footgun in here: forget the `m_sent_settings` guard and every
-     * partial-preface retry on the server side would blast out a duplicate SETTINGS frame. It's
-     * guarded correctly as written, just flagging why the guard has to exist.
+     * @brief Sends the initial SETTINGS frame; the client also prepends the connection preface.
+     * @warning The `m_sent_settings` guard is load-bearing: without it, retries double-send.
+     * @param extension_registry given a chance to mutate local settings before serialization.
      */
     void send_handshake(HttpExtensionRegistry& extension_registry)
     {
@@ -197,4 +179,3 @@ private:
     bool m_sent_settings{false};
 };
 } // namespace io::layer::http2
-

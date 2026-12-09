@@ -29,7 +29,7 @@ using LPFN_CONNECTEX = BOOL(PASCAL FAR*)(
 
 class pending_op
 {
-    public:
+public:
     completion_callback callback;
     void* buffer = nullptr;
     unsigned buffer_size = 0;
@@ -45,12 +45,9 @@ class Context
 {
 public:
     /**
-     * @brief Stands up the IOCP completion port and resolves the `ConnectEx`/`AcceptEx`
-     * extension function pointers right away — by the time this ctor returns the context is
-     * fully live.
-     * @param entries concurrency hint forwarded to `CreateIoCompletionPort` as the number of
-     * threads allowed to run concurrently (0 lets the OS pick based on CPU count).
-     * @throws std::system_error via panic() if `CreateIoCompletionPort` fails.
+     * @brief Builds the IOCP port and resolves `ConnectEx`/`AcceptEx` immediately.
+     * @param entries concurrency hint for `CreateIoCompletionPort` (0 lets the OS pick).
+     * @throws std::system_error via `panic()` if the port can't be created.
      */
     explicit Context(int entries) :
         m_iocp_handle{nullptr},
@@ -61,26 +58,25 @@ public:
         init(entries);
     };
 
-    /** @brief Closes the IOCP handle via cleanup(). */
+    /** @brief Closes the IOCP handle via `cleanup()`. */
     ~Context() noexcept
     {
         cleanup();
     };
 
-    /** @brief Deleted — copying an owning IOCP handle would double-close it. */
+    /** @brief Deleted: copying an owning IOCP handle would double-close it. */
     Context(const Context&) = delete;
-    /** @brief Deleted — same reasoning as the copy ctor. */
+    /** @brief Deleted: same reasoning as the copy ctor. */
     Context& operator=(const Context&) = delete;
-    /** @brief Deleted — no move either, in-flight `OVERLAPPED` ops reference this instance. */
+    /** @brief Deleted: in-flight `OVERLAPPED` ops reference this instance. */
     Context(Context&&) = delete;
-    /** @brief Deleted — mirrors the move ctor. */
+    /** @brief Deleted, mirroring the move ctor. */
     Context& operator=(Context&&) = delete;
 
     /**
-     * @brief Creates the IOCP handle and loads the `ConnectEx`/`AcceptEx` function pointers.
-     * Called from the ctor.
-     * @param entries concurrency hint forwarded to `CreateIoCompletionPort`.
-     * @throws std::system_error via panic() if `CreateIoCompletionPort` fails.
+     * @brief Creates the IOCP handle and loads the `ConnectEx`/`AcceptEx` pointers.
+     * @param entries concurrency hint for `CreateIoCompletionPort`.
+     * @throws std::system_error via `panic()` if the port can't be created.
      */
     void init(int entries)
     {
@@ -98,8 +94,7 @@ public:
         load_extension_functions();
     };
 
-    /** @brief Closes `m_iocp_handle` if it's live and nulls it out — safe to call more than
-     * once. */
+    /** @brief Closes `m_iocp_handle` if live and nulls it; safe to call repeatedly. */
     void cleanup() noexcept
     {
         // bet — this guard makes double-calling (dtor + manual cleanup) harmless
@@ -110,14 +105,9 @@ public:
     };
 
     /**
-     * @brief Stashes `op`'s address in its own `OVERLAPPED.hEvent` (so the completion handler
-     * can find its way back to the `pending_op`) and hands ownership off to the OS.
-     * @warning `op.release()` deliberately leaks the smart pointer — the raw `pending_op *`
-     * only gets reclaimed with `delete` inside process_completions() once the matching
-     * completion packet shows up. If the op never completes, that allocation leaks. Same
-     * footgun shape as the posix backend's `submit_async`.
-     * @param op the pending operation to hand off — ownership transfers to the OS/completion
-     * port for the lifetime of the in-flight I/O.
+     * @brief Stashes `op`'s address in its `OVERLAPPED.hEvent` and hands ownership to the OS.
+     * @warning `release()` leaks the pointer on purpose; an op that never completes leaks.
+     * @param op the pending operation; ownership transfers to the completion port.
      */
     void submit_async(std::unique_ptr<pending_op> op)
     {
@@ -132,11 +122,8 @@ public:
     };
 
     /**
-     * @brief Pulls completion packets off the IOCP queue in a loop, reclaiming each
-     * `pending_op` and firing its callback with the result.
-     * @param timeout_ms how long `GetQueuedCompletionStatus` waits per iteration
-     * (`INFINITE` to block forever). When 0, this drains exactly one iteration non-blocking and
-     * returns — matches poll()'s "don't block" contract.
+     * @brief Pulls completion packets, reclaims each `pending_op`, and fires its callback.
+     * @param timeout_ms per-iteration wait; `INFINITE` blocks. 0 drains one pass and returns.
      */
     void process_completions(DWORD timeout_ms)
     {
@@ -188,8 +175,7 @@ public:
     };
 
     /**
-     * @brief Grabs the raw IOCP handle for
-     * `CreateIoCompletionPort`/`PostQueuedCompletionStatus` calls elsewhere.
+     * @brief The raw IOCP handle for `CreateIoCompletionPort`/`PostQueuedCompletionStatus`.
      * @return the completion port handle.
      */
     [[nodiscard]] HANDLE get_iocp_handle() const noexcept
@@ -198,8 +184,8 @@ public:
     }
 
     /**
-     * @brief Grabs the resolved `ConnectEx` extension function pointer.
-     * @return the `ConnectEx` pointer, or null if load_extension_functions() never ran/failed.
+     * @brief The resolved `ConnectEx` pointer.
+     * @return the pointer, or null if `load_extension_functions()` never ran or failed.
      */
     [[nodiscard]] LPFN_CONNECTEX get_connect_ex() const noexcept
     {
@@ -207,8 +193,8 @@ public:
     }
 
     /**
-     * @brief Grabs the resolved `AcceptEx` extension function pointer.
-     * @return the `AcceptEx` pointer, or null if load_extension_functions() never ran/failed.
+     * @brief The resolved `AcceptEx` pointer.
+     * @return the pointer, or null if `load_extension_functions()` never ran or failed.
      */
     [[nodiscard]] LPFN_ACCEPTEX get_accept_ex() const noexcept
     {
@@ -216,9 +202,7 @@ public:
     }
 
     /**
-     * @brief Reinterprets a posix-style int fd as a Windows `HANDLE` — pure bit-cast, no real
-     * conversion happening (this codebase stores real `HANDLE`s in an `int`-sized slot
-     * upstream).
+     * @brief Reinterprets a posix-style int fd as a `HANDLE`; a pure bit-cast, no conversion.
      * @param fd the descriptor to reinterpret.
      * @return `fd` reinterpreted as a `HANDLE`.
      */
@@ -236,11 +220,8 @@ private:
     static inline bool m_wsa_initialized = false;
 
     /**
-     * @brief Lazily runs `WSAStartup` exactly once process-wide, guarded by
-     * `m_wsa_initialized`.
-     * @warning Not thread-safe — the guard is a plain `bool` with no atomicity, so racing this
-     * from two threads on first use is a real data race. Low blast radius since `WSAStartup`
-     * itself is idempotent/refcounted by the OS, but it's still UB on the flag itself.
+     * @brief Runs `WSAStartup` once process-wide, guarded by `m_wsa_initialized`.
+     * @warning Not thread-safe: the guard is a plain `bool`, so first-use races are UB.
      */
     static void init_wsa()
     {
@@ -253,13 +234,8 @@ private:
     };
 
     /**
-     * @brief Opens a throwaway TCP socket purely to query the `ConnectEx`/`AcceptEx` extension
-     * function pointers via `WSAIoctl`, then closes it. Called from init().
-     * @note Silently no-ops (returns early) if the dummy socket can't be created, and silently
-     * leaves `m_connect_ex_ptr`/`m_accept_ex_ptr` null if either `WSAIoctl` call fails — no
-     * error surfaced here, so a broken lookup only shows up later when
-     * async_connect()/async_accept() dereference a null function pointer. Sus failure mode to
-     * debug blind.
+     * @brief Resolves the `ConnectEx`/`AcceptEx` pointers via `WSAIoctl` on a throwaway socket.
+     * @warning Failures are silent; a null pointer only crashes later in accept/connect.
      */
     void load_extension_functions()
     {
@@ -305,10 +281,7 @@ private:
 };
 
 /**
- * @brief IOCP specialization ctor — `flags`/`wq_fd` are io_uring-only concepts, so they're
- * marked `[[maybe_unused]]` and dropped on the floor here; only `entries` (the IOCP concurrency
- * hint) actually gets threaded through to `Context`. Full param contract lives on the primary
- * declaration in types.cppm.
+ * @brief IOCP ctor: `flags`/`wq_fd` are io_uring-only and dropped; only `entries` is used.
  */
 template<>
 Leverager<Context>::Leverager(
@@ -318,15 +291,12 @@ Leverager<Context>::Leverager(
 ) :
     m_context{Context{entries}} {};
 
-/** @brief IOCP specialization dtor — defaulted; `Context::~Context()` closes the handle via
- * cleanup(), and the guard there makes repeat calls harmless. Calling `m_context.~Context()`
- * here as well would destroy the object twice. */
+/** @brief IOCP dtor: defaulted; `Context`'s own dtor closes the handle via `cleanup()`. */
 template<>
 Leverager<Context>::~Leverager() noexcept = default;
 
 /**
- * @brief IOCP-only helper with no posix equivalent — blocks on a single
- * `process_completions(INFINITE)` pass. run() below is just this in a loop.
+ * @brief IOCP-only helper: blocks on one `process_completions(INFINITE)` pass.
  */
 template<>
 void Leverager<Context>::run_once()
@@ -335,12 +305,8 @@ void Leverager<Context>::run_once()
 }
 
 /**
- * @brief IOCP specialization of run() — flips `m_running` true and pumps run_once() in a loop
- * until stop() flips it back off.
- * @warning Unlike the posix specialization (one blocking submit-and-wait per call), this run()
- * itself never returns until stop() is called from another thread/callback — don't call this
- * expecting a single pump cycle, that's a behavioral mismatch with the io_uring backend worth
- * knowing about if you're writing backend-agnostic code.
+ * @brief IOCP `run()`: sets `m_running` and pumps `run_once()` until `stop()` clears it.
+ * @warning Blocks until `stop()` runs elsewhere; not a single pump like posix.
  */
 template<>
 void Leverager<Context>::run()
@@ -352,7 +318,7 @@ void Leverager<Context>::run()
 }
 
 /**
- * @brief IOCP specialization of poll() — single non-blocking `process_completions(0)` pass.
+ * @brief IOCP `poll()`: one non-blocking `process_completions(0)` pass.
  */
 template<>
 void Leverager<Context>::poll()
@@ -361,17 +327,14 @@ void Leverager<Context>::poll()
 }
 
 /**
- * @brief IOCP-only helper with no direct posix equivalent — issues a real overlapped `ReadFile`
- * and either completes inline (non-pending error) or hands the op off to submit_async() to ride
- * the completion port. The public readv()/read()/etc. surface all funnel through this and
- * async_write() underneath.
- * @param fd descriptor to read from (translated to a `HANDLE` via `Context::fd_to_handle`).
- * @param buf destination buffer — caller-owned till `cb` fires.
+ * @brief Issues an overlapped `ReadFile`: inline completion on error, else rides the port.
+ * @note The public read surface funnels through here and `async_write()`.
+ * @param fd descriptor to read from (translated via `Context::fd_to_handle`).
+ * @param buf destination buffer; caller-owned until `cb` fires.
  * @param nbytes max bytes to read into `buf`.
  * @param offset file offset to read from.
- * @param cb completion callback, invoked with the syscall result (bytes read, or negative
- * `GetLastError()`).
- * @param iflags unused on this backend — `[[maybe_unused]]`.
+ * @param cb completion callback with bytes read or negative `GetLastError()`.
+ * @param iflags unused on this backend.
  */
 template<>
 void Leverager<Context>::async_read(
@@ -413,14 +376,13 @@ void Leverager<Context>::async_read(
 }
 
 /**
- * @brief IOCP-only write counterpart to async_read() — overlapped `WriteFile`, inline-completes
- * on a non-pending error, otherwise rides the completion port.
+ * @brief Write counterpart to `async_read()`: overlapped `WriteFile`, same completion paths.
  * @param fd descriptor to write to.
- * @param buf source buffer — caller-owned till `cb` fires.
+ * @param buf source buffer; caller-owned until `cb` fires.
  * @param nbytes bytes to write from `buf`.
  * @param offset file offset to write at.
- * @param cb completion callback, invoked with the syscall result.
- * @param iflags unused on this backend — `[[maybe_unused]]`.
+ * @param cb completion callback with the syscall result.
+ * @param iflags unused on this backend.
  */
 template<>
 void Leverager<Context>::async_write(
@@ -460,16 +422,13 @@ void Leverager<Context>::async_write(
 }
 
 /**
- * @brief IOCP scatter-read shim — Windows overlapped I/O has no native vectored read here, so
- * this just forwards to async_read() using the *first* iovec only.
- * @warning Any iovec past index 0 is silently dropped — this is not a real `readv`. If a caller
- * passes multiple buffers expecting them all filled, only the first one gets touched. Straight
- * L if you're porting posix-vectored-I/O-reliant code to this backend without checking.
+ * @brief Scatter-read shim that forwards only the first iovec to `async_read()`.
+ * @warning Not a real `readv`: every iovec past index 0 is silently dropped.
  * @param fd descriptor to read from.
- * @param iovecs scatter buffers — only `iovecs[0]` is actually used.
- * @param nr_vecs vector count; if 0, completes immediately with `cb(0)` and touches nothing.
+ * @param iovecs scatter buffers; only `iovecs[0]` is used.
+ * @param nr_vecs vector count; 0 completes immediately with `cb(0)`.
  * @param offset file offset to read from.
- * @param cb completion callback, invoked with the syscall result.
+ * @param cb completion callback with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -500,13 +459,13 @@ void Leverager<Context>::async_readv(
 }
 
 /**
- * @brief Write counterpart to async_readv() — same single-iovec-only caveat applies.
- * @warning See async_readv()'s warning — only `iovecs[0]` gets written, the rest are dropped.
+ * @brief Write counterpart to `async_readv()`, same single-iovec-only caveat.
+ * @warning Only `iovecs[0]` is written; the rest are dropped.
  * @param fd descriptor to write to.
- * @param iovecs scatter buffers — only `iovecs[0]` is actually used.
- * @param nr_vecs vector count; if 0, completes immediately with `cb(0)`.
+ * @param iovecs scatter buffers; only `iovecs[0]` is used.
+ * @param nr_vecs vector count; 0 completes immediately with `cb(0)`.
  * @param offset file offset to write at.
- * @param cb completion callback, invoked with the syscall result.
+ * @param cb completion callback with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -537,14 +496,13 @@ void Leverager<Context>::async_writev(
 }
 
 /**
- * @brief `readv2`-style shim — the extra `flags` word (posix `RWF_*`) has no Windows equivalent
- * here, so it's dropped (`[[maybe_unused]]`) and this just forwards to async_readv().
+ * @brief `readv2`-style shim: `flags` has no Windows meaning and is dropped.
  * @param fd descriptor to read from.
- * @param iovecs scatter buffers — only `iovecs[0]` is used, see async_readv().
+ * @param iovecs scatter buffers; only `iovecs[0]` is used.
  * @param nr_vecs vector count.
  * @param offset file offset to read from.
  * @param flags ignored on this backend.
- * @param cb completion callback, invoked with the syscall result.
+ * @param cb completion callback with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -562,14 +520,13 @@ void Leverager<Context>::async_readv2(
 }
 
 /**
- * @brief `writev2`-style shim — mirrors async_readv2(), `flags` dropped, forwards to
- * async_writev().
+ * @brief `writev2`-style shim: `flags` dropped, forwards to `async_writev()`.
  * @param fd descriptor to write to.
- * @param iovecs scatter buffers — only `iovecs[0]` is used, see async_writev().
+ * @param iovecs scatter buffers; only `iovecs[0]` is used.
  * @param nr_vecs vector count.
  * @param offset file offset to write at.
  * @param flags ignored on this backend.
- * @param cb completion callback, invoked with the syscall result.
+ * @param cb completion callback with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -587,14 +544,13 @@ void Leverager<Context>::async_writev2(
 }
 
 /**
- * @brief Fixed-buffer read shim — Windows overlapped I/O has no registered-buffer concept, so
- * `buf_index` is dropped (`[[maybe_unused]]`) and this is just a plain async_read() underneath.
+ * @brief Fixed-buffer read shim: `buf_index` is dropped, plain `async_read()` underneath.
  * @param fd descriptor to read from.
  * @param buf destination buffer.
  * @param nbytes max bytes to read.
  * @param offset file offset to read from.
  * @param buf_index ignored on this backend.
- * @param cb completion callback, invoked with the syscall result.
+ * @param cb completion callback with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -612,13 +568,13 @@ void Leverager<Context>::async_read_fixed(
 }
 
 /**
- * @brief Fixed-buffer write shim — mirrors async_read_fixed(), forwards to async_write().
+ * @brief Fixed-buffer write shim: `buf_index` dropped, forwards to `async_write()`.
  * @param fd descriptor to write to.
  * @param buf source buffer.
  * @param nbytes bytes to write.
  * @param offset file offset to write at.
  * @param buf_index ignored on this backend.
- * @param cb completion callback, invoked with the syscall result.
+ * @param cb completion callback with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -636,12 +592,10 @@ void Leverager<Context>::async_write_fixed(
 }
 
 /**
- * @brief Flush shim — calls `FlushFileBuffers` synchronously (there's no overlapped flush API)
- * and fires `cb` inline before returning; nothing actually goes through the completion port
- * here.
+ * @brief Flush shim: synchronous `FlushFileBuffers`, `cb` fires inline before returning.
  * @param fd descriptor to flush.
- * @param fsync_flags ignored on this backend — posix `sync_file_range`-style flags don't map.
- * @param cb completion callback, invoked synchronously before this call returns.
+ * @param fsync_flags ignored on this backend.
+ * @param cb completion callback, run synchronously before this call returns.
  * @param iflags unused on this backend.
  */
 template<>
@@ -658,13 +612,12 @@ void Leverager<Context>::async_fsync(
 }
 
 /**
- * @brief Partial-range sync shim — Windows has no partial flush primitive, so this just
- * forwards to a full async_fsync(), dropping the range/flag params entirely.
+ * @brief Partial-range sync shim: no Windows primitive, so it forwards to a full `async_fsync()`.
  * @param fd descriptor to flush.
  * @param offset ignored on this backend.
  * @param nbytes ignored on this backend.
  * @param sync_range_flags ignored on this backend.
- * @param cb completion callback, invoked synchronously (see async_fsync()).
+ * @param cb completion callback, run synchronously (see `async_fsync()`).
  * @param iflags unused on this backend.
  */
 template<>
@@ -681,14 +634,12 @@ void Leverager<Context>::async_sync_file_range(
 }
 
 /**
- * @brief Overlapped `WSARecv` shim — one-buffer `WSABUF`, inline-completes on a non-pending
- * error, otherwise rides the completion port.
+ * @brief Overlapped `WSARecv` shim: one `WSABUF`, inline on error, else rides the port.
  * @param sockfd socket descriptor to receive on.
- * @param buf destination buffer — caller-owned till `cb` fires.
+ * @param buf destination buffer; caller-owned until `cb` fires.
  * @param nbytes max bytes to receive into `buf`.
  * @param flags `WSARecv` flags, threaded through as an in/out `DWORD`.
- * @param cb completion callback, invoked with the syscall result (or negative
- * `WSAGetLastError`).
+ * @param cb completion callback with the result or negative `WSAGetLastError()`.
  * @param iflags unused on this backend.
  */
 template<>
@@ -729,12 +680,12 @@ void Leverager<Context>::async_recv(
 }
 
 /**
- * @brief Overlapped `WSASend` shim — send counterpart to async_recv().
+ * @brief Overlapped `WSASend` shim: send counterpart to `async_recv()`.
  * @param sockfd socket descriptor to send on.
- * @param buf source buffer — caller-owned till `cb` fires.
+ * @param buf source buffer; caller-owned until `cb` fires.
  * @param nbytes bytes to send from `buf`.
  * @param flags `WSASend` flags.
- * @param cb completion callback, invoked with the syscall result.
+ * @param cb completion callback with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -773,15 +724,12 @@ void Leverager<Context>::async_send(
 }
 
 /**
- * @brief `recvmsg`-style shim — like async_readv(), only touches the first iovec in `msg`, no
- * real scatter or ancillary-data handling here.
- * @warning Anything beyond `msg->msg_iov[0]` is ignored — same single-buffer caveat as
- * async_readv(), plus ancillary/control data isn't handled at all on this backend.
+ * @brief `recvmsg`-style shim: only the first iovec in `msg` is used, no ancillary data.
+ * @warning Everything past `msg->msg_iov[0]` is ignored, and control data isn't handled at all.
  * @param sockfd socket descriptor to receive on.
- * @param msg message header — only `msg_iov[0]` is used; completes immediately with `cb(0)` if
- * `msg_iovlen` is 0.
- * @param flags forwarded to async_recv().
- * @param cb completion callback, invoked with the syscall result.
+ * @param msg message header; only `msg_iov[0]` is used. Zero-length completes with `cb(0)`.
+ * @param flags forwarded to `async_recv()`.
+ * @param cb completion callback with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -810,13 +758,11 @@ void Leverager<Context>::async_recvmsg(
 }
 
 /**
- * @brief `sendmsg`-style shim — send counterpart to async_recvmsg(), same first-iovec-only
- * limitation.
+ * @brief `sendmsg`-style shim: send counterpart to `async_recvmsg()`, first iovec only.
  * @param sockfd socket descriptor to send on.
- * @param msg message header — only `msg_iov[0]` is used; completes immediately with `cb(0)` if
- * `msg_iovlen` is 0.
- * @param flags forwarded to async_send().
- * @param cb completion callback, invoked with the syscall result.
+ * @param msg message header; only `msg_iov[0]` is used. Zero-length completes with `cb(0)`.
+ * @param flags forwarded to `async_send()`.
+ * @param cb completion callback with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -845,15 +791,11 @@ void Leverager<Context>::async_sendmsg(
 }
 
 /**
- * @brief Stub — IOCP has no native readiness-poll primitive, so this just fires `cb(0)`
- * immediately without watching anything.
- * @warning This is a straight no-op. If calling code treats a poll() completion as "the fd is
- * actually ready now," it's cooked on this backend — the callback fires unconditionally and
- * instantly, not when `fd` becomes ready. Matches the note already on the primary declaration
- * in types.cppm.
+ * @brief Stub: IOCP has no readiness polling, so this fires `cb(0)` immediately, watching nothing.
+ * @warning Callers treating this completion as "fd is ready" are wrong on this backend.
  * @param fd ignored on this backend.
  * @param poll_mask ignored on this backend.
- * @param cb completion callback, invoked immediately with `0`.
+ * @param cb completion callback, run immediately with `0`.
  * @param iflags unused on this backend.
  */
 template<>
@@ -868,16 +810,9 @@ void Leverager<Context>::async_poll(
 }
 
 /**
- * @brief IOCP specialization of yield() — posts a zero-byte completion packet via
- * `PostQueuedCompletionStatus` purely to get a round-trip through the completion port.
- * @warning Actual bug, not just a footgun: `op->callback = std::move(cb)` moves `cb` out on
- * line one, but the `PostQueuedCompletionStatus` failure branch then calls the now-moved-from
- * `cb` directly instead of `op->callback`. Invoking a moved-from `std::move_only_function`
- * throws `std::bad_function_call` instead of running the intended error callback — that's an L
- * on the failure path specifically, the success path (going through `op.release()` +
- * process_completions()) is fine.
- * @param cb completion callback — moved into the pending op; see the warning for the busted
- * failure-path reference to it.
+ * @brief `yield()`: posts a zero-byte packet via `PostQueuedCompletionStatus`.
+ * @warning Bug: the failure branch calls the moved-from `cb`, throwing `bad_function_call`.
+ * @param cb completion callback, moved into the pending op.
  * @param iflags unused on this backend.
  */
 template<>
@@ -900,22 +835,14 @@ void Leverager<Context>::async_yield(completion_callback cb, [[maybe_unused]] st
 }
 
 /**
- * @brief Overlapped `AcceptEx` shim — pre-creates the accept socket, kicks off `AcceptEx`, and
- * either completes inline on a non-pending failure or rides the completion port.
- * @warning Same use-after-move bug as async_yield(): once `op->callback = std::move(cb)` runs,
- * the later `AcceptEx`-failed branch still calls the original (now moved-from) `cb` instead of
- * `op->callback`. That path throws `std::bad_function_call` instead of delivering the error to
- * the caller. The early `accept_socket == INVALID_SOCKET` bail-out is fine since it returns
- * before `cb` ever gets moved.
- * @note `addr`/`addrlen` are accepted for interface parity with the posix signature but go
- * completely unused here — `AcceptEx` fills a fixed local `accept_buffer` instead, so the
- * accepted peer's address never makes it back out through these params. Mind that if calling
- * code expects the peer address populated the way the posix backend does.
+ * @brief Overlapped `AcceptEx` shim: pre-creates the socket, then waits on the port.
+ * @warning Same moved-from `cb` bug as `async_yield()` on the `AcceptEx` failure path.
+ * @note `addr`/`addrlen` are unused; the peer address never makes it back out.
  * @param fd listening socket descriptor.
- * @param addr unused on this backend — see the note.
+ * @param addr unused on this backend.
  * @param addrlen unused on this backend.
  * @param flags unused on this backend.
- * @param cb completion callback — see the warning for the busted failure-path reference to it.
+ * @param cb completion callback; see the warning about the failure path.
  * @param iflags unused on this backend.
  */
 template<>
@@ -970,16 +897,12 @@ void Leverager<Context>::async_accept(
 }
 
 /**
- * @brief Overlapped `ConnectEx` shim — `ConnectEx` requires the socket be locally bound first,
- * so this does an explicit zero-port `bind()` before kicking off the connect.
- * @warning Same use-after-move bug pattern as async_accept()/async_yield(): after
- * `op->callback = std::move(cb)`, both the `bind()`-failure branch and the `ConnectEx`-failure
- * branch call the moved-from `cb` instead of `op->callback`, throwing `std::bad_function_call`
- * on either error path instead of delivering the error.
- * @param fd socket descriptor to connect (gets bound to `INADDR_ANY`/port 0 first).
+ * @brief Overlapped `ConnectEx` shim; `ConnectEx` needs a local bind first, so this binds port 0.
+ * @warning Same moved-from `cb` bug as `async_accept()` on both failure paths.
+ * @param fd socket descriptor to connect; bound to `INADDR_ANY`/port 0 first.
  * @param addr peer address to connect to.
  * @param addrlen length of `addr`.
- * @param cb completion callback — see the warning for the busted failure-path references to it.
+ * @param cb completion callback; see the warning about the failure paths.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1024,16 +947,10 @@ void Leverager<Context>::async_connect(
 }
 
 /**
- * @brief Timer shim — arms a Windows waitable timer and closes it right away, without actually
- * waiting on it.
- * @warning This does not behave like the posix specialization. It calls `SetWaitableTimer` then
- * immediately `CloseHandle`s the timer and fires `cb(0)` unconditionally — the timer never gets
- * a chance to fire since closing its handle cancels it. Net effect: `cb` runs essentially
- * immediately regardless of `ts`, not after the requested delay. Don't rely on this for actual
- * timeout semantics on this backend.
- * @param ts requested delay — computed into `due_time` but effectively ignored given the
- * immediate-close behavior above.
- * @param cb completion callback, invoked immediately with `0`.
+ * @brief Timer shim: arms a waitable timer, closes it immediately, and fires `cb(0)`.
+ * @warning Not a real timeout: the handle closes at once, so `cb` fires immediately.
+ * @param ts requested delay, computed into `due_time` and then effectively ignored.
+ * @param cb completion callback, run immediately with `0`.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1061,18 +978,13 @@ void Leverager<Context>::async_timeout(
 }
 
 /**
- * @brief Open shim — `CreateFileA` is inherently synchronous for the open itself (only the
- * subsequent I/O is overlapped), so this maps posix `open`-style flags to Windows access/
- * disposition, opens with `FILE_FLAG_OVERLAPPED`, associates the handle with the completion
- * port, and fires `cb` inline with the new handle.
- * @note `dfd` (the `AT_FDCWD`-relative directory fd) is unused — `path` is always resolved
- * as-is, no `*at`-style relative-to-directory-handle behavior on this backend.
+ * @brief Open shim: maps posix flags onto `CreateFileA` and fires `cb` inline with the handle.
+ * @note The open is synchronous; only later I/O is overlapped. `dfd` is unused.
  * @param dfd unused on this backend.
  * @param path path to open.
  * @param flags posix `open`-style flags (e.g. `O_RDWR | O_CREAT | O_TRUNC`).
- * @param mode unused on this backend — Windows ACLs aren't touched here.
- * @param cb completion callback, invoked synchronously with the new handle (reinterpreted as an
- * int) or a negative `GetLastError()`.
+ * @param mode unused on this backend.
+ * @param cb completion callback with the handle as an int, or a negative `GetLastError()`.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1136,9 +1048,9 @@ void Leverager<Context>::async_openat(
 }
 
 /**
- * @brief Close shim — `CloseHandle` is synchronous, so this fires `cb` inline with the result.
+ * @brief Close shim: `CloseHandle` is synchronous, so `cb` fires inline.
  * @param fd descriptor to close (translated via `Context::fd_to_handle`).
- * @param cb completion callback, invoked synchronously with the syscall result.
+ * @param cb completion callback, run synchronously with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1154,19 +1066,14 @@ void Leverager<Context>::async_close(
 }
 
 /**
- * @brief Stat shim — synchronous `GetFileAttributesExA` mapped onto a subset of the posix
- * `statx` struct.
- * @warning Only fills `stx_mask`, `stx_size`, and `stx_mode` (with a hardcoded
- * 0755-dir/0644-file permission guess) — every other `statx` field (inode, timestamps, link
- * count, etc.) stays zeroed regardless of `mask`. Don't read anything but those three fields
- * out of `statxbuf` on this backend, the rest is silently unpopulated, not an error.
- * @param dfd unused on this backend — no `*at`-relative resolution.
+ * @brief Stat shim: synchronous `GetFileAttributesExA` into a partial `statx`.
+ * @warning Only mask, size, and a guessed mode get filled; every other field stays zero.
+ * @param dfd unused on this backend.
  * @param path path to stat.
  * @param flags unused on this backend.
- * @param mask requested stat fields — only echoed back into `statxbuf->stx_mask`, doesn't
- * actually gate which fields get filled (see the warning).
- * @param statxbuf out-param the (partial) result gets written into, if non-null.
- * @param cb completion callback, invoked synchronously with the syscall result.
+ * @param mask echoed into `statxbuf->stx_mask`; doesn't gate which fields get filled.
+ * @param statxbuf out-param for the partial result, if non-null.
+ * @param cb completion callback, run synchronously with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1203,16 +1110,14 @@ void Leverager<Context>::async_statx(
 }
 
 /**
- * @brief Unsupported stub — Windows has no zero-copy pipe-splice primitive, so this immediately
- * fails every call with `cb(-ERROR_NOT_SUPPORTED)`. All params are dropped
- * (`[[maybe_unused]]`).
- * @param fd_in unused, this backend doesn't implement splice.
+ * @brief Unsupported stub: no zero-copy pipe splice, always `cb(-ERROR_NOT_SUPPORTED)`.
+ * @param fd_in unused on this backend.
  * @param off_in unused.
  * @param fd_out unused.
  * @param off_out unused.
  * @param nbytes unused.
  * @param flags unused.
- * @param cb completion callback, invoked immediately with `-ERROR_NOT_SUPPORTED`.
+ * @param cb completion callback, run immediately with `-ERROR_NOT_SUPPORTED`.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1231,12 +1136,12 @@ void Leverager<Context>::async_splice(
 }
 
 /**
- * @brief Unsupported stub — mirrors async_splice(), no `tee` equivalent on this backend.
- * @param fd_in unused, this backend doesn't implement tee.
+ * @brief Unsupported stub, mirroring `async_splice()`: no `tee` on this backend.
+ * @param fd_in unused on this backend.
  * @param fd_out unused.
  * @param nbytes unused.
  * @param flags unused.
- * @param cb completion callback, invoked immediately with `-ERROR_NOT_SUPPORTED`.
+ * @param cb completion callback, run immediately with `-ERROR_NOT_SUPPORTED`.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1253,12 +1158,10 @@ void Leverager<Context>::async_tee(
 }
 
 /**
- * @brief Socket shutdown shim — maps posix `SHUT_RD`/`SHUT_WR`/anything-else onto
- * `SD_RECEIVE`/`SD_SEND`/`SD_BOTH` and calls the synchronous winsock `shutdown`.
+ * @brief Shutdown shim: maps `SHUT_*` onto `SD_*` and calls synchronous winsock `shutdown`.
  * @param fd socket descriptor to shut down.
- * @param how which direction(s) — `SHUT_RD`/`SHUT_WR` map exactly, anything else (including
- * `SHUT_RDWR`) falls through to `SD_BOTH`.
- * @param cb completion callback, invoked synchronously with the syscall result.
+ * @param how `SHUT_RD`/`SHUT_WR` map exactly; anything else (including `SHUT_RDWR`) means both.
+ * @param cb completion callback, run synchronously with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1289,17 +1192,14 @@ void Leverager<Context>::async_shutdown(
 }
 
 /**
- * @brief Rename shim — synchronous `MoveFileExA`.
- * @warning Odd flag mapping: this passes `MOVEFILE_REPLACE_EXISTING` when `RENAME_NOREPLACE`
- * *is* set — that reads backwards from what the flag name implies (posix `RENAME_NOREPLACE`
- * means "fail if the destination exists," which is the opposite of "replace existing"). Worth
- * double-checking against actual call sites before trusting rename semantics here.
- * @param olddfd unused on this backend — no `*at`-relative resolution.
+ * @brief Rename shim: synchronous `MoveFileExA`.
+ * @warning Inverted mapping: `RENAME_NOREPLACE` selects `MOVEFILE_REPLACE_EXISTING`.
+ * @param olddfd unused on this backend.
  * @param oldpath current path.
  * @param newdfd unused on this backend.
  * @param newpath destination path.
- * @param flags `RENAME_NOREPLACE` — see the warning about the inverted mapping.
- * @param cb completion callback, invoked synchronously with the syscall result.
+ * @param flags `RENAME_NOREPLACE`, mapped backwards — see the warning.
+ * @param cb completion callback, run synchronously with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1319,12 +1219,11 @@ void Leverager<Context>::async_renameat(
 }
 
 /**
- * @brief Mkdir shim — synchronous `CreateDirectoryA`, `mode` is dropped since Windows
- * directories don't take posix permission bits at creation.
+ * @brief Mkdir shim: synchronous `CreateDirectoryA`; `mode` is dropped.
  * @param dirfd unused on this backend.
  * @param pathname directory path to create.
  * @param mode unused on this backend.
- * @param cb completion callback, invoked synchronously with the syscall result.
+ * @param cb completion callback, run synchronously with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1341,15 +1240,12 @@ void Leverager<Context>::async_mkdirat(
 }
 
 /**
- * @brief Symlink shim — synchronous `CreateSymbolicLinkA` targeting a file (flag `0`, i.e. not
- * a directory symlink).
- * @warning Always creates a *file*-type symlink (flags `0`) — pointing this at a directory
- * target will make a broken/wrong-type link on Windows, which distinguishes file vs. directory
- * symlinks unlike posix. No detection/handling of that case here.
+ * @brief Symlink shim: synchronous `CreateSymbolicLinkA`, always a file-type link.
+ * @warning Always a file-type link, so a directory target produces a broken link.
  * @param target text the symlink points at.
  * @param newdirfd unused on this backend.
  * @param linkpath where the new symlink gets created.
- * @param cb completion callback, invoked synchronously with the syscall result.
+ * @param cb completion callback, run synchronously with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1366,13 +1262,13 @@ void Leverager<Context>::async_symlinkat(
 }
 
 /**
- * @brief Hard link shim — synchronous `CreateHardLinkA`.
+ * @brief Hard link shim: synchronous `CreateHardLinkA`.
  * @param olddirfd unused on this backend.
  * @param oldpath existing path to link from.
  * @param newdirfd unused on this backend.
  * @param newpath new hard link path.
- * @param flags unused on this backend — `AT_SYMLINK_FOLLOW` etc. don't map.
- * @param cb completion callback, invoked synchronously with the syscall result.
+ * @param flags unused on this backend.
+ * @param cb completion callback, run synchronously with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1391,11 +1287,11 @@ void Leverager<Context>::async_linkat(
 }
 
 /**
- * @brief Unlink shim — picks `RemoveDirectoryA` vs `DeleteFileA` based on `AT_REMOVEDIR`.
+ * @brief Unlink shim: `RemoveDirectoryA` or `DeleteFileA`, picked by `AT_REMOVEDIR`.
  * @param dfd unused on this backend.
  * @param path path to remove.
- * @param flags `AT_REMOVEDIR` selects directory removal instead of file deletion.
- * @param cb completion callback, invoked synchronously with the syscall result.
+ * @param flags `AT_REMOVEDIR` selects directory removal.
+ * @param cb completion callback, run synchronously with the syscall result.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1418,13 +1314,12 @@ void Leverager<Context>::async_unlinkat(
 }
 
 /**
- * @brief Unsupported stub — `msg_ring` is an io_uring-specific ring-to-ring messaging primitive
- * with no IOCP equivalent, so this immediately fails every call.
- * @param fd unused, this backend doesn't implement msg_ring.
+ * @brief Unsupported stub: `msg_ring` is io_uring-only, so this always fails.
+ * @param fd unused on this backend.
  * @param len unused.
  * @param data unused.
  * @param flags unused.
- * @param cb completion callback, invoked immediately with `-ERROR_NOT_SUPPORTED`.
+ * @param cb completion callback, run immediately with `-ERROR_NOT_SUPPORTED`.
  * @param iflags unused on this backend.
  */
 template<>
@@ -1441,22 +1336,13 @@ void Leverager<Context>::async_msg_ring(
 }
 
 /**
- * @brief Blocking convenience overload with no counterpart on the primary declaration in
- * types.cppm (that one only declares a void-returning, callback-taking readv()) — fires
- * async_readv() with a capturing lambda that stashes the result locally, then pumps exactly one
- * run_once() and returns whatever landed.
- * @warning Only correct if the op completes within that single run_once() pass. If it doesn't
- * (still pending after one IOCP wait), this returns the sentinel `-1` even though the real
- * result hasn't arrived yet — and the dangling stack-captured lambda is still registered with
- * the completion port, so a later completion will write through a reference to a destroyed
- * `result` local. That's a real use-after-return footgun baked into this whole family of
- * blocking wrappers.
+ * @brief Blocking `readv()`: fires `async_readv()` then pumps exactly one `run_once()`.
+ * @warning A late completion writes through a dangling capture: use-after-return.
  * @param fd descriptor to read from.
- * @param iovecs scatter buffers — see async_readv()'s single-iovec caveat.
+ * @param iovecs scatter buffers; see the single-iovec caveat.
  * @param nr_vecs vector count.
  * @param offset file offset to read from.
- * @return the syscall result if it landed within one run_once() pass, otherwise the `-1`
- * sentinel — see the warning.
+ * @return the syscall result, or the `-1` sentinel if it didn't land in one pass.
  */
 template<>
 int Leverager<Context>::readv(int fd, const iovec* iovecs, unsigned nr_vecs, off_t offset)
@@ -1480,14 +1366,12 @@ int Leverager<Context>::readv(int fd, const iovec* iovecs, unsigned nr_vecs, off
 }
 
 /**
- * @brief Blocking write counterpart to readv() — same one-pump-and-hope pattern and the same
- * dangling-capture risk described there.
+ * @brief Blocking `writev()`: same one-pump pattern and dangling-capture risk as `readv()`.
  * @param fd descriptor to write to.
- * @param iovecs scatter buffers — see async_writev()'s single-iovec caveat.
+ * @param iovecs scatter buffers; see the single-iovec caveat.
  * @param nr_vecs vector count.
  * @param offset file offset to write at.
- * @return the syscall result if it landed within one run_once() pass, otherwise `-1` — see
- * readv()'s warning.
+ * @return the syscall result, or `-1` if it didn't land in one pass.
  */
 template<>
 int Leverager<Context>::writev(int fd, const iovec* iovecs, unsigned nr_vecs, off_t offset)
@@ -1510,13 +1394,12 @@ int Leverager<Context>::writev(int fd, const iovec* iovecs, unsigned nr_vecs, of
 }
 
 /**
- * @brief Blocking single-buffer read — same one-pump-and-hope pattern as readv(), see its
- * warning for the dangling-capture risk if the op doesn't finish in one pass.
+ * @brief Blocking single-buffer read; same dangling-capture risk as `readv()`.
  * @param fd descriptor to read from.
  * @param buf destination buffer.
  * @param nbytes max bytes to read.
  * @param offset file offset to read from.
- * @return the syscall result if it landed within one run_once() pass, otherwise `-1`.
+ * @return the syscall result, or `-1` if it didn't land in one pass.
  */
 template<>
 int Leverager<Context>::read(int fd, void* buf, unsigned nbytes, off_t offset)
@@ -1539,12 +1422,12 @@ int Leverager<Context>::read(int fd, void* buf, unsigned nbytes, off_t offset)
 }
 
 /**
- * @brief Blocking single-buffer write — write counterpart to read(), same caveats.
+ * @brief Blocking single-buffer write; write counterpart to `read()`, same caveats.
  * @param fd descriptor to write to.
  * @param buf source buffer.
  * @param nbytes bytes to write.
  * @param offset file offset to write at.
- * @return the syscall result if it landed within one run_once() pass, otherwise `-1`.
+ * @return the syscall result, or `-1` if it didn't land in one pass.
  */
 template<>
 int Leverager<Context>::write(int fd, const void* buf, unsigned nbytes, off_t offset)
@@ -1567,11 +1450,9 @@ int Leverager<Context>::write(int fd, const void* buf, unsigned nbytes, off_t of
 }
 
 /**
- * @brief Blocking flush — same one-pump-and-hope pattern; harmless in practice here since
- * async_fsync() always completes synchronously/inline anyway (no real overlapped flush op), so
- * the dangling-capture risk from readv()'s warning doesn't actually bite on this one.
+ * @brief Blocking flush: same pump pattern, safe because `async_fsync()` always completes inline.
  * @param fd descriptor to flush.
- * @param fsync_flags forwarded to async_fsync() (effectively ignored there).
+ * @param fsync_flags forwarded to `async_fsync()` (effectively ignored there).
  * @return the syscall result.
  */
 template<>
@@ -1594,8 +1475,7 @@ int Leverager<Context>::fsync(int fd, unsigned fsync_flags)
 }
 
 /**
- * @brief Blocking close — same pattern as fsync(), and equally safe since async_close() always
- * completes inline.
+ * @brief Blocking close: same pattern as `fsync()`, and safe for the same reason.
  * @param fd descriptor to close.
  * @return the syscall result.
  */
@@ -1617,13 +1497,12 @@ int Leverager<Context>::close(int fd)
 }
 
 /**
- * @brief Blocking open — same pattern as close(), safe since async_openat() always completes
- * inline.
- * @param dfd unused, forwarded to async_openat().
+ * @brief Blocking open: same pattern as `close()`, safe since `async_openat()` completes inline.
+ * @param dfd unused, forwarded to `async_openat()`.
  * @param path path to open.
  * @param flags posix `open`-style flags.
  * @param mode unused on this backend.
- * @return the new handle (reinterpreted as an int), or a negative error code.
+ * @return the new handle as an int, or a negative error code.
  */
 template<>
 int Leverager<Context>::openat(int dfd, const char* path, int flags, mode_t mode)
@@ -1646,17 +1525,12 @@ int Leverager<Context>::openat(int dfd, const char* path, int flags, mode_t mode
 }
 
 /**
- * @brief Blocking accept — this one *does* genuinely go through the completion port
- * (`AcceptEx` is a real overlapped op), so it inherits readv()'s dangling-capture risk if the
- * accept doesn't land within a single run_once() pass, plus async_accept()'s use-after-move
- * `cb` bug on its own failure paths.
+ * @brief Blocking accept: real overlapped op, so it inherits both known bugs.
  * @param fd listening socket descriptor.
- * @param addr unused — see async_accept()'s note, `AcceptEx` doesn't surface the peer address
- * through this param.
+ * @param addr unused; `AcceptEx` doesn't surface the peer address here.
  * @param addrlen unused.
  * @param flags unused.
- * @return the accepted socket descriptor if it landed within one run_once() pass, otherwise the
- * `-1` sentinel — see the warnings on readv() and async_accept().
+ * @return the accepted socket descriptor, or `-1` if it didn't land in one pass.
  */
 template<>
 int Leverager<Context>::accept(int fd, sockaddr* addr, socklen_t* addrlen, int flags)
@@ -1680,14 +1554,11 @@ int Leverager<Context>::accept(int fd, sockaddr* addr, socklen_t* addrlen, int f
 }
 
 /**
- * @brief Blocking connect — same real-overlapped-op caveats as accept(), plus it forwards
- * `iflags` as its default (unlike the others it doesn't even pass one through explicitly to
- * async_connect() beyond the default parameter).
+ * @brief Blocking connect: same real-overlapped-op caveats as `accept()`.
  * @param fd socket descriptor to connect.
  * @param addr peer address to connect to.
  * @param addrlen length of `addr`.
- * @return the syscall result if it landed within one run_once() pass, otherwise `-1` — see the
- * warnings on readv() and async_connect().
+ * @return the syscall result, or `-1` if it didn't land in one pass.
  */
 template<>
 int Leverager<Context>::connect(int fd, sockaddr* addr, socklen_t addrlen)
@@ -1708,10 +1579,8 @@ int Leverager<Context>::connect(int fd, sockaddr* addr, socklen_t addrlen)
 }
 
 /**
- * @brief IOCP specialization of stop() — flips `m_running` false *and* posts a null completion
- * packet to wake a `run()` that's currently blocked inside `GetQueuedCompletionStatus`. Unlike
- * the posix specialization, this one has to actively wake the wait, since `m_running` alone
- * can't interrupt a blocked syscall.
+ * @brief IOCP `stop()`: clears `m_running`, then posts a null packet to wake a blocked `run()`.
+ * @note The wake-up is required here: the flag alone can't interrupt `GetQueuedCompletionStatus`.
  */
 template<>
 void Leverager<Context>::stop()
@@ -1723,8 +1592,7 @@ void Leverager<Context>::stop()
 }
 
 /**
- * @brief IOCP specialization of register_files() — no-op. Fixed-file registration is an
- * io_uring-only optimization; there's nothing to register on this backend.
+ * @brief IOCP `register_files()`: no-op; fixed-file registration is io_uring-only.
  * @param fds ignored on this backend.
  */
 template<>
@@ -1733,7 +1601,7 @@ void Leverager<Context>::register_files([[maybe_unused]] std::span<const int> fd
 }
 
 /**
- * @brief IOCP specialization of register_files_update() — no-op, mirrors register_files().
+ * @brief IOCP `register_files_update()`: no-op, mirrors `register_files()`.
  * @param off ignored on this backend.
  * @param files ignored on this backend.
  */
@@ -1746,7 +1614,7 @@ void Leverager<Context>::register_files_update(
 }
 
 /**
- * @brief IOCP specialization of unregister_files() — no-op.
+ * @brief IOCP `unregister_files()`: no-op.
  * @return always `0`.
  */
 template<>
@@ -1756,7 +1624,7 @@ int Leverager<Context>::unregister_files() noexcept
 }
 
 /**
- * @brief IOCP specialization of register_buffers() — no-op, mirrors register_files().
+ * @brief IOCP `register_buffers()`: no-op, mirrors `register_files()`.
  * @param iovecs ignored on this backend.
  */
 template<>
@@ -1765,7 +1633,7 @@ void Leverager<Context>::register_buffers([[maybe_unused]] std::span<const iovec
 }
 
 /**
- * @brief IOCP specialization of unregister_buffers() — no-op.
+ * @brief IOCP `unregister_buffers()`: no-op.
  * @return always `0`.
  */
 template<>

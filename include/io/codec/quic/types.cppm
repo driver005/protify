@@ -113,14 +113,13 @@ public:
     std::uint8_t len{0}; // NOLINT(readability-identifier-naming) — renaming to m_len would break
                          // the public-field access in crypto.cppm (cid.len)
 
-    /** @brief Builds an empty CID — zero length, no motion, fill it in later. */
+    /** @brief Builds an empty CID: zero length, fill it in later. */
     ConnectionId() = default;
 
     /**
      * @brief Copies raw CID bytes in off the wire.
-     * @warning `bytes.size()` must fit in `CID_MAX_LEN` (20) — asserted, not thrown, so a bad
-     * caller trips UB in release builds where asserts get compiled out. Validate upstream.
-     * @param bytes the raw connection-id bytes, straight from a QUIC packet header.
+     * @warning An oversize span only trips an `assert`, so release builds hit UB.
+     * @param bytes the raw connection-id bytes from a QUIC packet header.
      */
     explicit ConnectionId(std::span<const std::uint8_t> bytes) noexcept :
         len(static_cast<std::uint8_t>(bytes.size()))
@@ -131,9 +130,9 @@ public:
     }
 
     /**
-     * @brief Byte-for-byte equality check, length included.
+     * @brief Byte-for-byte equality, length included.
      * @param other the CID to compare against.
-     * @return true if both CIDs are the same length and the same bytes.
+     * @return true if both CIDs have the same length and the same bytes.
      */
     [[nodiscard]] bool operator==(const ConnectionId& other) const noexcept
     {
@@ -141,17 +140,16 @@ public:
                std::memcmp(data, other.data, len) == 0; // FIXME(clang-tidy): array-to-pointer decay
     }
 
-    /** @brief Gets a read-only view over the active `len` bytes. @return span over the CID data. */
+    /** @brief Read-only view over the active `len` bytes. @return span over the CID data. */
     [[nodiscard]] std::span<const std::uint8_t> view() const noexcept
     {
         return {data, len};
     } // FIXME(clang-tidy): array-to-pointer decay
 
     /**
-     * @brief Hex-encodes this CID's bytes straight into a caller-owned buffer, no allocation.
-     * @warning `out` needs at least `len * 2` bytes of room — this doesn't check, it just writes.
-     * Buffer's on you.
-     * @param out destination buffer for the hex digits (no null terminator appended).
+     * @brief Hex-encodes this CID into a caller-owned buffer, no allocation.
+     * @warning Needs at least `len * 2` bytes; nothing is checked and no null terminator is added.
+     * @param out destination buffer for the hex digits.
      */
     void hex_into(char* out) const noexcept
     {
@@ -166,7 +164,7 @@ public:
     }
 
     /**
-     * @brief Hex-encodes this CID's bytes into a fresh owned string.
+     * @brief Hex-encodes this CID into a fresh string.
      * @return lowercase hex string, `len * 2` chars.
      */
     [[nodiscard]] std::string hex() const
@@ -210,8 +208,9 @@ export class ByteReader
 {
 public:
     /**
-     * @brief Wraps a read-only cursor around `buf`, starting at offset 0 — no copy, just a view.
-     * @param buf the backing bytes to read from; must outlive this reader.
+     * @brief Wraps a read-only cursor around `buf` at offset 0; no copy.
+     * @warning `buf` must outlive this reader.
+     * @param buf the backing bytes to read from.
      */
     explicit ByteReader(std::span<const std::byte> buf) noexcept :
         m_buf(buf)
@@ -219,8 +218,8 @@ public:
     }
 
     /**
-     * @brief Checks if the cursor has run off the end of the buffer.
-     * @return true if nothing's left to read.
+     * @brief Whether the cursor has run off the end.
+     * @return true if nothing is left to read.
      */
     [[nodiscard]] bool empty() const noexcept
     {
@@ -228,7 +227,7 @@ public:
     }
 
     /**
-     * @brief Gets how many bytes are still unread.
+     * @brief How many bytes are still unread.
      * @return byte count from the cursor to the buffer's end.
      */
     [[nodiscard]] std::size_t remaining() const noexcept
@@ -236,16 +235,16 @@ public:
         return m_buf.size() - m_pos;
     }
 
-    /** @brief Gets the cursor's current offset into the buffer. @return current read position. */
+    /** @brief Current read position. @return the cursor offset into the buffer. */
     [[nodiscard]] std::size_t pos() const noexcept
     {
         return m_pos;
     }
 
     /**
-     * @brief Looks at the next byte without consuming it — cursor doesn't move, bet.
-     * @param out written with the peeked byte on success, left untouched on failure.
-     * @return true if a byte was available to peek at, false if the buffer's empty.
+     * @brief Peeks the next byte without consuming it.
+     * @param out receives the peeked byte on success, untouched otherwise.
+     * @return true if a byte was available, false if the buffer is empty.
      */
     [[nodiscard]] bool peek_u8(std::uint8_t& out) const noexcept
     {
@@ -259,9 +258,9 @@ public:
     }
 
     /**
-     * @brief Reads one byte and advances the cursor past it.
-     * @param out written with the consumed byte on success, left untouched on failure.
-     * @return true if a byte was available, false if the buffer's empty.
+     * @brief Reads one byte and advances the cursor.
+     * @param out receives the consumed byte on success, untouched otherwise.
+     * @return true if a byte was available, false if the buffer is empty.
      */
     bool read_u8(std::uint8_t& out) noexcept
     {
@@ -275,10 +274,9 @@ public:
     }
 
     /**
-     * @brief Decodes a QUIC varint starting at the cursor and advances past however many bytes it
-     * took.
-     * @param out written with the decoded value on success, left untouched on failure.
-     * @return true if a full varint was available to decode, false if the buffer cut off mid-value.
+     * @brief Decodes a QUIC varint at the cursor and advances past it.
+     * @param out receives the decoded value on success, untouched otherwise.
+     * @return true on a full varint, false if the buffer cut off mid-value.
      */
     bool read_varint(VarInt& out) noexcept
     {
@@ -294,10 +292,10 @@ public:
     }
 
     /**
-     * @brief Slices off the next `count` bytes and advances the cursor past them.
+     * @brief Slices off the next `count` bytes and advances past them.
+     * @warning An empty return also means "not enough bytes"; check `remaining()` first.
      * @param count how many bytes to take.
-     * @return a span over the sliced bytes, or an empty span if fewer than `count` remain — check
-     * before trusting the result, an empty span isn't always "I asked for zero".
+     * @return a span over the sliced bytes, or an empty span if fewer than `count` remain.
      */
     [[nodiscard]] std::span<const std::byte> read_bytes(std::size_t count) noexcept
     {
@@ -312,8 +310,7 @@ public:
     }
 
     /**
-     * @brief Advances the cursor by `count` bytes without reading them — for skipping fields
-     * nobody cares about.
+     * @brief Advances past `count` bytes without reading them.
      * @param count how many bytes to skip.
      * @return true if there were `count` bytes left to skip, false (no-op) otherwise.
      */
@@ -329,7 +326,7 @@ public:
     }
 
     /**
-     * @brief Gets everything from the cursor to the buffer's end, no consumption.
+     * @brief Everything from the cursor to the end, no consumption.
      * @return the tail span.
      */
     [[nodiscard]] std::span<const std::byte> rest() const noexcept
@@ -346,22 +343,23 @@ export class ByteWriter
 {
 public:
     /**
-     * @brief Wraps a write cursor around `buf`, starting at offset 0.
-     * @param buf the backing bytes to write into; must outlive this writer.
+     * @brief Wraps a write cursor around `buf` at offset 0.
+     * @warning `buf` must outlive this writer.
+     * @param buf the backing bytes to write into.
      */
     explicit ByteWriter(std::span<std::byte> buf) noexcept :
         m_buf(buf)
     {
     }
 
-    /** @brief Gets how many bytes have been written so far. @return the write cursor's offset. */
+    /** @brief Bytes written so far. @return the write cursor's offset. */
     [[nodiscard]] std::size_t written() const noexcept
     {
         return m_pos;
     }
 
     /**
-     * @brief Gets how many bytes of buffer space are left.
+     * @brief How much buffer space is left.
      * @return byte count from the cursor to the end.
      */
     [[nodiscard]] std::size_t remaining() const noexcept
@@ -372,7 +370,7 @@ public:
     /**
      * @brief Writes one byte and advances the cursor.
      * @param value the byte to write.
-     * @return true if there was room, false (no-op) if the buffer's full.
+     * @return true if there was room, false (no-op) if the buffer is full.
      */
     bool write_u8(std::uint8_t value) noexcept
     {
@@ -387,7 +385,7 @@ public:
     }
 
     /**
-     * @brief Encodes `value` as a QUIC varint and writes it, advancing the cursor past it.
+     * @brief Encodes `value` as a QUIC varint and writes it, advancing the cursor.
      * @param value the value to varint-encode.
      * @return true if there was room for the encoded length, false (no-op) otherwise.
      */
@@ -406,7 +404,7 @@ public:
     /**
      * @brief Copies raw bytes in and advances the cursor past them.
      * @param data the bytes to write.
-     * @return true if there was room for all of `data`, false (no-op) if it wouldn't fit.
+     * @return true if all of `data` fit, false (no-op) otherwise.
      */
     bool write_bytes(std::span<const std::byte> data) noexcept
     {
@@ -420,8 +418,7 @@ public:
     }
 
     /**
-     * @brief Carves out `count` bytes of writable space and advances the cursor past them, letting
-     * the caller fill it in directly instead of staging a copy first.
+     * @brief Reserves `count` writable bytes and advances past them, for filling in place.
      * @param count how many bytes to reserve.
      * @return a span over the reserved bytes, or an empty span if fewer than `count` remain.
      */
@@ -438,7 +435,7 @@ public:
     }
 
     /**
-     * @brief Gets everything written so far, from the start of the buffer to the cursor.
+     * @brief Everything written so far, from buffer start to cursor.
      * @return the written span.
      */
     [[nodiscard]] std::span<std::byte> written_span() noexcept
@@ -458,8 +455,7 @@ class std::hash<quic::ConnectionId>
 {
 public:
     /**
-     * @brief FNV-1a hash over the CID's active bytes — lets ConnectionId ride in
-     * `std::unordered_map`/`unordered_set` without a bespoke hasher at every call site.
+     * @brief FNV-1a hash over the CID's active bytes, for use in unordered containers.
      * @param cid the connection id to hash.
      * @return the FNV-1a digest of `cid`'s bytes.
      */
@@ -474,4 +470,3 @@ public:
         return digest;
     }
 };
-

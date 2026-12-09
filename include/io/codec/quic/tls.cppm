@@ -35,20 +35,12 @@ export class TlsContext
 {
 public:
     /**
-     * @brief Stands up a server-side `SSL_CTX` wired for QUIC: loads the cert/key pair, pins
-     * ALPN to "h3" only, disables session tickets, skips client-cert verification, and locks
-     * the proto range to TLS 1.3. This is the whole security posture for every connection born
-     * from the resulting context, so get the inputs right.
-     * @warning Throws (not an error code) on any setup failure — cert file missing, key
-     * mismatch, whatever. No partial/degraded context ever gets handed back; it's
-     * all-or-nothing. Also: this hard-requires TLS 1.3 with `SSL_VERIFY_NONE` for client certs
-     * — that's a deliberate choice for server-only auth, not a placeholder to "fix later."
-     * Don't loosen it without knowing why it's set that way.
+     * @brief Builds a server-side QUIC `SSL_CTX`: cert/key, ALPN "h3", TLS 1.3 only.
+     * @warning Throws on any failure; pins TLS 1.3 with `SSL_VERIFY_NONE` on purpose.
      * @param cert_pem path to the PEM-encoded certificate file.
      * @param key_pem path to the PEM-encoded private key file.
-     * @return a fully-configured TlsContext ready to spawn TlsSessions from.
-     * @throws std::runtime_error if `SSL_CTX_new` fails, or if the cert/key can't be loaded or
-     * don't match.
+     * @return a fully configured TlsContext.
+     * @throws std::runtime_error if the context can't be created or the cert/key won't load.
      */
     static TlsContext from_files(std::string_view cert_pem, std::string_view key_pem)
     {
@@ -121,14 +113,12 @@ public:
     }
 
     /**
-     * @brief Builds an empty, invalid context — no `SSL_CTX` yet. Use from_files() to get a
-     * real one.
+     * @brief Builds an empty, invalid context; use `from_files()` for a real one.
      */
     TlsContext() = default;
 
     /**
-     * @brief Frees the underlying `SSL_CTX` if this context ever got a real one from
-     * from_files().
+     * @brief Frees the underlying `SSL_CTX` if one was ever acquired.
      */
     ~TlsContext()
     {
@@ -138,15 +128,14 @@ public:
     }
 
     /**
-     * @brief Deleted — `SSL_CTX*` ownership can't be shared, copying would double-free on
-     * teardown.
+     * @brief Deleted: an `SSL_CTX*` can't be shared, copying would double-free.
      */
     TlsContext(const TlsContext&) = delete;
-    /** @brief Deleted for the same reason as the copy ctor — no shared `SSL_CTX*` ownership. */
+    /** @brief Deleted for the same reason as the copy ctor: no shared `SSL_CTX*` ownership. */
     TlsContext& operator=(const TlsContext&) = delete;
 
     /**
-     * @brief Steals `other`'s `SSL_CTX*`, leaving `other` empty/invalid.
+     * @brief Steals `other`'s `SSL_CTX*`, leaving `other` empty.
      * @param other the context being moved from.
      */
     TlsContext(TlsContext&& other) noexcept :
@@ -155,8 +144,8 @@ public:
     }
 
     /**
-     * @brief Frees this context's existing `SSL_CTX*` (if any), then steals `other`'s.
-     * @param other the context being moved from; left empty/invalid after this runs.
+     * @brief Frees this context's `SSL_CTX*` (if any), then steals `other`'s.
+     * @param other the context being moved from; left empty after this runs.
      * @return `*this`, now holding `other`'s former `SSL_CTX*`.
      */
     TlsContext& operator=(TlsContext&& other) noexcept
@@ -173,9 +162,8 @@ public:
     }
 
     /**
-     * @brief Gets the raw `SSL_CTX*` to hand to `SSL_new` when spinning up a session.
-     * @warning Null if this context was default-constructed and never went through from_files()
-     * — check valid() first, or you're handing OpenSSL a null ctx.
+     * @brief The raw `SSL_CTX*` to hand to `SSL_new`.
+     * @warning Null for a default-constructed context; check `valid()` first.
      * @return the underlying `SSL_CTX*`, possibly null.
      */
     [[nodiscard]] SSL_CTX* get() const noexcept
@@ -184,9 +172,8 @@ public:
     }
 
     /**
-     * @brief Checks whether this context actually holds a live `SSL_CTX*` — lowkey the one gate
-     * you should always clear before handing this off to `SSL_new`.
-     * @return true if get() would be non-null.
+     * @brief Whether this context holds a live `SSL_CTX*`; the gate before `SSL_new`.
+     * @return true if `get()` would be non-null.
      */
     [[nodiscard]] bool valid() const noexcept
     {
@@ -195,9 +182,8 @@ public:
 
 private:
     /**
-     * @brief Private wrapping ctor — takes ownership of an already-configured `SSL_CTX*`, used
-     * internally by from_files() to hand back the finished product.
-     * @param ctx a fully-configured `SSL_CTX*`; ownership transfers here.
+     * @brief Private ctor taking ownership of an already-configured `SSL_CTX*`.
+     * @param ctx a fully configured `SSL_CTX*`; ownership transfers here.
      */
     explicit TlsContext(SSL_CTX* ctx) :
         m_ctx(ctx)
@@ -213,18 +199,11 @@ export class TlsSession
 {
 public:
     /**
-     * @brief Spins up a server-side QUIC TLS session on top of `ctx`, binding it to a datagram
-     * BIO over `udp_fd` and putting it in accept state — ready to start the handshake.
-     * @note Uses a local RAII guard around the freshly-allocated SSL* so a throw
-     * mid-construction (e.g. `BIO_new_dgram` failing) still frees it instead of leaking — that
-     * guard gets disarmed right before the constructor body finishes, once ownership's safely
-     * landed in `m_ssl`.
-     * @warning `udp_fd` isn't owned by this session — `BIO_NOCLOSE` means the BIO won't close
-     * it, so lifetime management of the fd itself is entirely on the caller. Free the SSL
-     * first, close the fd whenever you're actually done with it.
-     * @param ctx the TLS context to pull the underlying `SSL_CTX*` from; must be valid() or
-     * this throws.
-     * @param udp_fd the UDP socket fd this session reads/writes datagrams through.
+     * @brief Builds a server-side QUIC TLS session over `udp_fd`, ready for the handshake.
+     * @note A local RAII guard frees the `SSL*` if construction throws; it disarms on success.
+     * @warning `udp_fd` is not owned here (`BIO_NOCLOSE`); the caller manages its lifetime.
+     * @param ctx the TLS context; must be `valid()` or this throws.
+     * @param udp_fd the UDP socket fd this session reads and writes datagrams through.
      * @throws std::runtime_error if `SSL_new` or `BIO_new_dgram` fails.
      */
     TlsSession(TlsContext& ctx, int udp_fd)
@@ -286,7 +265,7 @@ public:
         guard.disarm();
     }
 
-    /** @brief Frees the underlying SSL* if this session still owns one — teardown, no cap. */
+    /** @brief Frees the underlying `SSL*` if this session still owns one. */
     ~TlsSession()
     {
         if (m_ssl != nullptr) {
@@ -294,14 +273,13 @@ public:
         }
     }
 
-    /** @brief Deleted — SSL* ownership can't be shared, copying would double-free on teardown.
-     */
+    /** @brief Deleted: an `SSL*` can't be shared, copying would double-free. */
     TlsSession(const TlsSession&) = delete;
-    /** @brief Deleted for the same reason as the copy ctor — no shared SSL* ownership. */
+    /** @brief Deleted for the same reason as the copy ctor: no shared `SSL*` ownership. */
     TlsSession& operator=(const TlsSession&) = delete;
 
     /**
-     * @brief Steals `other`'s SSL*, leaving `other` empty.
+     * @brief Steals `other`'s `SSL*`, leaving `other` empty.
      * @param other the session being moved from.
      */
     TlsSession(TlsSession&& other) noexcept :
@@ -310,9 +288,9 @@ public:
     }
 
     /**
-     * @brief Frees this session's existing SSL* (if any), then steals `other`'s.
+     * @brief Frees this session's `SSL*` (if any), then steals `other`'s.
      * @param other the session being moved from; left empty after this runs.
-     * @return `*this`, now holding `other`'s former SSL*.
+     * @return `*this`, now holding `other`'s former `SSL*`.
      */
     TlsSession& operator=(TlsSession&& other) noexcept
     {
@@ -327,37 +305,27 @@ public:
     }
 
     /**
-     * @brief Gets the raw underlying SSL* for passing to lower-level OpenSSL calls.
-     * @return the session's native SSL* handle.
+     * @brief The raw `SSL*` for lower-level OpenSSL calls.
+     * @return the session's native `SSL*` handle.
      */
     [[nodiscard]] SSL* get() const noexcept
     {
         return m_ssl;
     }
 
-    // Drive OpenSSL's internal event loop (retransmits, key updates, etc.)
     /**
-     * @brief Drives OpenSSL's internal event loop — retransmits, key updates, timers, all the
-     * background upkeep QUIC needs even when nobody's actively reading or writing.
-     * @note Call this regularly (same cadence as Connection::tick()) or the session stalls —
-     * missed retransmits and key updates are silent failures, not loud ones.
+     * @brief Drives OpenSSL's event loop: retransmits, key updates, timers.
+     * @warning Call at the same cadence as `Connection::tick()`; missed events fail silently.
      */
     void process() noexcept
     {
         ::SSL_handle_events(m_ssl);
     }
 
-    // Returns true while the handshake is in progress (WANT_READ/WRITE),
-    // true on completion, false on fatal error.
     /**
      * @brief Drives the TLS handshake forward one step.
-     * @warning The return value conflates two different states — true means either "still
-     * going, come back later" (WANT_READ/WANT_WRITE) or "fully done." It does NOT distinguish
-     * between them. Don't treat a `true` as "handshake complete" without checking
-     * connection/session state separately, or you'll think you're ready to send app data when
-     * you're actually still mid-flight.
-     * @return true if the handshake is still in progress or just completed; false only on a
-     * fatal, non-retryable error.
+     * @warning `true` means either "in progress" or "done"; check session state separately.
+     * @return true if the handshake is progressing or complete; false on a fatal error.
      */
     bool do_handshake() noexcept
     {
@@ -372,14 +340,11 @@ public:
         return (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE);
     }
 
-    // Open a new server-initiated stream.
-    // flags: 0 = bidirectional, SSL_STREAM_FLAG_UNI = unidirectional.
     /**
-     * @brief Opens a new server-initiated stream on this session — bet, this is the low-level
-     * primitive Connection::open_stream() builds its bookkeeping on top of.
+     * @brief Opens a new server-initiated stream on this session.
+     * @warning The returned `SSL*` is owned by the caller; nothing tracks it here.
      * @param flags 0 for bidirectional (default), `SSL_STREAM_FLAG_UNI` for unidirectional.
-     * @return the new stream's SSL*, or null if `SSL_new_stream` failed — caller owns it from
-     * here, no auto-tracking like Connection does.
+     * @return the new stream's `SSL*`, or null if `SSL_new_stream` failed.
      */
     [[nodiscard]] SSL* create_stream(std::uint64_t flags = 0) noexcept
     {

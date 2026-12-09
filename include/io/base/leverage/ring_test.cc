@@ -7,11 +7,8 @@ import io_base_leverage;
 namespace {
 
 /**
- * @brief Real-ring round trip: queue one NOP, submit, wait, and require the callback to run.
- *
- * This is the only test that actually talks to io_uring. The suites inside uring.cppm build a
- * synthetic `io_uring` struct and exercise CQE iteration only, so they cannot catch a broken
- * queue setup, a lost submission, or a missing completion drain.
+ * @brief Real-ring round trip: queue one NOP, submit, wait, require the callback to fire.
+ * @note Only test that touches io_uring; the synthetic-struct suites in uring.cppm just walk CQEs.
  */
 int run()
 {

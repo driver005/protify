@@ -20,10 +20,8 @@ class Client final : public interfaces::IClient
 {
 public:
     /**
-     * @brief Builds an HTTP/2 client, no `ClientFlow` yet — that only spins up once
-     * on_connect() actually fires.
-     * @param dispatch the dispatch fn forwarded into `ClientFlow` on connect, hands received
-     * request/response pairs off to whoever's listening.
+     * @brief Builds an HTTP/2 client; the `ClientFlow` only appears when `on_connect()` fires.
+     * @param dispatch forwarded into `ClientFlow` on connect.
      */
     explicit Client(interfaces::io::ReceiveDispatchFn&& dispatch) :
         m_flow{nullptr},
@@ -32,10 +30,9 @@ public:
     }
 
     /**
-     * @brief Registers an HTTP/2 extension into this client's own registry. Register before
-     * `on_connect()` builds the flow so the extension sees the connection's hooks.
-     * @note No-op on null (see `HttpExtensionRegistry::add_extension`).
-     * @param extension the extension to register.
+     * @brief Registers an extension into this client's registry.
+     * @note Register before `on_connect()` builds the flow, or the extension misses the hooks.
+     * @param extension the extension to register; null is a no-op.
      */
     void register_extension(std::shared_ptr<IHttpExtension> extension)
     {
@@ -43,39 +40,33 @@ public:
     }
 
     /**
-     * @brief Defaulted override, nothing extra to tear down here — `m_flow`'s a `unique_ptr`,
-     * cleans itself up fine.
+     * @brief Defaulted: `m_flow` is a `unique_ptr` and cleans itself up.
      */
     ~Client() override = default;
 
     /**
-     * @brief Deleted — copying a client would double-own the underlying flow/dispatch state,
-     * not happening.
+     * @brief Deleted: copying would double-own the flow and dispatch state.
      */
     Client(const Client&) = delete;
     /**
-     * @brief Deleted, same reasoning as the copy ctor right above.
+     * @brief Deleted, same reasoning as the copy ctor.
      */
     Client& operator=(const Client&) = delete;
 
     /**
-     * @brief Deleted too — even moving isn't wired up here despite `IClient` allowing it, this
-     * concrete type opts out of both.
+     * @brief Deleted: moving isn't wired up here even though `IClient` allows it.
      */
     Client(Client&&) = delete;
     /**
-     * @brief Deleted, matches the move ctor right above.
+     * @brief Deleted, matching the move ctor.
      */
     Client& operator=(Client&&) = delete;
 
     /**
-     * @brief Spins up the `ClientFlow` for this connection and kicks off its handshake.
-     * @note Matches the `IClient` contract exactly — wires `send`/`close` into a fresh
-     * `ClientFlow`, then calls the flow's on-connect callback and returns whatever read
-     * callback comes back out of it.
+     * @brief Spins up the `ClientFlow` and runs its handshake, returning the read callback.
      * @param send callback the flow uses to push bytes out.
      * @param close callback the flow uses to tear the connection down.
-     * @return the read callback to invoke for every subsequent chunk of incoming bytes.
+     * @return the read callback to invoke for every subsequent inbound chunk.
      */
     [[nodiscard]] ::shared::ReadCallback
     on_connect(::shared::SendCallback send, ::shared::CloseCallback close) override
@@ -96,16 +87,11 @@ public:
     }
 
     /**
-     * @brief Forwards `req` into the flow's sender, casting it down to the concrete
-     * `HttpRequest` type this protocol actually deals in.
-     * @warning Pass in anything that isn't a real `HttpRequest` under the hood and
-     * `dynamic_cast` throws `std::bad_cast` — caught right here and just logged, not
-     * re-thrown, so the request silently never gets sent instead of blowing up the caller. Easy
-     * footgun if some other `IRequest` implementation ever gets routed to this client by
-     * mistake.
-     * @param req the request to send — must actually be an `HttpRequest` at runtime.
-     * @note No-ops (logged) if called before `on_connect()` has fired — `m_flow` doesn't exist
-     * yet at that point, so there's nothing to send through.
+     * @brief Forwards `req` into the flow's sender after downcasting to `HttpRequest`.
+     * @warning A non-`HttpRequest` throws `std::bad_cast`; caught, logged, then dropped.
+     * @note Before `on_connect()` this returns 0 and logs — `m_flow` isn't built yet.
+     * @param req the request to send; must really be an `HttpRequest` at runtime.
+     * @return the assigned stream id, or 0 on a cast failure or missing flow.
      */
     // Please pass in a HttpRequest object. Else this function will throw a std::bad_cast exception.
     std::uint32_t send(interfaces::io::IRequest& req) override
@@ -130,9 +116,7 @@ public:
     }
 
     /**
-     * @brief Builds a fresh `HttpRequest` tagged with `stream_id` — the concrete-type escape
-     * hatch generic callers (holding just an `IClient&`) reach through instead of naming
-     * `HttpRequest` themselves.
+     * @brief Builds a fresh `HttpRequest` tagged with `stream_id`.
      * @param stream_id the stream id to tag the new request with.
      * @return a heap-allocated `HttpRequest`.
      */
@@ -143,23 +127,14 @@ public:
     }
 
     /**
-     * @brief Opens the outbound TCP/TLS connection to `endpoint` and drives this client's own
-     * on_connect() once it lands — the socket-transport counterpart to
-     * `Http2Protocol::get_client()`, so callers work through this `Client` abstraction instead
-     * of wiring a `ClientFlowSocket` themselves.
+     * @brief Opens the outbound TCP/TLS connection and drives `on_connect()` when it lands.
+     * @warning `connect()` is async; `send()` is only safe after `on_connected` fires.
      * @param endpoint the peer endpoint to connect to.
      * @param leverager the io_uring leverager backing the connection.
-     * @param contract_group the contract group the connector/worker get registered against.
-     * @param verify_peer forwarded straight to the underlying socket — `false` to skip
-     * verifying a self-signed/dev peer cert not in the system trust store.
-     * @param on_connected fires once the TCP/TLS connect and HTTP/2 handshake actually land —
-     * this is the earliest point `send()` is safe to call (before that, `m_flow` is still null
-     * and `send()` would dereference it). Callers that hand this client off to something that
-     * calls `send()` concurrently (e.g. a poll loop on another thread) must wait for this
-     * callback rather than assuming `connect()` returning means the connection is ready — the
-     * connect/handshake sequence is async, `connect()` only kicks it off.
-     * @return success, or an error if a flow is already up (call retry() instead), or if the
-     * underlying connect fails (propagated from `ClientFlowSocket::build()`).
+     * @param contract_group the contract group the connector and worker register against.
+     * @param verify_peer false to skip peer cert verification (self-signed dev certs).
+     * @param on_connected fires once connect and handshake actually land.
+     * @return success, or an error if a flow is already up or the connect fails.
      */
     [[nodiscard]] std::expected<void, std::string> connect(
         io::base::socket::Endpoint endpoint,
@@ -190,10 +165,8 @@ public:
     }
 
     /**
-     * @brief Retries the connect/handshake sequence on the flow built by connect() — see
-     * `ClientFlowSocket::retry()` for the actual act-now-or-defer logic.
-     * @return success, or an error if connect() hasn't been called yet, if already connected, or
-     * if the synchronous portion of a fresh attempt fails.
+     * @brief Retries the connect/handshake sequence on the flow built by `connect()`.
+     * @return success, or an error if not connecting or a fresh attempt fails.
      */
     std::expected<void, std::string> retry()
     {
@@ -207,9 +180,8 @@ private:
     std::unique_ptr<ClientFlow> m_flow;
     interfaces::io::ReceiveDispatchFn m_dispatch;
     HttpExtensionRegistry m_extension_registry;
-    std::optional<io::base::flow::sync::ClientFlowSocket<
-        contract::ContractGroup<>,
-        io::base::socket::Protocol::TLS>>
+    std::optional<io::base::flow::sync::
+                      ClientFlowSocket<contract::ContractGroup<>, io::base::socket::Protocol::TLS>>
         m_socket_flow;
 };
 
@@ -217,23 +189,17 @@ class Server
 {
 public:
     /**
-     * @brief Builds an empty server — no route table, no flows, and an empty extension
-     * registry. Route table gets wired in via build(); flows spin up per-connection in
-     * on_connect(); extensions register via register_extension() before serving starts.
+     * @brief Builds an empty server: no routes, no flows, empty extension registry.
      */
     Server() = default;
     /**
-     * @brief Defaulted dtor — `m_flows` are all `unique_ptr`s, clean up on their own.
+     * @brief Defaulted: `m_flows` are all `unique_ptr`s and clean themselves up.
      */
     ~Server() = default;
 
     /**
-     * @brief Registers an HTTP/2 extension into this server's own registry — the seam separate
-     * extension plugins call (via the published `Server*`, see `Http2Plugin`) during their
-     * `on_load`, before this server starts accepting connections in the protocol plugin's
-     * `on_ready`.
-     * @note No-op on null (see `HttpExtensionRegistry::add_extension`).
-     * @param extension the extension to register.
+     * @brief Registers an extension into this server's registry, before it accepts connections.
+     * @param extension the extension to register; null is a no-op.
      */
     void register_extension(std::shared_ptr<IHttpExtension> extension)
     {
@@ -241,34 +207,27 @@ public:
     }
 
     /**
-     * @brief Deleted — copying a server would duplicate every live connection's flow state,
-     * not a sane operation.
+     * @brief Deleted: copying would duplicate every live connection's flow state.
      */
     Server(const Server&) = delete;
     /**
-     * @brief Deleted, same reasoning as the copy ctor right above.
+     * @brief Deleted, same reasoning as the copy ctor.
      */
     Server& operator=(const Server&) = delete;
 
     /**
-     * @brief Deleted too — moving isn't wired up for this type either.
+     * @brief Deleted: moving isn't wired up for this type either.
      */
     Server(Server&&) = delete;
     /**
-     * @brief Deleted, matches the move ctor right above.
+     * @brief Deleted, matching the move ctor.
      */
     Server& operator=(Server&&) = delete;
 
     /**
-     * @brief Builds the route table from `router_ctx` and wires up the request/response
-     * dispatch lambda every future `ServerFlow` gets handed.
-     * @warning `router_ctx` gets `static_cast` from `void *` to `router::RouterContext<>
-     * *` with zero runtime type checking — pass the wrong thing here and it's straight UB, no
-     * safety net, no cap. This satisfies the `ServerConcept` requirement from
-     * `interfaces::protocol.cppm` (`build(router_ctx)` returning void), that's the whole reason
-     * the param's untyped `void *` in the first place.
-     * @param router_ctx must actually point at a `router::RouterContext<>` — no way to
-     * verify that from in here.
+     * @brief Compiles the route table from a router context and wires up the dispatch lambda.
+     * @warning An unchecked `static_cast` from `void*`: the wrong pointer is plain UB.
+     * @param router_ctx must really point at a `router::RouterContext<>`.
      */
     void build(void* router_ctx)
     {
@@ -277,12 +236,8 @@ public:
     }
 
     /**
-     * @brief Builds the route table from an already-compiled `RouteHandler` and wires up the
-     * request/response dispatch lambda every future `ServerFlow` gets handed.
-     *
-     * This is the seam the `protify` SDK uses: it compiles its own route builder (including
-     * global middleware) and hands the finished handler over, instead of going through the
-     * untyped `void*` router-context entry point.
+     * @brief Builds from an already-compiled `RouteHandler` and wires up the dispatch lambda.
+     * @note The seam `protify` uses: compile own routes (middleware included), hand it over.
      * @param handler the compiled route handler, consumed by move.
      */
     void build(router::RouteHandler<>&& handler)
@@ -314,9 +269,9 @@ public:
     }
 
     /**
-     * @brief Access to the async request executor bound to this server's route table — the http2
-     * plugin registers it as a contract worker (wake + contract handle) after build().
-     * @return reference to the executor; only valid after build() has run.
+     * @brief The async request executor bound to this server's route table.
+     * @warning Only valid after `build()` has run; dereferencing an empty optional is UB.
+     * @return reference to the executor.
      */
     [[nodiscard]] router::RouterExecutor& executor() noexcept
     {
@@ -324,15 +279,11 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh `ServerFlow` for a newly-accepted connection, stores it so it
-     * outlives this call, and hands back its read callback.
-     * @note This is the `ServerConcept`-required `on_connect` (see `interfaces::protocol.cppm`),
-     * not an `override` — `Server` satisfies the concept structurally, it doesn't inherit from
-     * anything.
+     * @brief Spins up a `ServerFlow` for a newly-accepted connection and returns its read callback.
+     * @note Satisfies `ServerConcept` structurally; not an `override`, `Server` inherits nothing.
      * @param send callback the flow uses to push bytes out for this connection.
      * @param close callback the flow uses to tear this connection down.
-     * @return the read callback to invoke for every subsequent chunk of incoming bytes on this
-     * connection.
+     * @return the read callback for every subsequent inbound chunk on this connection.
      */
     [[nodiscard]] ::shared::ReadCallback
     on_connect(::shared::SendCallback send, ::shared::CloseCallback close)
@@ -350,11 +301,9 @@ public:
     }
 
     /**
-     * @brief Gracefully closes every in-progress session — sends each one a GOAWAY (clean
-     * shutdown code) and lets its close callback tear down the underlying socket — then blocks
-     * until every connection has finished flushing and the executor has no pending work.
-     * @note Doesn't clear `m_flows` — the now-closed `ServerFlow`s stay put and get destroyed
-     * normally whenever this `Server` itself does.
+     * @brief GOAWAYs every session, then waits up to 5s for all connections to drain.
+     * @note Does not clear `m_flows`; closed flows are destroyed with the `Server`.
+     * @warning The bounded drain means a stuck stream can't wedge shutdown forever.
      */
     void close() noexcept
     {
@@ -389,8 +338,8 @@ public:
     }
 
     /**
-     * @brief Sends GOAWAY on every in-progress session and tears each transport down. Best
-     * effort — one bad session's teardown never stops the rest.
+     * @brief GOAWAYs every in-progress session and tears each transport down, best effort.
+     * @note A throwing session close is logged and skipped, never stops the rest.
      */
     void mark_closed() noexcept
     {
@@ -406,8 +355,8 @@ public:
     }
 
     /**
-     * @brief Checks whether every connection has finished flushing and has no active streams.
-     * @return true if all flows are finished.
+     * @brief Whether every connection has drained and the executor has no pending work.
+     * @return true if all flows and the executor are idle.
      */
     [[nodiscard]] bool is_idle() noexcept
     {
@@ -437,15 +386,10 @@ class Http2Protocol final : public interfaces::IProtocol<Server>
 {
 public:
     /**
-     * @brief Pulls host/cert/key/port straight out of `cfg`'s field map — every one of
-     * them is mandatory, this bails the moment any single field's missing.
-     * @warning No default fallback for any field despite `cfg` itself defaulting to `nullptr`
-     * in the signature — pass `nullptr` (or a config missing even one field) and this throws
-     * immediately. That optional-looking default parameter is a bit of a trap, don't read it as
-     * "config's optional."
+     * @brief Reads host/cert/key/port from `cfg`; every one of them is mandatory.
+     * @warning The `= nullptr` default is a trap: passing it throws immediately.
      * @param cfg the plugin config to read `host`/`cert`/`key`/`port` from.
-     * @throws std::runtime_error if `cfg` is `nullptr`, or if any required field
-     * (host/cert/key/port) is missing/empty.
+     * @throws std::runtime_error if `cfg` is null or any required field is missing/empty.
      */
     explicit Http2Protocol(const config::PluginConfig* cfg = nullptr)
     {
@@ -489,7 +433,7 @@ public:
     }
 
     /**
-     * @brief Grabs this protocol's name.
+     * @brief This protocol's name.
      * @return always `"http/2"`.
      */
     [[nodiscard]] std::string_view get_protocol_name() const noexcept override
@@ -498,7 +442,7 @@ public:
     }
 
     /**
-     * @brief Grabs the configured bind host.
+     * @brief The configured bind host.
      * @return the bind host, parsed from config in the ctor.
      */
     [[nodiscard]] std::string_view get_bind_host() const noexcept override
@@ -507,7 +451,7 @@ public:
     }
 
     /**
-     * @brief Grabs the configured bind port.
+     * @brief The configured bind port.
      * @return the bind port, parsed from config in the ctor.
      */
     [[nodiscard]] std::uint16_t get_bind_port() const noexcept override
@@ -516,7 +460,7 @@ public:
     }
 
     /**
-     * @brief Grabs the configured TLS cert path.
+     * @brief The configured TLS cert path.
      * @return the TLS cert path, read from config in the ctor.
      */
     [[nodiscard]] std::string_view get_tls_cert() const noexcept override
@@ -525,7 +469,7 @@ public:
     }
 
     /**
-     * @brief Grabs the configured TLS key path.
+     * @brief The configured TLS key path.
      * @return the TLS key path, read from config in the ctor.
      */
     [[nodiscard]] std::string_view get_tls_key() const noexcept override
@@ -534,8 +478,7 @@ public:
     }
 
     /**
-     * @brief Overrides the base's throw-by-default with a real implementation — hands back a
-     * fresh, empty `Server` ready for `build()`.
+     * @brief Replaces the base's throw-by-default with a real implementation.
      * @return a heap-allocated, not-yet-built `Server`.
      */
     [[nodiscard]] std::unique_ptr<Server> get_server() override
@@ -544,11 +487,9 @@ public:
     }
 
     /**
-     * @brief Overrides the base's throw-by-default with a real implementation — hands back a
-     * fresh `Client` wired to `dispatch`.
-     * @warning The `// TODO: implement client` comment right above is stale — a working
-     * `Client` genuinely does get constructed and returned here, this override isn't a stub.
-     * @param dispatch forwarded straight into the new `Client`'s ctor.
+     * @brief Replaces the base's throw-by-default with a real implementation.
+     * @note The `// TODO: implement client` above the signature is stale; this is no stub.
+     * @param dispatch forwarded into the new `Client`'s ctor.
      * @return a heap-allocated `Client`, not yet connected.
      */
     // TODO: implement client

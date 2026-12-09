@@ -1,6 +1,7 @@
 export module io_types;
 
 import std;
+
 export namespace io::types {
 
 enum class StreamState : std::uint8_t
@@ -22,7 +23,7 @@ enum class FrameRole : bool
 
 class Flags
 {
-    public:
+public:
     static constexpr std::uint8_t END_STREAM = 0x01;
     static constexpr std::uint8_t ACK = 0x01;
     static constexpr std::uint8_t END_HEADERS = 0x04;
@@ -50,10 +51,9 @@ enum class FrameType : std::uint8_t
 export template<>
 class std::formatter<io::types::StreamState>
 {
-    public:
+public:
     /**
-     * @brief No format-spec support here — StreamState only ever prints as its plain name, so
-     * parsing just accepts an empty spec and bounces straight back.
+     * @brief Rejects every format spec by bouncing an empty one straight back.
      * @param ctx the format parse context.
      * @return iterator to the start of the (expected-empty) format spec.
      */
@@ -63,9 +63,7 @@ class std::formatter<io::types::StreamState>
     }
 
     /**
-     * @brief Maps a StreamState onto its human-readable name (e.g. "Idle", "HalfClosedLocal")
-     * and writes it straight out — any value outside the known enumerators falls back to
-     * "UNKNOWN", no crashes.
+     * @brief Prints a StreamState as its name; unknown values fall back to "UNKNOWN".
      * @tparam FormatContext the format context type, deduced by `std::format`.
      * @param state the StreamState to format.
      * @param ctx the format context to write into.
@@ -128,10 +126,9 @@ class std::formatter<io::types::StreamState>
 export template<>
 class std::formatter<io::types::FrameType>
 {
-    public:
+public:
     /**
-     * @brief Same deal as the StreamState formatter above — no format-spec support, empty spec
-     * only.
+     * @brief Same deal as the StreamState formatter: empty format spec, nothing else.
      * @param ctx the format parse context.
      * @return iterator to the start of the (expected-empty) format spec.
      */
@@ -141,10 +138,7 @@ class std::formatter<io::types::FrameType>
     }
 
     /**
-     * @brief Maps a FrameType onto its wire-format name (e.g. "DATA", "HEADERS") and writes it
-     * out — PRIORITY gets flagged "(DEPRECATED)" since it's still parsed for interop but nobody
-     * should be sending it fresh. Unknown values fall back to "UNKNOWN" — safe default, that's
-     * the W.
+     * @brief Prints a FrameType by wire name; PRIORITY tagged deprecated, junk prints UNKNOWN.
      * @tparam FormatContext the format context type, deduced by `std::format`.
      * @param type the FrameType to format.
      * @param ctx the format context to write into.
@@ -218,4 +212,3 @@ class std::formatter<io::types::FrameType>
         return std::format_to(ctx.out(), "{}", name);
     }
 };
-
