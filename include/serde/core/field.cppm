@@ -136,9 +136,7 @@ enum class ValueKind : std::uint8_t
 /**
  * @brief Classifies a reflected field's C++ value type into a generic kind tag.
  * @tparam VT the field's declared value type.
- * @warning Anything that doesn't match a known kind falls through to `ValueKind::OTHER` — no
- * compile error, no cap. A dialect plugin decides what that fallback actually means (e.g.
- * Postgres treats it as `JSONB`).
+ * @warning Unmatched types fall through to `ValueKind::OTHER` with no compile error.
  * @return the value's generic kind.
  */
 struct ValueKindRules
@@ -184,13 +182,10 @@ constexpr ValueKind ValueKindRules::of()
 }
 
 /**
- * @brief Finds the column name of `T`'s primary-key field by scanning every reflected field for
- * `options.m_db.m_primary_key`.
+ * @brief Finds the column name of `T`'s primary-key field by scanning reflected fields.
  * @tparam T the connectable type whose PK field is being looked up.
- * @warning If no field is marked `primary_key`, this quietly returns an empty `string_view`
- * instead of erroring — every caller then splices that empty string into whatever it's
- * building, a footgun for any `T` that forgot `.pk()` on its `FieldOptionsDb`.
- * @return the primary key's field name, or empty if no field is marked as one.
+ * @warning Without a field marked `primary_key`, this silently returns an empty `string_view`.
+ * @return the primary key's field name, or empty if none is marked.
  */
 struct ModelInfo
 {

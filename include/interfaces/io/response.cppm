@@ -13,7 +13,7 @@ class IResponse
 {
 public:
     /**
-     * @brief Builds a response tied to a stream id. Nothing else set yet, just the id.
+     * @brief Builds a response on `stream_id`, nothing else set yet.
      * @param stream_id the stream this response rides on.
      */
     IResponse(std::uint32_t stream_id) :
@@ -22,38 +22,37 @@ public:
     }
 
     /**
-     * @brief Default ctor, just delegates to stream id 0.
+     * @brief Default ctor: stream id 0.
      */
     IResponse() :
         IResponse{0} {};
 
     /**
-     * @brief Copy ctor — plain value copy, no resources here that'd need special handling.
+     * @brief Defaulted copy; no owned resources.
      */
     IResponse(const IResponse&) = default;
     /**
-     * @brief Copy assignment — plain value copy, no resources here that'd need special handling.
+     * @brief Defaulted copy assignment.
      */
     IResponse& operator=(const IResponse&) = default;
     /**
-     * @brief Move ctor — plain value move, no resources here that'd need special handling.
+     * @brief Defaulted move, nothing to hand-manage.
      */
     IResponse(IResponse&&) = default;
     /**
-     * @brief Move assignment — plain value move, no resources here that'd need special handling.
+     * @brief Defaulted move assignment.
      */
     IResponse& operator=(IResponse&&) = default;
 
     /**
-     * @brief Virtual dtor so derived response types clean up right through the base pointer,
-     * no leaks left behind.
+     * @brief Defaulted virtual dtor; derived responses clean up through the base pointer.
      */
     virtual ~IResponse() = default;
 
     /**
-     * @brief Spins up a fresh 200 OK response. The W status, straight vibes.
+     * @brief Builds a fresh 200 OK response.
      * @param stream_id the stream id to tag the new response with.
-     * @return a heap-allocated response with status OK already set.
+     * @return a heap-allocated response with OK already set.
      */
     [[nodiscard]] static std::unique_ptr<IResponse> ok(std::uint32_t stream_id)
     {
@@ -63,9 +62,9 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh 201 Created response.
+     * @brief Builds a fresh 201 Created response.
      * @param stream_id the stream id to tag the new response with.
-     * @return a heap-allocated response with status CREATED already set.
+     * @return a heap-allocated response with CREATED already set.
      */
     [[nodiscard]] static std::unique_ptr<IResponse> created(std::uint32_t stream_id)
     {
@@ -75,9 +74,9 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh 204 No Content response. Nothing to see here, and that's the point.
+     * @brief Builds a fresh 204 No Content response.
      * @param stream_id the stream id to tag the new response with.
-     * @return a heap-allocated response with status NO_CONTENT already set.
+     * @return a heap-allocated response with NO_CONTENT already set.
      */
     [[nodiscard]] static std::unique_ptr<IResponse> no_content(std::uint32_t stream_id)
     {
@@ -87,9 +86,9 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh 400 Bad Request response. Somebody sent something cooked.
+     * @brief Builds a fresh 400 Bad Request response.
      * @param stream_id the stream id to tag the new response with.
-     * @return a heap-allocated response with status BAD_REQUEST already set.
+     * @return a heap-allocated response with BAD_REQUEST already set.
      */
     [[nodiscard]] static std::unique_ptr<IResponse> bad_request(std::uint32_t stream_id)
     {
@@ -99,9 +98,9 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh 404 Not Found response. It's just not there, no cap.
+     * @brief Builds a fresh 404 Not Found response.
      * @param stream_id the stream id to tag the new response with.
-     * @return a heap-allocated response with status NOT_FOUND already set.
+     * @return a heap-allocated response with NOT_FOUND already set.
      */
     [[nodiscard]] static std::unique_ptr<IResponse> not_found(std::uint32_t stream_id)
     {
@@ -111,10 +110,9 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh 500 Internal Server Error response. Somewhere, something's on
-     * fire and it's not the caller's fault.
+     * @brief Builds a fresh 500 Internal Server Error response.
      * @param stream_id the stream id to tag the new response with.
-     * @return a heap-allocated response with status INTERNAL_SERVER_ERROR already set.
+     * @return a heap-allocated response with INTERNAL_SERVER_ERROR already set.
      */
     [[nodiscard]] static std::unique_ptr<IResponse> internal_error(std::uint32_t stream_id)
     {
@@ -124,8 +122,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets a header by string name. Works for whatever header you throw
-     * at it.
+     * @brief Sets a header by string name; works for anything.
      * @param name the header name.
      * @param value the header value.
      * @return `*this`, moved, so the chain keeps going.
@@ -137,8 +134,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets a header by interned `Token`, quicker path when you've got
-     * one on hand.
+     * @brief Sets a header by interned `Token`, skipping the name hash.
      * @param token the header's token.
      * @param value the header value.
      * @return `*this`, moved, so the chain keeps going.
@@ -150,7 +146,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — drops a header by name if it's set, no-op otherwise.
+     * @brief Drops a header if set; removing nothing is not an error.
      * @param name the header name to remove.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -161,8 +157,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the response status. The whole W-or-L of the response,
-     * basically.
+     * @brief Sets the response status, the W-or-L of the whole thing.
      * @param status the status to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -173,8 +168,8 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the response body from any input range of `std::byte`.
-     * @tparam R an input range whose value type is `std::byte`.
+     * @brief Sets the body from any byte range.
+     * @tparam R an input range of `std::byte`.
      * @param body_range the byte range to install as the body.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -187,7 +182,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the stream id.
+     * @brief Sets the stream id.
      * @param stream_id the stream id to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -198,9 +193,8 @@ public:
     }
 
     /**
-     * @brief Builder chain — stashes the method on this response, mostly just for reflecting
-     * request context back at the caller, since a response doesn't really have a "method" of
-     * its own semantically — kinda borrowed vibes from the request side.
+     * @brief Stashes the method, mirroring the request for context.
+     * @note A response has no method of its own; this is borrowed request metadata.
      * @param method the method to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -211,7 +205,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the Content-Type header.
+     * @brief Sets the Content-Type header.
      * @param content_type the mime type to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -222,7 +216,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the Content-Length header from a byte count.
+     * @brief Sets Content-Length from a byte count.
      * @param length the content length to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -233,8 +227,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the Location header (redirects, resource pointers, etc), the
-     * "go look over here instead" header.
+     * @brief Sets Location, the "look over here instead" header.
      * @param location the location to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -245,7 +238,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the ETag header.
+     * @brief Sets the ETag header.
      * @param etag the etag value to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -256,7 +249,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the Date header.
+     * @brief Sets the Date header.
      * @param date the date value to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -267,7 +260,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the Server header.
+     * @brief Sets the Server header.
      * @param server the server value to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -278,8 +271,8 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the Cache-Control header.
-     * @param cache_control the cache-control directive(s) to set.
+     * @brief Sets the Cache-Control header.
+     * @param cache_control the cache-control directives to set.
      * @return `*this`, moved, so the chain keeps going.
      */
     IResponse&& with_cache_control(std::string_view cache_control) && noexcept
@@ -289,7 +282,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the Last-Modified header.
+     * @brief Sets the Last-Modified header.
      * @param last_modified the last-modified value to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -300,8 +293,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the Set-Cookie header. Client's about to be carrying that
-     * around for a while.
+     * @brief Sets the Set-Cookie header.
      * @param cookie the cookie value to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -312,8 +304,8 @@ public:
     }
 
     /**
-     * @brief Builder chain — toggles keep-alive for this response's connection.
-     * @param keep_alive true to keep the connection alive, false to close it after.
+     * @brief Toggles keep-alive for this response's connection.
+     * @param keep_alive true to keep it open, false to close after sending.
      * @return `*this`, moved, so the chain keeps going.
      */
     IResponse&& with_keep_alive(bool keep_alive) && noexcept
@@ -323,9 +315,8 @@ public:
     }
 
     /**
-     * @brief Terminal builder call — closes out the chain, nothing else happens here, just
-     * hands back what you already built.
-     * @return `*this`, moved out to the caller as the finished response.
+     * @brief Ends the chain and hands back what was already built.
+     * @return `*this`, moved out as the finished response.
      */
     [[nodiscard]] IResponse&& build() && noexcept
     {
@@ -333,7 +324,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_method().
+     * @brief In-place `with_method()`.
      * @param method the method to set.
      */
     void add_method(types::Method method) & noexcept
@@ -342,7 +333,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_content_type().
+     * @brief In-place `with_content_type()`.
      * @param type the mime type to set.
      */
     void add_content_type(std::string_view type) & noexcept
@@ -351,7 +342,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_content_length().
+     * @brief In-place `with_content_length()`.
      * @param length the content length to set.
      */
     void add_content_length(std::size_t length) & noexcept
@@ -360,7 +351,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_location().
+     * @brief In-place `with_location()`.
      * @param location the location to set.
      */
     void add_location(std::string_view location) & noexcept
@@ -369,7 +360,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_e_tag().
+     * @brief In-place `with_e_tag()`.
      * @param etag the etag value to set.
      */
     void add_e_tag(std::string_view etag) & noexcept
@@ -378,7 +369,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_date().
+     * @brief In-place `with_date()`.
      * @param date the date value to set.
      */
     void add_date(std::string_view date) & noexcept
@@ -387,7 +378,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_server().
+     * @brief In-place `with_server()`.
      * @param server the server value to set.
      */
     void add_server(std::string_view server) & noexcept
@@ -396,8 +387,8 @@ public:
     }
 
     /**
-     * @brief In-place version of with_cache_control().
-     * @param cache_control the cache-control directive(s) to set.
+     * @brief In-place `with_cache_control()`.
+     * @param cache_control the cache-control directives to set.
      */
     void add_cache_control(std::string_view cache_control) & noexcept
     {
@@ -405,7 +396,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_last_modified().
+     * @brief In-place `with_last_modified()`.
      * @param last_modified the last-modified value to set.
      */
     void add_last_modified(std::string_view last_modified) & noexcept
@@ -414,10 +405,8 @@ public:
     }
 
     /**
-     * @brief In-place version of with_set_cookie() — but peep the body, it routes through
-     * add_header() instead of calling set_header() directly like literally every other add_*
-     * method in this class does. Different path, same end result, just inconsistent style —
-     * worth knowing about if you're ever chasing down where a header actually gets set.
+     * @brief In-place `with_set_cookie()`, routed through `add_header()`.
+     * @note The only `add_*` that takes the variant dispatch path instead of `set_header()`.
      * @param cookie the cookie value to set.
      */
     void add_set_cookie(std::string_view cookie) & noexcept
@@ -426,7 +415,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_status().
+     * @brief In-place `with_status()`.
      * @param status the status to set.
      */
     void add_status(types::Status status) & noexcept
@@ -435,8 +424,8 @@ public:
     }
 
     /**
-     * @brief In-place version of with_keep_alive().
-     * @param keep_alive true to keep the connection alive, false to close it after.
+     * @brief In-place `with_keep_alive()`.
+     * @param keep_alive true to keep it open, false to close after sending.
      */
     void add_keep_alive(bool keep_alive) & noexcept
     {
@@ -444,9 +433,8 @@ public:
     }
 
     /**
-     * @brief In-place version of with_body() — sets the response body from any input range of
-     * `std::byte`.
-     * @tparam R an input range whose value type is `std::byte`.
+     * @brief In-place `with_body()`; sets the body from any byte range.
+     * @tparam R an input range of `std::byte`.
      * @param body_range the byte range to install as the body.
      */
     template<std::ranges::input_range R>
@@ -457,7 +445,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_stream_id().
+     * @brief In-place `with_stream_id()`.
      * @param stream_id the stream id to set.
      */
     void add_stream_id(std::uint32_t stream_id) & noexcept
@@ -466,8 +454,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_header() — takes either a name or a `Token`, whichever's
-     * around.
+     * @brief In-place `with_header()`, taking a name or a `Token`.
      * @param name_or_token the header name, or its interned token.
      * @param value the header value.
      */
@@ -480,8 +467,8 @@ public:
     }
 
     /**
-     * @brief In-place version of without_header() — drops a header by name or `Token`.
-     * @param name the header name (or token) to remove.
+     * @brief In-place `without_header()`; drops a header by name or `Token`.
+     * @param name the header name or token to remove.
      */
     void pop_header(std::variant<std::string_view, types::Token> name) & noexcept
     {
@@ -489,8 +476,8 @@ public:
     }
 
     /**
-     * @brief In-place version of replace_header() — removes then re-sets, by name or `Token`.
-     * @param name the header name (or token) to replace.
+     * @brief In-place `replace_header()`; removes then re-sets, by name or `Token`.
+     * @param name the header name or token to replace.
      * @param value the new value.
      */
     void replace_header(
@@ -503,7 +490,7 @@ public:
     }
 
     /**
-     * @brief Sets the stream id directly on the member, no header round-trip involved.
+     * @brief Stores the stream id directly, no header round-trip.
      * @param stream_id the stream id to store.
      */
     void set_stream_id(std::uint32_t stream_id) & noexcept
@@ -512,8 +499,8 @@ public:
     }
 
     /**
-     * @brief Grabs the stream id.
-     * @return the stream id this response is tagged with.
+     * @brief Returns the stream id this response is tagged with.
+     * @return the stream id.
      */
     [[nodiscard]] std::uint32_t get_stream_id() const noexcept
     {
@@ -521,12 +508,8 @@ public:
     }
 
     /**
-     * @brief Sets the response body, taking full ownership of `body`.
-     * @warning Base impl is just `std::abort()`, straight crash, zero fallback. This MUST be
-     * overridden by every concrete response type, and heads up — every other set_body overload
-     * floating around this class (the range-based template right below included) all funnel
-     * down into this exact one eventually. Skip overriding this and it's cooked the moment
-     * anything tries to set a body.
+     * @brief Sets the response body, taking ownership of `body`.
+     * @warning Base impl aborts; every set_body overload funnels into this one.
      * @param body the bytes to install as the response body.
      */
     // FIXME(clang-tidy): performance-unnecessary-value-param — by-value is the genuine
@@ -540,13 +523,9 @@ public:
       // virtual dispatch
 
     /**
-     * @brief Sets the response body from any input range of `std::byte` — materializes it into
-     * a real `std::vector<std::byte>` and forwards straight to the virtual set_body() overload
-     * right above. Convenience wrapper, nothing more.
-     * @tparam R an input range whose value type is `std::byte` (excludes
-     * `std::vector<std::byte>` itself so overload resolution doesn't get ambiguous and start
-     * throwing a fit).
-     * @param body_range the byte range to copy into the body.
+     * @brief In-place `with_body()`; sets the body from any byte range.
+     * @tparam R an input range of `std::byte`.
+     * @param body_range the byte range to install as the body.
      */
     template<std::ranges::input_range R>
         requires std::same_as<std::ranges::range_value_t<R>, std::byte> &&
@@ -560,8 +539,7 @@ public:
 
     /**
      * @brief Sets the response status code.
-     * @warning Base impl aborts — mandatory override, this whole "Virtual Interface" block is
-     * abort-by-default so every concrete response type actually earns its keep.
+     * @warning Base impl aborts; every concrete response must override it.
      * @param status the status to set.
      */
     virtual void set_status(types::Status status) &
@@ -571,8 +549,8 @@ public:
 
     /**
      * @brief Toggles keep-alive for this response's connection.
-     * @warning Base impl aborts — mandatory override.
-     * @param keep_alive true to keep the connection alive, false to close it after.
+     * @warning Base impl aborts; must be overridden.
+     * @param keep_alive true to keep it open, false to close after sending.
      */
     virtual void set_keep_alive(bool keep_alive) &
     {
@@ -580,9 +558,8 @@ public:
     }
 
     /**
-     * @brief Sets a header by name or `Token` — the real customization point, the one every
-     * `with_header`/`add_header` overload up above ultimately funnels down into.
-     * @warning Base impl aborts — mandatory override, no silent no-op fallback to bail you out.
+     * @brief Sets a header by name or `Token`, the funnel every header setter uses.
+     * @warning Base impl aborts; must be overridden.
      * @param name_or_token the header name, or its interned token.
      * @param value the header value.
      */
@@ -594,8 +571,8 @@ public:
 
     /**
      * @brief Removes a header by name or `Token`.
-     * @warning Base impl aborts — mandatory override, same as set_header() right above.
-     * @param name the header name (or token) to remove.
+     * @warning Base impl aborts; must be overridden.
+     * @param name the header name or token to remove.
      */
     virtual void remove_header(std::variant<std::string_view, types::Token> name) &
     {
@@ -604,9 +581,9 @@ public:
 
     /**
      * @brief Looks up a header's value by name or `Token`.
-     * @warning Base impl aborts — mandatory override.
+     * @warning Base impl aborts; must be overridden.
      * @param name_or_token the header name, or its interned token.
-     * @return the header's value if it's set.
+     * @return the header's value.
      */
     [[nodiscard]] virtual std::string_view
     find_header(std::variant<std::string_view, types::Token> name_or_token) const noexcept
@@ -615,8 +592,8 @@ public:
     }
 
     /**
-     * @brief Grabs the response status. W, L, or somewhere in between, straight from the enum.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the response status.
+     * @warning Base impl aborts; must be overridden.
      * @return the status code set on this response.
      */
     [[nodiscard]] virtual types::Status get_status() const noexcept
@@ -625,8 +602,8 @@ public:
     }
 
     /**
-     * @brief Grabs a mutable view over the response body, so callers can actually poke at it.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns a mutable view over the response body.
+     * @warning Base impl aborts; must be overridden.
      * @return a mutable `BufferView` over the body bytes.
      */
     [[nodiscard]] virtual ::io::buffering::BufferView& get_body() noexcept
@@ -635,9 +612,9 @@ public:
     }
 
     /**
-     * @brief Const overload — grabs a read-only view over the response body, look but don't touch.
-     * @warning Base impl aborts — mandatory override.
-     * @return a read-only `BufferView` over the body bytes.
+     * @brief Returns a read-only view over the response body.
+     * @warning Base impl aborts; must be overridden.
+     * @return a const `BufferView` over the body bytes.
      */
     [[nodiscard]] virtual const ::io::buffering::BufferView& get_body() const noexcept
     {
@@ -645,9 +622,9 @@ public:
     }
 
     /**
-     * @brief Grabs every header currently set on this response, the whole collection.
-     * @warning Base impl aborts — mandatory override.
-     * @return all headers as a vector of `HeaderEntry`.
+     * @brief Returns every header currently set on this response.
+     * @warning Base impl aborts; must be overridden.
+     * @return the headers as `HeaderEntry` values.
      */
     [[nodiscard]] virtual std::vector<HeaderEntry> get_headers() const noexcept
     {
@@ -655,9 +632,9 @@ public:
     }
 
     /**
-     * @brief Grabs just the Set-Cookie headers off this response, filtered out from the rest.
-     * @warning Base impl aborts — mandatory override.
-     * @return the Set-Cookie entries as a vector of `HeaderEntry`.
+     * @brief Returns just the Set-Cookie headers.
+     * @warning Base impl aborts; must be overridden.
+     * @return the Set-Cookie entries.
      */
     [[nodiscard]] virtual std::vector<HeaderEntry> get_set_cookies() const noexcept
     {
@@ -665,9 +642,8 @@ public:
     }
 
     /**
-     * @brief Grabs the human-readable status text ("OK", "Not Found", etc) for this response's
-     * status code — the friendly version, not the raw number.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the human-readable status text, e.g. "OK".
+     * @warning Base impl aborts; must be overridden.
      * @return the status text.
      */
     [[nodiscard]] virtual std::string_view get_status_text() const noexcept
@@ -676,8 +652,8 @@ public:
     }
 
     /**
-     * @brief Grabs the content-type header.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the content-type header.
+     * @warning Base impl aborts; must be overridden.
      * @return the content-type string.
      */
     [[nodiscard]] virtual std::string_view get_content_type() const noexcept
@@ -686,8 +662,8 @@ public:
     }
 
     /**
-     * @brief Grabs the content-length header, parsed to an actual number instead of a string.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns Content-Length already parsed to a number.
+     * @warning Base impl aborts; must be overridden.
      * @return the content length.
      */
     [[nodiscard]] virtual std::size_t get_content_length() const noexcept
@@ -696,8 +672,8 @@ public:
     }
 
     /**
-     * @brief Grabs the location header.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the location header.
+     * @warning Base impl aborts; must be overridden.
      * @return the location string.
      */
     [[nodiscard]] virtual std::string_view get_location() const noexcept
@@ -706,8 +682,8 @@ public:
     }
 
     /**
-     * @brief Grabs the etag header.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the etag header.
+     * @warning Base impl aborts; must be overridden.
      * @return the etag string.
      */
     [[nodiscard]] virtual std::string_view get_etag() const noexcept
@@ -716,8 +692,8 @@ public:
     }
 
     /**
-     * @brief Grabs the date header.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the date header.
+     * @warning Base impl aborts; must be overridden.
      * @return the date string.
      */
     [[nodiscard]] virtual std::string_view get_date() const noexcept
@@ -726,8 +702,8 @@ public:
     }
 
     /**
-     * @brief Grabs the server header.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the server header.
+     * @warning Base impl aborts; must be overridden.
      * @return the server string.
      */
     [[nodiscard]] virtual std::string_view get_server() const noexcept
@@ -736,8 +712,8 @@ public:
     }
 
     /**
-     * @brief Grabs the cache-control header.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the cache-control header.
+     * @warning Base impl aborts; must be overridden.
      * @return the cache-control string.
      */
     [[nodiscard]] virtual std::string_view get_cache_control() const noexcept
@@ -746,8 +722,8 @@ public:
     }
 
     /**
-     * @brief Grabs the last-modified header.
-     * @warning Base impl aborts — mandatory override, still no exceptions to the rule.
+     * @brief Returns the last-modified header.
+     * @warning Base impl aborts; must be overridden.
      * @return the last-modified string.
      */
     [[nodiscard]] virtual std::string_view get_last_modified() const noexcept
@@ -756,10 +732,9 @@ public:
     }
 
     /**
-     * @brief Checks whether this response keeps the connection alive after it's sent, or slams
-     * it shut right after.
-     * @warning Base impl aborts — mandatory override.
-     * @return true if the connection should stay open, false if it closes after.
+     * @brief Whether the connection stays open after this response is sent.
+     * @warning Base impl aborts; must be overridden.
+     * @return true if keep-alive is on.
      */
     [[nodiscard]] virtual bool is_keep_alive() const noexcept
     {
@@ -767,9 +742,9 @@ public:
     }
 
     /**
-     * @brief Checks whether the status falls in the 1xx informational range.
-     * @warning Base impl aborts — mandatory override.
-     * @return true if the status is informational (1xx).
+     * @brief Whether the status is in the 1xx informational range.
+     * @warning Base impl aborts; must be overridden.
+     * @return true for 1xx statuses.
      */
     [[nodiscard]] virtual bool is_informational() const noexcept
     {
@@ -777,9 +752,9 @@ public:
     }
 
     /**
-     * @brief Checks whether the status falls in the 2xx success range — the actual W zone.
-     * @warning Base impl aborts — mandatory override.
-     * @return true if the status is a success (2xx).
+     * @brief Whether the status is in the 2xx success range.
+     * @warning Base impl aborts; must be overridden.
+     * @return true for 2xx statuses.
      */
     [[nodiscard]] virtual bool is_success() const noexcept
     {
@@ -787,9 +762,9 @@ public:
     }
 
     /**
-     * @brief Checks whether the status falls in the 3xx redirection range.
-     * @warning Base impl aborts — mandatory override.
-     * @return true if the status is a redirection (3xx).
+     * @brief Whether the status is in the 3xx redirection range.
+     * @warning Base impl aborts; must be overridden.
+     * @return true for 3xx statuses.
      */
     [[nodiscard]] virtual bool is_redirection() const noexcept
     {
@@ -797,10 +772,9 @@ public:
     }
 
     /**
-     * @brief Checks whether the status falls in the 4xx client error range — the caller messed
-     * up, not the server.
-     * @warning Base impl aborts — mandatory override.
-     * @return true if the status is a client error (4xx).
+     * @brief Whether the status is in the 4xx range, i.e. the caller's fault.
+     * @warning Base impl aborts; must be overridden.
+     * @return true for 4xx statuses.
      */
     [[nodiscard]] virtual bool is_client_error() const noexcept
     {
@@ -808,10 +782,9 @@ public:
     }
 
     /**
-     * @brief Checks whether the status falls in the 5xx server error range — the server's the
-     * one that's cooked this time, not the caller.
-     * @warning Base impl aborts — mandatory override, last one in the class, you made it.
-     * @return true if the status is a server error (5xx).
+     * @brief Whether the status is in the 5xx range, i.e. the server's fault.
+     * @warning Base impl aborts; must be overridden.
+     * @return true for 5xx statuses.
      */
     [[nodiscard]] virtual bool is_server_error() const noexcept
     {

@@ -6,10 +6,7 @@ export namespace plugin {
 
 /**
  * @brief One loaded plugin in the process-wide register.
- *
- * `instance` is the type-erased plugin object created by the C ABI. Interface-specific
- * handles live in `interfaces`, keyed by capability bit, so one register can hold protocol,
- * serde, OTEL, and any future plugin kind without a per-interface registry.
+ * @note `instance` is the type-erased object; handles hide behind capability bits.
  */
 struct PluginEntry
 {
@@ -22,14 +19,12 @@ struct PluginEntry
 
 /**
  * @brief The one process-wide plugin register.
- *
- * No mutex: entries are written only during plugin startup/shutdown, before or after
- * request traffic. Reads happen while the entry set is stable. Do not load or unload plugins
- * while requests are being served.
+ * @warning No mutex: mutate only at startup or shutdown, never while serving requests.
  */
 class PluginRegister
 {
 public:
+    /** @brief Hands out the one register, created on first call. */
     static PluginRegister& instance()
     {
         static PluginRegister registry;
@@ -41,6 +36,7 @@ public:
     PluginRegister(PluginRegister&&) = delete;
     PluginRegister& operator=(PluginRegister&&) = delete;
 
+    /** @brief Adds or replaces a plugin entry by name. */
     void add(PluginEntry entry)
     {
         for (auto& existing: m_entries) {
@@ -52,6 +48,7 @@ public:
         m_entries.push_back(std::move(entry));
     }
 
+    /** @brief Drops the entry with this name, if any. */
     void remove(std::string_view name)
     {
         std::erase_if(
@@ -63,11 +60,13 @@ public:
         );
     }
 
+    /** @brief Wipes every entry; use at shutdown, not mid-request. */
     void clear() noexcept
     {
         m_entries.clear();
     }
 
+    /** @brief Points a capability bit at a plugin's interface handle. */
     void set_interface(std::string_view name, std::uint32_t capability, void* handle)
     {
         for (auto& entry: m_entries) {
@@ -83,11 +82,13 @@ public:
         m_entries.push_back(std::move(entry));
     }
 
+    /** @brief Read-only view of every registered plugin. */
     [[nodiscard]] std::span<const PluginEntry> entries() const noexcept
     {
         return m_entries;
     }
 
+    /** @brief Finds a plugin's raw instance by name. */
     [[nodiscard]] void* find(std::string_view name) const noexcept
     {
         for (const auto& entry: m_entries) {
@@ -98,6 +99,7 @@ public:
         return nullptr;
     }
 
+    /** @brief Finds the first interface handle for a capability. */
     [[nodiscard]] void* find_capability(std::uint32_t capability) const noexcept
     {
         for (const auto& entry: m_entries) {
@@ -108,6 +110,7 @@ public:
         return nullptr;
     }
 
+    /** @brief Collects every interface handle for a capability. */
     [[nodiscard]] std::vector<void*> all_with_capability(std::uint32_t capability) const
     {
         std::vector<void*> result;
@@ -120,6 +123,7 @@ public:
     }
 
 private:
+    /** @brief Private: this register is a singleton reached through `instance()`. */
     PluginRegister() = default;
 
     std::vector<PluginEntry> m_entries{};

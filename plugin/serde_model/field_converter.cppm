@@ -19,15 +19,11 @@ class TomlParser
 {
 public:
     /**
-     * @brief Populates every reflected field of `T` from a parsed TOML table — the
-     * recursive engine behind every ISerializable FieldConverter's `from_toml`. Forward-
-     * declared here so FieldConverter<ISerializable T> can call it
-     * before its actual definition (further down this file, after Serializable<T> is fully
-     * usable).
+     * @brief Fills every reflected field of `T` from a parsed TOML table.
+     * @note Declared here so `FieldConverter` can call it before its definition exists.
      * @tparam T the serializable type being populated.
-     * @param table the already-parsed TOML table to read fields from (second param is the
-     * output object, left unnamed here since this is just the declaration).
-     * @return success, or an error message the moment any field fails to extract.
+     * @param table the parsed TOML table to read fields from.
+     * @return success, or an error the moment a field fails to extract.
      */
     template<ISerializable T>
     static std::expected<void, std::string> from_toml_impl(const toml::table& table, T& object);
@@ -38,17 +34,13 @@ public:
 // qualified lookup (phase-1). Definition is in export namespace simdjson below.
 export namespace simdjson {
 /**
- * @brief Forward declaration of simdjson's ADL customization point for deserializing an
- * ISerializable T straight out of a simdjson value — this is a free function by contract
- * (simdjson's `tag_invoke` mechanism finds it via argument-dependent lookup, it cannot live
- * on a class), so it's the one deliberate exception to this codebase's no-free-functions
- * rule. Declared here so FieldConverter<ISerializable T>::from_simdjson can call it via
- * qualified lookup before its real definition further down.
- * @tparam V the simdjson value-like type being deserialized from.
+ * @brief ADL entry point deserializing an `ISerializable` `T` from a simdjson value.
+ * @note A free function by simdjson's contract, the one allowed exception to the rule.
+ * @tparam V the simdjson value-like type being read from.
  * @tparam T the serializable type being deserialized into.
- * @param val the simdjson value to read.
- * @param obj the object to populate, mutated in place.
- * @return a simdjson error_code — SUCCESS if every field decoded clean.
+ * @param json_value the simdjson value to read.
+ * @param object the object to populate in place.
+ * @return a simdjson error code, SUCCESS when every field decoded.
  */
 template<typename V, serde::ISerializable T>
 error_code tag_invoke(deserialize_tag tag, V& json_value, T& object);
@@ -65,12 +57,10 @@ public:
     using rfl_type = VT;
 
     /**
-     * @brief Reads a field's value straight out of a simdjson value via its generic
-     * `get(out)` — the fallback path for any VT simdjson natively knows how to extract
-     * (primitives, mostly), no per-type logic needed here.
+     * @brief Reads a field via simdjson's own generic `get(out)`.
      * @param json_value the simdjson value to read from.
-     * @param out the destination to write the decoded value into.
-     * @return a simdjson error_code — SUCCESS on a clean decode.
+     * @param out the destination for the decoded value.
+     * @return a simdjson error code, SUCCESS on a clean decode.
      */
     static simdjson::error_code from_simdjson(simdjson::ondemand::value& json_value, VT& out)
     {
@@ -78,12 +68,10 @@ public:
     }
 
     /**
-     * @brief Reads a field's value out of a TOML table by key, via toml++'s generic
-     * `value<VT>()`.
+     * @brief Reads a field from TOML via toml++'s generic `value<VT>()`.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @return the decoded value, or an error message if the field's missing or its TOML
-     * type doesn't convert to VT.
+     * @return the value, or an error if it is missing or has the wrong TOML type.
      */
     static std::expected<VT, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -99,17 +87,21 @@ public:
         return *toml_value;
     }
 
-    /// @brief Converts VT to its rfl-facing representation — identity for the generic case.
-    /// @param value the value to convert.
-    /// @return `value`, unchanged (rfl_type == VT here).
+    /**
+     * @brief Converts `VT` to its rfl form; identity for the generic case.
+     * @param value the value to convert.
+     * @return `value`, unchanged.
+     */
     static rfl_type to_rfl(const VT& value)
     {
         return value;
     }
 
-    /// @brief Converts an rfl-facing value back to VT — identity for the generic case.
-    /// @param value the rfl-side value to convert.
-    /// @return `value`, unchanged.
+    /**
+     * @brief Converts an rfl value back to `VT`; identity for the generic case.
+     * @param value the rfl-side value to convert.
+     * @return `value`, unchanged.
+     */
     static VT from_rfl(const rfl_type& value)
     {
         return value;
@@ -125,15 +117,11 @@ public:
     using rfl_type = std::uint32_t;
 
     /**
-     * @brief Reads a uint32 field by first pulling a uint64 out of simdjson (its native
-     * integer width) then narrowing — simdjson has no direct `get_uint32`, so this is the
-     * required detour.
+     * @brief Converts a uint32 by way of uint64, simdjson's native integer width.
+     * @warning The narrowing cast is silent: values above `UINT32_MAX` truncate without error.
      * @param json_value the simdjson value to read from.
-     * @param out the destination to write the decoded value into.
-     * @warning The narrowing `static_cast<std::uint32_t>` is silent — a JSON value between
-     * `UINT32_MAX` and `UINT64_MAX` truncates with no error, no cap. Only safe if the wire
-     * format is trusted to actually fit in 32 bits.
-     * @return a simdjson error_code — SUCCESS on a clean decode.
+     * @param out the destination for the decoded value.
+     * @return a simdjson error code, SUCCESS on a clean decode.
      */
     static simdjson::error_code
     from_simdjson(simdjson::ondemand::value& json_value, std::uint32_t& out)
@@ -149,13 +137,11 @@ public:
     }
 
     /**
-     * @brief Reads a uint32 field out of a TOML table — toml++ only has signed integer
-     * value types, so this goes through `int64_t` first, same detour as the simdjson path.
+     * @brief Reads a uint32 from TOML via `int64_t`, toml++'s only integer type.
+     * @warning Same silent narrowing as `from_simdjson`: no range check before the cast.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @warning Same silent-narrowing footgun as `from_simdjson` — no range check before the
-     * `static_cast`.
-     * @return the decoded value, or an error message if the field's missing.
+     * @return the value, or an error if the field is missing.
      */
     static std::expected<std::uint32_t, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -170,17 +156,21 @@ public:
         return static_cast<std::uint32_t>(*toml_value);
     }
 
-    /// @brief Converts a uint32 to its rfl-facing representation — identity here.
-    /// @param value the value to convert.
-    /// @return `value`, unchanged.
+    /**
+     * @brief Converts a uint32 to its rfl form; identity here.
+     * @param value the value to convert.
+     * @return `value`, unchanged.
+     */
     static std::uint32_t to_rfl(std::uint32_t value)
     {
         return value;
     }
 
-    /// @brief Converts an rfl-facing uint32 back — identity here.
-    /// @param value the rfl-side value to convert.
-    /// @return `value`, unchanged.
+    /**
+     * @brief Converts an rfl uint32 back; identity here.
+     * @param value the rfl-side value to convert.
+     * @return `value`, unchanged.
+     */
     static std::uint32_t from_rfl(std::uint32_t value)
     {
         return value;
@@ -190,9 +180,8 @@ public:
 // ─── Enum types ───────────────────────────────────────────────────────────────
 
 /**
- * @brief FieldConverter specialization for every enum type — round-trips enums as their
- * name string (via rfl::string_to_enum), never their underlying integer value.
- * @tparam E the enum type being converted; constrained to `std::is_enum_v<E>`.
+ * @brief Converter for every enum, round-tripping names rather than integers.
+ * @tparam E the enum type; constrained to `std::is_enum_v<E>`.
  */
 template<typename E>
     requires std::is_enum_v<E>
@@ -202,17 +191,11 @@ public:
     using rfl_type = E;
 
     /**
-     * @brief Reads an enum field from a JSON string, mapping it back via
-     * `rfl::string_to_enum` — enums always round-trip as their name, not their underlying
-     * integer value, so `"Active"` not `1`.
-     * @param json_value the simdjson value to read from — must hold a JSON string.
-     * @param out the destination to write the decoded enum into.
-     * @warning A string that doesn't name any enumerator maps to `INCORRECT_TYPE`, not a
-     * more specific "unknown enum value" error — same generic error code you'd get from a
-     * genuinely wrong JSON type. Debugging a stale/renamed enumerator looks identical to a
-     * type mismatch, no cap.
-     * @return a simdjson error_code — SUCCESS on a clean decode, INCORRECT_TYPE if the
-     * string doesn't name a valid enumerator.
+     * @brief Reads an enum from a JSON string by enumerator name.
+     * @warning An unknown name maps to `INCORRECT_TYPE`, same code as a type mismatch.
+     * @param json_value the simdjson value to read; must hold a JSON string.
+     * @param out the destination for the decoded enum.
+     * @return a simdjson error code, SUCCESS on a clean decode.
      */
     static simdjson::error_code from_simdjson(simdjson::ondemand::value& json_value, E& out)
     {
@@ -232,13 +215,10 @@ public:
     }
 
     /**
-     * @brief Reads an enum field from a TOML string, same name-based mapping as
-     * `from_simdjson`.
+     * @brief Reads an enum from a TOML string by enumerator name.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @return the decoded enum, or an error message if the field's missing or its string
-     * doesn't name a valid enumerator (this path, unlike simdjson's, actually names the bad
-     * value in the error).
+     * @return the enum, or an error naming a missing field or unknown enumerator.
      */
     static std::expected<E, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -259,18 +239,21 @@ public:
         return *result;
     }
 
-    /// @brief Converts an enum to its rfl-facing representation — identity here (rfl handles
-    /// the string mapping internally via its own Reflector).
-    /// @param value the value to convert.
-    /// @return `value`, unchanged.
+    /**
+     * @brief Converts an enum to its rfl form; identity, rfl maps the name itself.
+     * @param value the value to convert.
+     * @return `value`, unchanged.
+     */
     static E to_rfl(const E& value)
     {
         return value;
     }
 
-    /// @brief Converts an rfl-facing enum back — identity here.
-    /// @param value the rfl-side value to convert.
-    /// @return `value`, unchanged.
+    /**
+     * @brief Converts an rfl enum back; identity here.
+     * @param value the rfl-side value to convert.
+     * @return `value`, unchanged.
+     */
     static E from_rfl(const E& value)
     {
         return value;
@@ -286,11 +269,10 @@ public:
     using rfl_type = std::string;
 
     /**
-     * @brief Reads a UUID field from a JSON string via `uuids::uuid::from_string`.
-     * @param json_value the simdjson value to read from — must hold a JSON string.
-     * @param out the destination to write the decoded UUID into.
-     * @return a simdjson error_code — SUCCESS on a clean decode, INCORRECT_TYPE if the
-     * string isn't a parseable UUID.
+     * @brief Reads a UUID from a JSON string via `uuids::uuid::from_string`.
+     * @param json_value the simdjson value to read; must hold a JSON string.
+     * @param out the destination for the decoded UUID.
+     * @return a simdjson error code, INCORRECT_TYPE when the string is not a UUID.
      */
     static simdjson::error_code
     from_simdjson(simdjson::ondemand::value& json_value, uuids::uuid& out)
@@ -310,12 +292,10 @@ public:
     }
 
     /**
-     * @brief Reads a UUID field from a TOML string, same parse-and-validate motion as
-     * `from_simdjson`.
+     * @brief Reads a UUID from a TOML string.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @return the decoded UUID, or an error message if the field's missing or its string
-     * isn't a parseable UUID.
+     * @return the UUID, or an error if the field is missing or unparseable.
      */
     static std::expected<uuids::uuid, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -334,22 +314,21 @@ public:
         return *id;
     }
 
-    /// @brief Converts a UUID to its rfl-facing representation — a plain string here.
-    /// @param value the UUID to convert.
-    /// @return the UUID's canonical string form.
+    /**
+     * @brief Converts a UUID to its canonical string form.
+     * @param value the UUID to convert.
+     * @return the canonical string.
+     */
     static std::string to_rfl(const uuids::uuid& value)
     {
         return uuids::to_string(value);
     }
 
     /**
-     * @brief Converts an rfl-facing string back to a UUID.
+     * @brief Converts an rfl string back to a UUID.
+     * @warning An invalid string degrades to a nil UUID instead of erroring.
      * @param str the string to parse.
-     * @warning If `str` isn't a valid UUID, this silently falls back to a zero-valued
-     * `uuids::uuid{}` instead of erroring — a corrupted rfl round-trip degrades quietly into
-     * a nil UUID rather than a caught failure. Kinda cooked if that nil UUID then gets used
-     * as a real primary key downstream.
-     * @return the parsed UUID, or a default-constructed (nil) UUID if `str` is invalid.
+     * @return the parsed UUID, or a nil UUID when parsing fails.
      */
     static uuids::uuid from_rfl(const std::string& str)
     {
@@ -366,12 +345,10 @@ public:
     using rfl_type = std::optional<std::string>;
 
     /**
-     * @brief Reads an optional UUID field — a JSON `null` maps to `nullopt`, anything else
-     * must be a parseable UUID string.
+     * @brief Reads an optional UUID; JSON `null` becomes `nullopt`.
      * @param json_value the simdjson value to read from.
-     * @param out the destination to write the decoded value into.
-     * @return a simdjson error_code — SUCCESS whether `out` ends up set or `nullopt`,
-     * INCORRECT_TYPE if a non-null value isn't a parseable UUID.
+     * @param out the destination for the decoded value.
+     * @return a simdjson error code, INCORRECT_TYPE for a non-UUID string.
      */
     static simdjson::error_code
     from_simdjson(simdjson::ondemand::value& json_value, std::optional<uuids::uuid>& out)
@@ -395,14 +372,11 @@ public:
     }
 
     /**
-     * @brief Reads an optional UUID field from TOML.
+     * @brief Reads an optional UUID from TOML.
+     * @note A missing field is `nullopt`; a present but unparseable string is an error.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @note Unlike the non-optional UUID's `from_toml`, a missing field here is not an
-     * error — it's treated the same as an absent value and maps to `nullopt`. Only an
-     * invalid (present but unparseable) UUID string produces an error.
-     * @return the decoded optional UUID, or an error message if the field's present but
-     * isn't a parseable UUID.
+     * @return the value, or an error for an invalid UUID string.
      */
     static std::expected<std::optional<uuids::uuid>, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -422,9 +396,11 @@ public:
         return *id;
     }
 
-    /// @brief Converts an optional UUID to its rfl-facing optional-string representation.
-    /// @param value the optional UUID to convert.
-    /// @return `nullopt` if `value` is empty, else its canonical string form.
+    /**
+     * @brief Converts an optional UUID to an optional string.
+     * @param value the optional UUID to convert.
+     * @return `nullopt` if empty, else its canonical string form.
+     */
     static rfl_type to_rfl(const std::optional<uuids::uuid>& value)
     {
         // No value, no string — everything else delegates to the canonical stringify.
@@ -435,13 +411,10 @@ public:
     }
 
     /**
-     * @brief Converts an rfl-facing optional string back to an optional UUID.
+     * @brief Converts an optional string back to an optional UUID.
+     * @warning Same nil-UUID fallback as the non-optional version: bad input fails silently.
      * @param str the optional string to parse.
-     * @warning Same silent-fallback footgun as the non-optional `from_rfl` — an invalid
-     * (non-empty but unparseable) string doesn't propagate an error, it degrades to a
-     * present-but-nil `uuids::uuid{}` instead of `nullopt` or a thrown error.
-     * @return `nullopt` if `str` is empty, else the parsed UUID (or a nil UUID if parsing
-     * fails).
+     * @return `nullopt` when empty, else the parsed UUID or a nil one.
      */
     static std::optional<uuids::uuid> from_rfl(const rfl_type& str)
     {
@@ -466,10 +439,10 @@ public:
     using rfl_type = std::int64_t;
 
     /**
-     * @brief Reads a time_point field as a millisecond-since-epoch integer.
-     * @param json_value the simdjson value to read from — must hold a JSON integer.
-     * @param out the destination to write the decoded time_point into.
-     * @return a simdjson error_code — SUCCESS on a clean decode.
+     * @brief Reads a time_point as milliseconds since the epoch.
+     * @param json_value the simdjson value to read; must hold a JSON integer.
+     * @param out the destination for the decoded time_point.
+     * @return a simdjson error code, SUCCESS on a clean decode.
      */
     static simdjson::error_code from_simdjson(simdjson::ondemand::value& json_value, TP& out)
     {
@@ -484,11 +457,11 @@ public:
     }
 
     /**
-     * @brief Reads a time_point field from TOML as a millisecond-since-epoch integer — note
-     * this is NOT toml++'s native `toml::date_time` type, it's a plain int64 by convention.
+     * @brief Reads a time_point from TOML as an int64 millisecond count.
+     * @note Not toml++'s native `toml::date_time`; a plain int64 by convention.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @return the decoded time_point, or an error message if the field's missing.
+     * @return the time_point, or an error if the field is missing.
      */
     static std::expected<TP, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -502,18 +475,22 @@ public:
         return TP{std::chrono::milliseconds{*milliseconds}};
     }
 
-    /// @brief Converts a time_point to milliseconds-since-epoch for the rfl-facing side.
-    /// @param value the time_point to convert.
-    /// @return `value`'s epoch offset, truncated to whole milliseconds.
+    /**
+     * @brief Converts a time_point to a millisecond count.
+     * @param value the time_point to convert.
+     * @return the epoch offset in whole milliseconds.
+     */
     static std::int64_t to_rfl(const TP& value)
     {
         return std::chrono::duration_cast<std::chrono::milliseconds>(value.time_since_epoch())
             .count();
     }
 
-    /// @brief Converts an rfl-facing millisecond count back to a time_point.
-    /// @param milliseconds the epoch offset in milliseconds.
-    /// @return the reconstructed time_point.
+    /**
+     * @brief Converts a millisecond count back to a time_point.
+     * @param milliseconds the epoch offset in milliseconds.
+     * @return the reconstructed time_point.
+     */
     static TP from_rfl(std::int64_t milliseconds)
     {
         return TP{std::chrono::milliseconds{milliseconds}};
@@ -529,11 +506,10 @@ public:
     using rfl_type = std::optional<std::int64_t>;
 
     /**
-     * @brief Reads an optional time_point field — a JSON `null` maps to `nullopt`, anything
-     * else must be a millisecond-since-epoch integer.
+     * @brief Reads an optional time_point; JSON `null` becomes `nullopt`.
      * @param json_value the simdjson value to read from.
-     * @param out the destination to write the decoded value into.
-     * @return a simdjson error_code — SUCCESS whether `out` ends up set or `nullopt`.
+     * @param out the destination for the decoded value.
+     * @return a simdjson error code, SUCCESS whether set or empty.
      */
     static simdjson::error_code
     from_simdjson(simdjson::ondemand::value& json_value, std::optional<TP>& out)
@@ -553,12 +529,11 @@ public:
     }
 
     /**
-     * @brief Reads an optional time_point field from TOML.
+     * @brief Reads an optional time_point from TOML.
+     * @note A missing field is `nullopt`, unlike the non-optional converter.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @note A missing field maps to `nullopt` here — no error, unlike the non-optional TP's
-     * `from_toml` which treats a missing field as a hard failure.
-     * @return the decoded optional time_point; `nullopt` if the field's absent.
+     * @return the value, or `nullopt` when the field is absent.
      */
     static std::expected<std::optional<TP>, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -573,9 +548,11 @@ public:
         return TP{std::chrono::milliseconds{*milliseconds}};
     }
 
-    /// @brief Converts an optional time_point to an optional millisecond count.
-    /// @param value the optional time_point to convert.
-    /// @return `nullopt` if `value` is empty, else its epoch offset in whole milliseconds.
+    /**
+     * @brief Converts an optional time_point to an optional millisecond count.
+     * @param value the optional time_point to convert.
+     * @return `nullopt` if empty, else its epoch offset in whole milliseconds.
+     */
     static rfl_type to_rfl(const std::optional<TP>& value)
     {
         // Empty stays empty; otherwise reduce to whole milliseconds since epoch.
@@ -586,10 +563,11 @@ public:
             .count();
     }
 
-    /// @brief Converts an rfl-facing optional millisecond count back to an optional
-    /// time_point.
-    /// @param milliseconds the optional epoch offset in milliseconds.
-    /// @return `nullopt` if `milliseconds` is empty, else the reconstructed time_point.
+    /**
+     * @brief Converts an optional millisecond count back to an optional time_point.
+     * @param milliseconds the optional epoch offset in milliseconds.
+     * @return `nullopt` if empty, else the reconstructed time_point.
+     */
     static std::optional<TP> from_rfl(const rfl_type& milliseconds)
     {
         // Mirror to_rfl's empty check, then rebuild the time_point from the raw count.
@@ -609,12 +587,10 @@ public:
     using rfl_type = std::vector<std::string>;
 
     /**
-     * @brief Reads a string-array field, one element at a time — every element must itself
-     * be a JSON string, mixed-type arrays bail on the first mismatch.
-     * @param json_value the simdjson value to read from — must hold a JSON array.
-     * @param out the destination vector, appended to (not cleared first).
-     * @return a simdjson error_code — SUCCESS on a clean decode, propagates the first
-     * element-level error otherwise.
+     * @brief Reads a string array, refusing any non-string element.
+     * @param json_value the simdjson value to read; must hold a JSON array.
+     * @param out the destination vector, appended to and not cleared first.
+     * @return a simdjson error code, propagating the first element error.
      */
     static simdjson::error_code
     from_simdjson(simdjson::ondemand::value& json_value, std::vector<std::string>& out)
@@ -640,15 +616,11 @@ public:
     }
 
     /**
-     * @brief Reads a string-array field from TOML.
+     * @brief Reads a string array from a TOML array.
+     * @note A missing array yields an empty vector; a non-string element is an error.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @note A missing field (no such array at all) quietly resolves to an empty vector, no
-     * error — different from a present-but-wrong-typed element, which does error. Lowkey
-     * inconsistent with most of this file's other `from_toml`s that treat a missing field as
-     * a hard failure.
-     * @return the decoded elements in order, or an error message the moment any element
-     * isn't a TOML string.
+     * @return the elements in order, or the first element error.
      */
     static std::expected<std::vector<std::string>, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -673,17 +645,21 @@ public:
         return result;
     }
 
-    /// @brief Converts a string vector to its rfl-facing representation — identity here.
-    /// @param value the vector to convert.
-    /// @return `value`, unchanged.
+    /**
+     * @brief Converts a string vector to its rfl form; identity here.
+     * @param value the vector to convert.
+     * @return `value`, unchanged.
+     */
     static rfl_type to_rfl(const std::vector<std::string>& value)
     {
         return value;
     }
 
-    /// @brief Converts an rfl-facing string vector back — identity here.
-    /// @param value the rfl-side vector to convert.
-    /// @return `value`, unchanged.
+    /**
+     * @brief Converts an rfl string vector back; identity here.
+     * @param value the rfl-side vector to convert.
+     * @return `value`, unchanged.
+     */
     static std::vector<std::string> from_rfl(const rfl_type& value)
     {
         return value;
@@ -699,11 +675,10 @@ public:
     using rfl_type = std::optional<std::string>;
 
     /**
-     * @brief Reads an optional string field — a JSON `null` maps to `nullopt`.
+     * @brief Reads an optional string; JSON `null` becomes `nullopt`.
      * @param json_value the simdjson value to read from.
-     * @param out the destination to write the decoded value into.
-     * @return a simdjson error_code — SUCCESS whether `out` ends up set or `nullopt`,
-     * propagates the underlying error if a non-null value isn't a JSON string.
+     * @param out the destination for the decoded value.
+     * @return a simdjson error code, propagating a non-string value's error.
      */
     static simdjson::error_code
     from_simdjson(simdjson::ondemand::value& json_value, std::optional<std::string>& out)
@@ -723,11 +698,11 @@ public:
     }
 
     /**
-     * @brief Reads an optional string field from TOML — a missing field or a wrong-typed
-     * value both quietly resolve to `nullopt`, no distinction between the two, bet.
+     * @brief Reads an optional string from TOML.
+     * @note A missing key and a wrong-typed value both collapse to `nullopt`.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @return the decoded optional string; `nullopt` if absent or not a TOML string.
+     * @return the value, or `nullopt` when absent or not a TOML string.
      */
     static std::expected<std::optional<std::string>, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -742,17 +717,21 @@ public:
         return *string_value;
     }
 
-    /// @brief Converts an optional string to its rfl-facing representation — identity here.
-    /// @param value the optional string to convert.
-    /// @return `value`, unchanged.
+    /**
+     * @brief Converts an optional string to its rfl form; identity here.
+     * @param value the optional string to convert.
+     * @return `value`, unchanged.
+     */
     static rfl_type to_rfl(const std::optional<std::string>& value)
     {
         return value;
     }
 
-    /// @brief Converts an rfl-facing optional string back — identity here.
-    /// @param value the rfl-side optional string to convert.
-    /// @return `value`, unchanged.
+    /**
+     * @brief Converts an rfl optional string back; identity here.
+     * @param value the rfl-side optional string to convert.
+     * @return `value`, unchanged.
+     */
     static std::optional<std::string> from_rfl(const rfl_type& value)
     {
         return value;
@@ -768,12 +747,10 @@ public:
     using rfl_type = std::map<std::string, std::string>;
 
     /**
-     * @brief Reads a string-to-string map field from a JSON object — every key becomes a
-     * map key, every value must itself be a JSON string.
-     * @param json_value the simdjson value to read from — must hold a JSON object.
-     * @param out the destination map, populated via `emplace` (not cleared first).
-     * @return a simdjson error_code — SUCCESS on a clean decode, propagates the first
-     * key/value-level error otherwise.
+     * @brief Reads a string-to-string map from a JSON object.
+     * @param json_value the simdjson value to read; must hold a JSON object.
+     * @param out the destination map, populated without being cleared first.
+     * @return a simdjson error code, propagating the first key or value error.
      */
     static simdjson::error_code from_simdjson(
         simdjson::ondemand::value& json_value,
@@ -801,13 +778,11 @@ public:
     }
 
     /**
-     * @brief Reads a string-to-string map field from a TOML sub-table.
+     * @brief Reads a string-to-string map from a TOML sub-table.
+     * @note A missing sub-table yields an empty map; a non-string value is an error.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @note A missing sub-table quietly resolves to an empty map, no error — same
-     * missing-is-empty convention as the vector<string> specialization above.
-     * @return the decoded map, or an error message the moment any value isn't a TOML
-     * string.
+     * @return the map, or the first non-string value error.
      */
     static std::expected<std::unordered_map<std::string, std::string>, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -832,11 +807,9 @@ public:
     }
 
     /**
-     * @brief Converts an unordered_map to its rfl-facing representation — an ordered
-     * `std::map`, since rfl (and most wire formats downstream) wants deterministic key
-     * ordering, unlike `unordered_map`'s bucket-order iteration.
+     * @brief Converts to an ordered `std::map`, since rfl wants deterministic key order.
      * @param value the unordered_map to convert.
-     * @return an ordered `std::map` with the same key/value pairs.
+     * @return an ordered map with the same key/value pairs.
      */
     static rfl_type to_rfl(const std::unordered_map<std::string, std::string>& value)
     {
@@ -844,9 +817,9 @@ public:
     }
 
     /**
-     * @brief Converts an rfl-facing ordered map back to an unordered_map.
+     * @brief Converts an ordered map back to an `unordered_map`.
      * @param map the ordered map to convert.
-     * @return an `unordered_map` with the same key/value pairs, order no longer guaranteed.
+     * @return the same pairs, order no longer guaranteed.
      */
     static std::unordered_map<std::string, std::string> from_rfl(const rfl_type& map)
     {

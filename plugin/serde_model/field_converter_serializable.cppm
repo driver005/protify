@@ -19,11 +19,9 @@ export namespace serde {
 // ─── ISerializable FieldConverter specializations ────────────────────────────
 
 /**
- * @brief FieldConverter specialization for nested ISerializable types — recursion point for
- * object-in-object fields. `rfl_type` here isn't a primitive, it's the whole NamedTuple
- * shape `build_named_tuple` produces for `VT`, since a nested object still needs to be
- * reflected all the way down for rfl's own machinery to handle it.
- * @tparam VT the nested serializable type being converted; constrained to `ISerializable`.
+ * @brief Converter for nested `ISerializable` types, recursing object in object.
+ * @note `rfl_type` is the full NamedTuple shape, not a primitive.
+ * @tparam VT the nested serializable type; constrained to `ISerializable`.
  */
 template<typename VT>
     requires ISerializable<VT>
@@ -34,12 +32,10 @@ public:
         decltype(NamedTupleBridge::build(std::declval<const VT&>(), Serializable<VT>::fields()));
 
     /**
-     * @brief Reads a nested-object field by delegating straight to `VT`'s own
-     * `simdjson::tag_invoke` overload — this is the recursive step, one object deep per
-     * call.
-     * @param json_value the simdjson value to read from — must hold a JSON object.
-     * @param out the destination to write the decoded nested object into.
-     * @return a simdjson error_code — SUCCESS on a clean decode.
+     * @brief Reads a nested object by delegating to `VT`'s own `tag_invoke`.
+     * @param json_value the simdjson value to read; must hold a JSON object.
+     * @param out the destination for the decoded nested object.
+     * @return a simdjson error code, SUCCESS on a clean decode.
      */
     static simdjson::error_code from_simdjson(simdjson::ondemand::value& json_value, VT& out)
     {
@@ -47,12 +43,10 @@ public:
     }
 
     /**
-     * @brief Reads a nested-object field from a TOML sub-table, delegating to
-     * TomlParser::from_toml_impl — the TOML-side recursive step.
+     * @brief Reads a nested object from a TOML sub-table.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @return the decoded nested object, or an error message if the field isn't a TOML
-     * table or any of its own fields fail to extract.
+     * @return the decoded object, or an error if the field is not a table or a field fails.
      */
     static std::expected<VT, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -71,17 +65,21 @@ public:
         return result;
     }
 
-    /// @brief Converts a nested object to its full NamedTuple rfl representation.
-    /// @param value the nested object to convert.
-    /// @return the NamedTuple built from `value`'s reflected fields.
+    /**
+     * @brief Converts a nested object to its full NamedTuple representation.
+     * @param value the nested object to convert.
+     * @return the NamedTuple built from `value`'s fields.
+     */
     static rfl_type to_rfl(const VT& value)
     {
         return NamedTupleBridge::build(value, Serializable<VT>::fields());
     }
 
-    /// @brief Converts an rfl-facing NamedTuple back into a nested object.
-    /// @param named_tuple the NamedTuple to read field values from.
-    /// @return the reconstructed nested object.
+    /**
+     * @brief Converts a NamedTuple back into a nested object.
+     * @param named_tuple the NamedTuple to read field values from.
+     * @return the reconstructed nested object.
+     */
     static VT from_rfl(const rfl_type& named_tuple)
     {
         // Build a fresh default VT, then populate it field-by-field from the tuple.
@@ -92,10 +90,8 @@ public:
 };
 
 /**
- * @brief FieldConverter specialization for an optional nested ISerializable object — layers
- * null-handling on top of the plain-VT specialization above, delegating the actual
- * object-decoding work to it.
- * @tparam VT the nested serializable type being converted; constrained to `ISerializable`.
+ * @brief Converter for an optional nested object; layers null handling on top.
+ * @tparam VT the nested serializable type; constrained to `ISerializable`.
  */
 template<typename VT>
     requires ISerializable<VT>
@@ -106,11 +102,10 @@ public:
     using rfl_type = std::optional<InnerRfl>;
 
     /**
-     * @brief Reads an optional nested-object field — a JSON `null` maps to `nullopt`,
-     * anything else delegates to `FieldConverter<VT>::from_simdjson`.
+     * @brief Reads an optional nested object; JSON `null` becomes `nullopt`.
      * @param json_value the simdjson value to read from.
-     * @param out the destination to write the decoded value into.
-     * @return a simdjson error_code — SUCCESS whether `out` ends up set or `nullopt`.
+     * @param out the destination for the decoded value.
+     * @return a simdjson error code, SUCCESS whether `out` ends up set or empty.
      */
     static simdjson::error_code
     from_simdjson(simdjson::ondemand::value& json_value, std::optional<VT>& out)
@@ -130,13 +125,11 @@ public:
     }
 
     /**
-     * @brief Reads an optional nested-object field from TOML.
+     * @brief Reads an optional nested object from TOML.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @note A missing sub-table maps to `nullopt`, no error — but a present sub-table that
-     * fails its own field extraction still propagates that error, same asymmetry pattern as
-     * the other optional-of-X specializations in this file.
-     * @return the decoded optional nested object; `nullopt` if the field's absent.
+     * @note A missing sub-table is `nullopt`; a present but broken one still errors.
+     * @return the decoded value, or `nullopt` when the field is absent.
      */
     static std::expected<std::optional<VT>, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -156,9 +149,11 @@ public:
         return result;
     }
 
-    /// @brief Converts an optional nested object to its optional-NamedTuple rfl form.
-    /// @param value the optional nested object to convert.
-    /// @return `nullopt` if `value` is empty, else its NamedTuple representation.
+    /**
+     * @brief Converts an optional nested object to its optional NamedTuple form.
+     * @param value the optional nested object to convert.
+     * @return `nullopt` if `value` is empty, else its NamedTuple representation.
+     */
     static rfl_type to_rfl(const std::optional<VT>& value)
     {
         // Empty stays empty, otherwise delegate to the plain-VT converter.
@@ -168,10 +163,11 @@ public:
         return FieldConverter<VT>::to_rfl(*value);
     }
 
-    /// @brief Converts an rfl-facing optional NamedTuple back into an optional nested
-    /// object.
-    /// @param named_tuple the optional NamedTuple to read field values from.
-    /// @return `nullopt` if `named_tuple` is empty, else the reconstructed nested object.
+    /**
+     * @brief Converts an optional NamedTuple back into an optional nested object.
+     * @param named_tuple the optional NamedTuple to read field values from.
+     * @return `nullopt` if empty, else the reconstructed nested object.
+     */
     static std::optional<VT> from_rfl(const rfl_type& named_tuple)
     {
         // Same empty-stays-empty motion in reverse.
@@ -183,9 +179,8 @@ public:
 };
 
 /**
- * @brief FieldConverter specialization for a vector of nested ISerializable objects —
- * decodes/encodes element by element, delegating each one to the plain-VT specialization.
- * @tparam VT the nested serializable element type; constrained to `ISerializable`.
+ * @brief Converter for a vector of nested objects, decoding element by element.
+ * @tparam VT the nested element type; constrained to `ISerializable`.
  */
 template<typename VT>
     requires ISerializable<VT>
@@ -196,12 +191,10 @@ public:
     using rfl_type = std::vector<InnerRfl>;
 
     /**
-     * @brief Reads a vector-of-nested-objects field, decoding each array element via
-     * `FieldConverter<VT>::from_simdjson`.
-     * @param json_value the simdjson value to read from — must hold a JSON array.
-     * @param out the destination vector, appended to via `push_back` (not cleared first).
-     * @return a simdjson error_code — SUCCESS on a clean decode, propagates the first
-     * element-level error otherwise.
+     * @brief Reads a vector field, decoding every array element as a nested object.
+     * @param json_value the simdjson value to read; must hold a JSON array.
+     * @param out the destination vector, appended to and not cleared first.
+     * @return a simdjson error code, propagating the first element-level error.
      */
     static simdjson::error_code
     from_simdjson(simdjson::ondemand::value& json_value, std::vector<VT>& out)
@@ -227,13 +220,11 @@ public:
     }
 
     /**
-     * @brief Reads a vector-of-nested-objects field from a TOML array of tables.
+     * @brief Reads a vector field from a TOML array of tables.
      * @param table the TOML table to read from.
      * @param field_name the key to look up.
-     * @note A missing array resolves to an empty vector, no error — but every present
-     * element must be a TOML table, no exceptions, that part does error hard.
-     * @return the decoded elements in order, or an error message the moment any element
-     * isn't a TOML table or fails its own field extraction.
+     * @note A missing array yields an empty vector; a non-table element is an error.
+     * @return the elements in order, or the first element error encountered.
      */
     static std::expected<std::vector<VT>, std::string>
     from_toml(const toml::table& table, std::string_view field_name)
@@ -264,9 +255,11 @@ public:
         return result;
     }
 
-    /// @brief Converts a vector of nested objects to a vector of their NamedTuple forms.
-    /// @param value the vector of nested objects to convert.
-    /// @return a vector with one NamedTuple per element, same order.
+    /**
+     * @brief Converts a vector of nested objects to a vector of NamedTuple forms.
+     * @param value the vector of nested objects to convert.
+     * @return one NamedTuple per element, in the same order.
+     */
     static rfl_type to_rfl(const std::vector<VT>& value)
     {
         // Reserve up front, then convert each element via the plain-VT converter.
@@ -278,9 +271,11 @@ public:
         return result;
     }
 
-    /// @brief Converts an rfl-facing vector of NamedTuples back into nested objects.
-    /// @param named_tuple the vector of NamedTuples to convert.
-    /// @return a vector with one reconstructed object per NamedTuple, same order.
+    /**
+     * @brief Converts a vector of NamedTuples back into nested objects.
+     * @param named_tuple the vector of NamedTuples to convert.
+     * @return one reconstructed object per element, in the same order.
+     */
     static std::vector<VT> from_rfl(const rfl_type& named_tuple)
     {
         // Same reserve-then-convert motion, in reverse.

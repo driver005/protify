@@ -9,7 +9,7 @@ import :serde_facade;
 
 export namespace error {
 
-/** @brief Typed operation error. Serializes to {"error":KIND,"message":TEXT}. */
+/** @brief Typed operation error; serializes to `{"error":KIND,"message":TEXT}`. */
 class AppError
 {
 public:
@@ -67,7 +67,7 @@ public:
     std::string message{};
 };
 
-/** @brief Builds AppError instances without static helpers. */
+/** @brief Builds `AppError` instances as a stateless functor. */
 class AppErrorBuilder
 {
 public:

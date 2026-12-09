@@ -11,8 +11,7 @@ class HeaderField
 {
 public:
     /**
-     * @brief Default ctor — empty name, empty value. Blank slate, nothing loaded in yet, just
-     * vibes and zeroed-out members.
+     * @brief Default ctor: empty name, empty value, maximum potential.
      */
     HeaderField() :
         m_name{}
@@ -20,9 +19,7 @@ public:
     }
 
     /**
-     * @brief Builds a static-flavored header field from a known `Token` — only exists when
-     * `IsStatic` is true, so you're locked into an interned token instead of a free-string
-     * name. That's the whole trade-off of this branch.
+     * @brief Builds a static field from an interned token; the name is fixed for good.
      * @param name_token the interned header name token.
      * @param value the header value.
      */
@@ -35,12 +32,10 @@ public:
     }
 
     /**
-     * @brief Builds a dynamic header field with an arbitrary string name — only exists when
-     * `IsStatic` is false, opposite trade-off from the `Token` ctor above.
-     * @param name the header name. Can't be empty or this throws, no exceptions to that rule.
+     * @brief Builds a dynamic field from a free-form string name.
+     * @param name the header name; must not be empty.
      * @param value the header value.
-     * @throws std::runtime_error if `name` is empty — no nameless headers allowed, that's
-     * straight cooked and gets rejected on sight.
+     * @throws std::runtime_error if `name` is empty.
      */
     HeaderField(std::string_view name, std::string_view value)
         requires(!IsStatic)
@@ -55,9 +50,8 @@ public:
 
     // Accessors
     /**
-     * @brief Grabs the header name, either the `Token` (static flavor) or `std::string`
-     * (dynamic flavor) depending on `IsStatic` — whichever one this instantiation locked in.
-     * @return the stored name, whatever type it happens to be for this instantiation.
+     * @brief Returns the stored name: a `Token` when static, a `std::string` when dynamic.
+     * @return the name in whichever type this instantiation stores.
      */
     [[nodiscard]] const auto& get_name() const noexcept
     {
@@ -65,8 +59,8 @@ public:
     }
 
     /**
-     * @brief Grabs the header value, no funny business, straight from storage.
-     * @return the stored value string.
+     * @brief Returns the stored value.
+     * @return the value string.
      */
     [[nodiscard]] const std::string& get_value() const noexcept
     {
@@ -75,10 +69,8 @@ public:
 
     // Logic for name size
     /**
-     * @brief Estimates how many bytes this field costs to keep around — name cost plus value
-     * size plus a flat overhead per entry (this is for cache/table sizing math, not the actual
-     * wire size, don't confuse the two).
-     * @return the estimated byte footprint of this field.
+     * @brief Estimates resident bytes for cache sizing, not wire size.
+     * @return name cost, value size, and per-entry overhead.
      */
     [[nodiscard]] std::size_t size() const noexcept
     {
@@ -92,8 +84,8 @@ public:
     }
 
     /**
-     * @brief Checks if the value's blank, quick vibe check before you go using it.
-     * @return true if the value is empty, false if there's something actually in there.
+     * @brief Whether the value is empty.
+     * @return true if nothing is stored in the value.
      */
     [[nodiscard]] bool is_empty() const noexcept
     {
@@ -102,10 +94,8 @@ public:
 
     // Setters (Only for dynamic version)
     /**
-     * @brief Overwrites the name — only exists for the dynamic (`!IsStatic`) flavor, since the
-     * static one's name is locked in for good at construction via the `Token`, no swapping it
-     * out later.
-     * @param name the new name. Can't be empty or this throws, same rule as the ctor.
+     * @brief Overwrites the name; dynamic flavour only, a token is fixed at construction.
+     * @param name the new name; must not be empty.
      * @throws std::runtime_error if `name` is empty.
      */
     void set_name(std::string name)
@@ -118,7 +108,7 @@ public:
     }
 
     /**
-     * @brief Overwrites the value. No validation here, empty's fine, go wild.
+     * @brief Overwrites the value; empty is allowed, no questions asked.
      * @param value the new value.
      */
     void set_value(std::string value)
@@ -127,10 +117,9 @@ public:
     }
 
     /**
-     * @brief Checks two fields for equality — both name and value gotta match or it's a hard
-     * no, no partial credit here.
+     * @brief Compares name and value; both must match, no partial credit.
      * @param other the field to compare against.
-     * @return true if name and value are both equal, false otherwise.
+     * @return true if both fields are equal.
      */
     bool operator==(const HeaderField& other) const noexcept
     {

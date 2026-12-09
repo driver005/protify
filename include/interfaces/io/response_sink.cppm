@@ -6,8 +6,7 @@ import :io_response;
 export namespace interfaces::io {
 
 /**
- * @brief Bundles an IResponse with the callback that flushes it, so handlers can mutate and
- * send a response without threading `(res, send)` through every call.
+ * @brief Bundles a response with the callback that flushes it, so handlers avoid passing both.
  */
 class ResponseSink
 {

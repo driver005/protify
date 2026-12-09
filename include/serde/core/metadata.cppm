@@ -30,9 +30,7 @@ class StringLiteral
 {
 public:
     /**
-     * @brief Copies a string literal's characters (including the trailing NUL) into `value`
-     * at compile time — this is the whole trick that lets a literal ride along as a
-     * template parameter, no cap.
+     * @brief Copies a string literal, trailing NUL included, at compile time.
      * @param source the string literal being wrapped, e.g. `"application/json"`.
      */
     consteval StringLiteral(const char (&source)[N]) noexcept
@@ -52,9 +50,8 @@ public:
     }
 
     /**
-     * @brief Compares two StringLiterals for equality, char by char — different lengths are
-     * an instant false, same length falls through to a straight scan.
-     * @tparam M the other StringLiteral's length (including its trailing NUL).
+     * @brief Compares two StringLiterals char by char; differing lengths are instantly false.
+     * @tparam M the other literal's length, trailing NUL included.
      * @param other the StringLiteral being compared against.
      * @return true if both literals hold the same characters.
      */
@@ -141,9 +138,8 @@ template<typename Fd>
 // ─── Wire views ───────────────────────────────────────────────────────────────
 
 /**
- * @brief Bitmask tag for one wire shape. Bits from the CRUD and REST sections may be OR'd
- *        together on one field; v1/v2 select a version variant. Version bits match exactly
- *        at lookup time, so one state bit can carry several shapes.
+ * @brief Bitmask tag for one wire shape, CRUD and REST bits OR'd as needed.
+ * @note Version bits must match exactly; state bits just intersect at lookup time.
  */
 enum class WireView : std::uint32_t
 {
@@ -244,16 +240,17 @@ public:
     Collation m_collation = Collation::binary;
     FieldCollationName m_collation_name{};
 
-    /// @brief Builds a default-initialized FieldOptionsDb — the fluent-chain starting point.
-    /// @return a fresh FieldOptionsDb with every flag at its default (nullable, no PK/unique).
+    /**
+     * @brief Builds a default-initialized FieldOptionsDb, the fluent-chain start point.
+     * @return a fresh FieldOptionsDb, nullable with no PK or unique flag.
+     */
     [[nodiscard]] static constexpr FieldOptionsDb init()
     {
         return {};
     }
 
     /**
-     * @brief Returns a copy with `m_primary_key` flipped on — chain this on `init()` to mark
-     * a column as the table's PK, bet.
+     * @brief Returns a copy with `m_primary_key` on; chain it off `init()`.
      * @return the modified copy; the original is untouched.
      */
     [[nodiscard]] constexpr FieldOptionsDb pk() const
@@ -275,8 +272,7 @@ public:
     }
 
     /**
-     * @brief Returns a copy with `m_skip_insert` flipped on, so Sql::build_insert_sql /
-     * build_insert_many_sql leave this column out of generated INSERTs.
+     * @brief Returns a copy with `m_skip_insert` on, excluding it from generated INSERTs.
      * @return the modified copy; the original is untouched.
      */
     [[nodiscard]] constexpr FieldOptionsDb no_insert() const
@@ -287,8 +283,7 @@ public:
     }
 
     /**
-     * @brief Returns a copy with `m_skip_update` flipped on, so Sql::build_update_sql leaves
-     * this column out of generated UPDATE SET clauses.
+     * @brief Returns a copy with `m_skip_update` on, excluding it from UPDATE SET clauses.
      * @return the modified copy; the original is untouched.
      */
     [[nodiscard]] constexpr FieldOptionsDb no_update() const
@@ -299,14 +294,10 @@ public:
     }
 
     /**
-     * @brief Returns a copy with a foreign-key reference attached, rendered as
-     * `REFERENCES table(column)` by Sql::build_create_sql.
+     * @brief Returns a copy with a foreign-key reference attached.
+     * @warning The pointers are stored raw; pass literals or storage that outlives every copy.
      * @param table_name the referenced table's name.
      * @param column_name the referenced column's name.
-     * @warning Both pointers are stashed raw, no copy made — pass string literals (as every
-     * call site does) or `table_name`/`column_name` must outlive every FieldOptionsDb copied
-     * from this one. Pass a temporary `std::string::c_str()` and it's a dangling-pointer L
-     * waiting to happen.
      * @return the modified copy; the original is untouched.
      */
     [[nodiscard]] constexpr FieldOptionsDb
@@ -338,8 +329,7 @@ public:
 
 /**
  * @brief Role a reflected field plays in a Behavior query builder.
- * @note `none` is the default and means an ordinary data field; `ignore` also stays an
- * ordinary data field but is explicitly never consulted by the query builder.
+ * @note `none` and `ignore` both stay plain data fields; `ignore` is just explicit about it.
  */
 enum class QueryRole : std::uint8_t
 {
@@ -362,12 +352,8 @@ enum class QueryJoin : std::uint8_t
 
 /**
  * @brief Structural string-view carrier for a field's wire-name override.
- * @warning `std::string_view` cannot be stored in `FieldOptions`: `FieldOptions` rides as a
- * class-type NTTP on `FieldDesc`, and `std::string_view` has private data members, so it is
- * not a structural type. This public-member twin keeps `FieldOptions` structural while
- * behaving like a view for every reader.
- * @warning Points at caller-owned storage — pass string literals or static storage, same
- * contract as `FieldOptionsDb::references`.
+ * @note `std::string_view` is not structural, so this public-member twin rides as an NTTP.
+ * @warning Points at caller-owned storage; pass literals or static storage.
  */
 class FieldWireName
 {
@@ -432,8 +418,7 @@ public:
 
 /**
  * @brief True when a WireUse contributes to the queried mask.
- * @details State bits intersect; version bits must match exactly. A query with no state bits
- *          matches every state, so one state bit can carry several shapes.
+ * @note State bits intersect; version bits must match exactly.
  */
 struct WireUseRules
 {
@@ -457,7 +442,7 @@ struct WireUseRules
 
 /**
  * @brief Structural carrier for a field's validation pattern.
- * @warning Same storage contract as FieldWireName: points at caller-owned static/literal text.
+ * @warning Same storage contract as `FieldWireName`: caller-owned static or literal text.
  */
 class FieldPattern
 {
@@ -545,16 +530,17 @@ public:
     /// @brief Cache TTL in seconds. Zero leaves the caller's TTL untouched.
     std::uint64_t m_ttl_seconds{0};
 
-    /// @brief Builds a default-initialized FieldOptions — the fluent-chain starting point.
-    /// @return a fresh FieldOptions with a default-constructed `m_db` block.
+    /**
+     * @brief Builds a default-initialized FieldOptions, the fluent-chain start point.
+     * @return fresh options with a default-constructed `m_db`.
+     */
     [[nodiscard]] static constexpr FieldOptions init()
     {
         return {};
     }
 
     /**
-     * @brief Returns a copy with `m_db` swapped in — this is how FieldDesc's `Opts` template
-     * param picks up its DB-column metadata (PK, nullability, FK, etc).
+     * @brief Returns a copy with `m_db` swapped in, picking up the DB-column metadata.
      * @param db_options the FieldOptionsDb to attach.
      * @return the modified copy; the original is untouched.
      */
@@ -565,8 +551,10 @@ public:
         return opt;
     }
 
-    /// @brief Returns a copy with a wire-key override attached; empty keeps `FieldDesc::name`.
-    /// @param name the alternate wire key — pass literal/static storage.
+    /**
+     * @brief Returns a copy with a wire-key override; empty keeps `FieldDesc::name`.
+     * @param name the alternate wire key; pass literal or static storage.
+     */
     [[nodiscard]] constexpr FieldOptions wire_name(std::string_view name) const
     {
         auto opt = *this;
@@ -574,7 +562,10 @@ public:
         return opt;
     }
 
-    /// @brief Returns a copy with only the listed wire ops enabled.
+    /**
+     * @brief Returns a copy with only the listed wire ops enabled.
+     * @param ops the operations this field participates in.
+     */
     [[nodiscard]] constexpr FieldOptions only(std::initializer_list<WireOp> ops) const
     {
         auto opt = *this;
@@ -606,7 +597,7 @@ public:
 
     /**
      * @brief Returns a copy declaring this field's wire-shape memberships.
-     * @tparam Uses structural WireUse entries; first match wins when a query selects several.
+     * @tparam Uses structural WireUse entries; the first match wins.
      */
     template<WireUse... Uses>
     [[nodiscard]] constexpr FieldOptions wire() const
@@ -677,8 +668,10 @@ public:
         return opt;
     }
 
-    /// @brief Returns a copy with a per-field validator function attached.
-    /// @param validator predicate taking the address of the field value; nullptr clears it.
+    /**
+     * @brief Returns a copy with a per-field validator attached.
+     * @param validator predicate taking the value's address; nullptr clears it.
+     */
     [[nodiscard]] constexpr FieldOptions with_validator(bool (*validator)(const void*)) const
     {
         auto opt = *this;
@@ -695,8 +688,7 @@ public:
         return opt;
     }
 
-    /// @brief Marks the field as an OR-group source; `std::vector<T>` fields carry one group
-    /// per element and groups are OR-ed by executing one query each.
+    /// @brief Marks the field as an OR-group source: one group per element, OR-ed per query.
     [[nodiscard]] constexpr FieldOptions query_filter_or() const
     {
         auto opt = *this;
@@ -838,10 +830,8 @@ public:
 };
 
 /**
- * @brief Reflection descriptor for a public data member — the compile-time mirror of
- * FieldDesc for models whose fields need no hand-written getters/setters.
- * @note Consumers should use `FieldAccess::value<Fd>()`/`FieldAccess::set<Fd>()`; those dispatch on
- * the presence of `member` so legacy FieldDesc descriptors keep working unchanged.
+ * @brief Reflection descriptor for a public data member, the FieldDesc mirror.
+ * @note Consumers should use `FieldAccess::value`/`set`, which dispatch on `member`.
  */
 template<
     rfl::internal::StringLiteral Name,
@@ -878,8 +868,7 @@ public:
 };
 
 /**
- * @brief Converts `T::field_metadata()` (a tuple of FieldMeta) into the descriptor tuple serde
- * consumes everywhere FieldDesc used to be required.
+ * @brief Converts `T::field_metadata()` into the descriptor tuple serde consumes.
  */
 struct MetadataBuilder
 {
@@ -915,9 +904,8 @@ template<typename Meta>
 }
 
 /**
- * @brief Builds the captured wire key list for one view from T::field_metadata().
- * @details Fields are emitted in the order stored on their first matching WireUse; equal
- *          orders fall back to field_metadata() declaration order.
+ * @brief Builds the wire key list for one view from `T::field_metadata()`.
+ * @note Sorted by WireUse order, ties broken by declaration order.
  */
 template<typename T, WireView Mask>
 consteval auto MetadataBuilder::wire_fields()

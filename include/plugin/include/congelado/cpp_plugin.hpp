@@ -1,7 +1,6 @@
 // NOLINTBEGIN
 #pragma once
 #include <congelado/c_plugin.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -13,7 +12,7 @@
 
 namespace plugin {
 
-/** @brief C++ authoring surface implemented by plugins; the ABI remains plain C. */
+/** @brief C++ authoring surface plugins implement; the ABI itself remains plain C. */
 class CppPlugin
 {
 public:
@@ -21,6 +20,7 @@ public:
 
     [[nodiscard]] virtual std::string_view name() const = 0;
     [[nodiscard]] virtual std::string_view version() const = 0;
+
     [[nodiscard]] virtual std::uint32_t capabilities() const noexcept
     {
         return 0;
@@ -89,23 +89,27 @@ public:
     }
 
 private:
+    /** @brief Vtable trampoline returning the plugin's declared name. */
     static CongeladoStr name()
     {
         const auto value = T::plugin_name();
         return CongeladoStr{value.data(), value.size()};
     }
 
+    /** @brief Vtable trampoline returning the plugin's declared version. */
     static CongeladoStr version()
     {
         const auto value = T::plugin_version();
         return CongeladoStr{value.data(), value.size()};
     }
 
+    /** @brief Vtable trampoline forwarding `T::plugin_capabilities()`. */
     static std::uint32_t capabilities()
     {
         return T::plugin_capabilities();
     }
 
+    /** @brief Constructs and configures a `T`; returns nullptr if it throws. */
     static void* create(const CongeladoHostVTable* host, const CongeladoConfig* config)
     {
         try {
@@ -118,11 +122,13 @@ private:
         }
     }
 
+    /** @brief Destroys an instance previously produced by `create`. */
     static void destroy(void* instance)
     {
         delete static_cast<T*>(instance);
     }
 
+    /** @brief Trampoline into `T::on_ready`; -1 on a null instance or a thrown exception. */
     static std::int32_t on_ready(void* instance)
     {
         if (instance == nullptr) {
@@ -135,6 +141,7 @@ private:
         }
     }
 
+    /** @brief Trampoline into `T::on_shutdown`, swallowing any exception. */
     static void on_shutdown(void* instance)
     {
         if (instance == nullptr) {
@@ -146,6 +153,7 @@ private:
         }
     }
 
+    /** @brief Trampoline into `T::call`; -1 on a null instance or a thrown exception. */
     static std::int32_t call(
         void* instance,
         std::uint32_t operation,
@@ -170,8 +178,8 @@ private:
 #define CONGELADO_CPP_PLUGIN(T)                                                                    \
     extern "C" const CongeladoPluginVTable* congelado_plugin_entry(std::uint32_t host_abi_version) \
     {                                                                                              \
-        return host_abi_version == CONGELADO_PLUGIN_ABI_VERSION                                     \
-                   ? plugin::CppPluginVTable<T>::entry()                                            \
+        return host_abi_version == CONGELADO_PLUGIN_ABI_VERSION                                    \
+                   ? plugin::CppPluginVTable<T>::entry()                                           \
                    : nullptr;                                                                      \
     }
 // NOLINTEND

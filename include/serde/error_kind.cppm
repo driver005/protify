@@ -26,7 +26,7 @@ enum class AppErrorKind : std::uint8_t
     TIMEOUT,
 };
 
-/** @brief Wire name of an error kind. Instance functor, no static members. */
+/** @brief Wire name of an error kind, as a stateless functor. */
 class AppErrorKindName
 {
 public:
@@ -68,7 +68,7 @@ public:
     }
 };
 
-/** @brief Maps an error kind to its HTTP status. Instance functor, no static members. */
+/** @brief Maps an error kind to its HTTP status, as a stateless functor. */
 class AppErrorStatus
 {
 public:

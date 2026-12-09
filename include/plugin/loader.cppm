@@ -14,7 +14,10 @@ export namespace plugin {
 class PluginLoader
 {
 public:
-    /// @brief Process-lifetime hold on every successfully loaded plugin image.
+    /**
+     * @brief Process-lifetime hold on every successfully loaded plugin image.
+     * @note Deliberately leaked: an image must never be dlclose()d while instances exist.
+     */
     static std::vector<std::shared_ptr<dylib::library>>& retained_libraries()
     {
         static auto* libraries = new std::vector<std::shared_ptr<dylib::library>>();
@@ -91,6 +94,7 @@ public:
     }
 
 private:
+    /** @brief Caches name, version, capabilities, and the library stem. */
     void cache_metadata()
     {
         const CongeladoStr NAME = m_vtable->name();

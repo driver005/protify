@@ -67,9 +67,7 @@ auto field_types_of(std::index_sequence<I...>)
 
 /**
  * @brief Detects a model-owned `validate()` returning something bool-testable.
- * @note `Serializer<T>::validate()` itself returns `std::expected<void, AppError>`, whose bool
- * conversion is explicit — so an inherited copy does not satisfy `convertible_to<bool>` and
- * cannot recurse into this concept. Only a genuinely model-declared predicate matches.
+ * @note `Serializer<T>::validate()` yields explicit-bool `std::expected`, so it cannot recurse.
  */
 template<class T>
 concept IHasValidate = requires(const T& value) {
@@ -105,9 +103,8 @@ template<class V>
 }
 
 /**
- * @brief `pattern` rule: a string-like value must fully match the configured regex.
- * @note Non-string fields (numbers, UUIDs) are left alone — `required`/`with_validator`
- * cover those. A malformed pattern is a validation failure, never an exception.
+ * @brief `pattern` rule: string-like values must fully match the configured regex.
+ * @note Non-string fields pass; a malformed pattern fails validation, never throws.
  */
 template<class V>
 [[nodiscard]] bool matches_pattern(std::string_view pattern, const V& value)
@@ -209,10 +206,11 @@ public:
 
     /**
      * @brief Builds the field-filtered wire document for `object`.
+     * @note Matching uses `FieldDesc::name`; emitted keys honour `FieldOptions::wire_name`.
      * @param object the model instance to read fields from.
-     * @param fields declared field names to include; empty means every field in declaration
-     * order. Matching uses `FieldDesc::name`; emitted keys honour `FieldOptions::wire_name`.
-     * @return a typed `serde::Value::Object` document, ready for `Ser::serialize`.
+     * @param fields declared names to include; empty means all, in declaration order.
+     * @param op optional wire op that masks fields disabled for it.
+     * @return a `serde::Value::Object`, ready for `Ser::serialize`.
      */
     [[nodiscard]] static serde::Value build_value(
         const T& object,
@@ -261,8 +259,9 @@ public:
 
     /**
      * @brief Serializes only the requested declared fields, in declaration order.
+     * @note Infallible today; the error channel keeps the signature symmetric.
      * @param fields field names to include; empty means all fields.
-     * @return the encoded document, or an error payload from `Ser::serialize`.
+     * @return the encoded document.
      */
     [[nodiscard]] std::expected<std::string, error::AppError>
     serialize(std::span<const std::string_view> fields = {}) const
@@ -275,7 +274,8 @@ public:
     /**
      * @brief Serializes only fields enabled for `op` by their FieldOptions wire mask.
      * @param op the wire operation being served.
-     * @param fields additional declared-name filter; empty means every eligible field.
+     * @param fields additional name filter; empty means every eligible field.
+     * @return the encoded document.
      */
     [[nodiscard]] std::expected<std::string, error::AppError>
     serialize_for(WireOp op, std::span<const std::string_view> fields = {}) const
@@ -286,15 +286,19 @@ public:
     }
 
     /**
-     * @brief Runs the model's own bool-returning `validate()` (when present), then every
-     * `FieldOptions` rule in declaration order, returning the first failure.
+     * @brief Runs the model's `validate()`, then every `FieldOptions` rule in order.
+     * @return void on success, or the first failure as an `AppError`.
      */
     [[nodiscard]] std::expected<void, error::AppError> validate() const
     {
         return validate_value(static_cast<const T&>(*this));
     }
 
-    /// @brief Static counterpart of `validate()`, usable without a CRTP instance.
+    /**
+     * @brief Static counterpart of `validate()`, usable without a CRTP instance.
+     * @param object the model instance to validate.
+     * @return void on success, or the first failure as an `AppError`.
+     */
     [[nodiscard]] static std::expected<void, error::AppError> validate_value(const T& object)
     {
         std::expected<void, error::AppError> outcome{};
@@ -365,6 +369,12 @@ public:
         return outcome;
     }
 
+    /**
+     * @brief Parses `data` into `T`, then validates the result.
+     * @param type the content-type to decode with; empty means this serializer's own.
+     * @param data the raw request text.
+     * @return the validated model, or an `AppError` describing the failure.
+     */
     [[nodiscard]] static std::expected<T, error::AppError>
     to_model(std::string_view type, std::string_view data)
     {
@@ -387,6 +397,11 @@ public:
         return model;
     }
 
+    /**
+     * @brief Encodes the whole model, every field in declaration order.
+     * @param type the content-type to encode with; empty means this serializer's own.
+     * @return the encoded text.
+     */
     [[nodiscard]] std::expected<std::string, error::AppError>
     from_model(std::string_view type) const
     {
@@ -396,8 +411,9 @@ public:
     }
 
     /**
-     * @brief Encodes the model using its declared wire view instead of every field in
-     *        declaration order. Used only by models with field_metadata() + wire_view.
+     * @brief Encodes the model through its declared wire view, not every field.
+     * @param type the content-type to encode with; empty means this serializer's own.
+     * @return the encoded text.
      */
     [[nodiscard]] std::expected<std::string, error::AppError>
     from_model_view(std::string_view type) const
@@ -410,6 +426,11 @@ public:
         return std::string{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
     }
 
+    /**
+     * @brief Parses and validates an inbound request body into `T`.
+     * @param req the request whose body and content-type are read.
+     * @return the validated model, or an `AppError` describing the failure.
+     */
     [[nodiscard]] static std::expected<T, error::AppError>
     from_request(interfaces::io::IRequest& req)
     {
@@ -423,6 +444,12 @@ public:
         return to_model(ct, body);
     }
 
+    /**
+     * @brief Validates and writes `*this` as a 200 response, then calls `send`.
+     * @note On validation or encoding failure, the error response is sent instead.
+     * @param res the response to populate.
+     * @param send the completion callback, invoked exactly once.
+     */
     void to_response(interfaces::io::IResponse& res, std::function<void()> send) const
     {
         auto validated = validate_value(static_cast<const T&>(*this));
@@ -455,6 +482,11 @@ public:
         send();
     }
 
+    /**
+     * @brief Validates and writes `*this` as a 200 response through `sink`.
+     * @note On validation or encoding failure, the sink receives the error response.
+     * @param sink the response sink to populate and flush.
+     */
     void to_response(interfaces::io::ResponseSink& sink) const
     {
         auto validated = validate_value(static_cast<const T&>(*this));
@@ -488,8 +520,11 @@ public:
     }
 
     /**
-     * @brief Parses and validates a request into T; on failure writes the error to `sink` and
-     * returns nullopt so the caller can bail out before routing.
+     * @brief Parses and validates a request into `T`, or replies with the error.
+     * @note On failure the error response goes through `sink` and `nullopt` comes back.
+     * @param req the inbound request.
+     * @param sink the sink used to send an error response.
+     * @return the model, or `nullopt` when the caller should stop.
      */
     [[nodiscard]] static std::optional<T>
     pass(interfaces::io::IRequest& req, interfaces::io::ResponseSink& sink)
@@ -509,9 +544,8 @@ public:
 };
 
 /**
- * @brief CRTP serializer for vectors of serializable models — each element is reduced to the
- * same field-filtered object `Serializer<T>::serialize(fields)` emits, collected in a
- * `serde::Value::Array`, then encoded as one document.
+ * @brief CRTP serializer for vectors of serializable models.
+ * @note Each element becomes the same field-filtered object `Serializer<T>` emits.
  */
 template<class T>
 class Serializer<std::vector<T>> : public std::vector<T>
@@ -519,18 +553,36 @@ class Serializer<std::vector<T>> : public std::vector<T>
 public:
     static constexpr std::string_view content_type = json_content_type;
 
+    /**
+     * @brief Serializes every element with the requested fields, as one JSON array.
+     * @param fields field names to include per element; empty means all fields.
+     * @return the encoded array document.
+     */
     [[nodiscard]] std::expected<std::string, error::AppError>
     serialize(std::span<const std::string_view> fields = {}) const
     {
         return serialize_values(static_cast<const std::vector<T>&>(*this), fields);
     }
 
+    /**
+     * @brief Serializes every element with only the fields enabled for `op`.
+     * @param op the wire operation being served.
+     * @param fields additional name filter; empty means every eligible field.
+     * @return the encoded array document.
+     */
     [[nodiscard]] std::expected<std::string, error::AppError>
     serialize_for(WireOp op, std::span<const std::string_view> fields = {}) const
     {
         return serialize_values(static_cast<const std::vector<T>&>(*this), fields, op);
     }
 
+    /**
+     * @brief Parses a request body into a vector of `T`, or replies with the error.
+     * @note On failure the error response goes through `sink` and `nullopt` comes back.
+     * @param req the inbound request.
+     * @param sink the sink used to send an error response.
+     * @return the elements, or `nullopt` when the caller should stop.
+     */
     [[nodiscard]] static std::optional<std::vector<T>>
     pass(interfaces::io::IRequest& req, interfaces::io::ResponseSink& sink)
     {
@@ -549,6 +601,13 @@ public:
         return std::move(*parsed);
     }
 
+    /**
+     * @brief Encodes `elements` as one array of field-filtered objects.
+     * @param elements the models to encode, in order.
+     * @param fields field names to include per element; empty means all fields.
+     * @param op optional wire op that masks fields disabled for it.
+     * @return the encoded array document.
+     */
     [[nodiscard]] static std::expected<std::string, error::AppError> serialize_values(
         const std::vector<T>& elements,
         std::span<const std::string_view> fields = {},

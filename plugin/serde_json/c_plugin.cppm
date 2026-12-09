@@ -79,10 +79,7 @@ public:
 
     /**
      * @brief Operation 0 hands the host this plugin's capability interface.
-     *
-     * `PluginRuntime` stores that handle in the process-wide `PluginRegister`, keyed by the
-     * plugin's capability bits. The pointer is converted to `ISerdeFormat*` inside the plugin
-     * image (where the multiple-inheritance offset is known), never on the host side.
+     * @note The upcast to `ISerdeFormat*` happens here, where the MI offset is known.
      */
     std::int32_t call(
         std::uint32_t operation,

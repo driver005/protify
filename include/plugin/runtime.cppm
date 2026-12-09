@@ -237,12 +237,9 @@ private:
     };
 
     /**
-     * @brief Publishes a created plugin in the one process-wide `PluginRegister`.
-     *
-     * The plugin's capability interface is asked for through ABI operation 0, so the
-     * multiple-inheritance pointer adjustment happens inside the plugin image where the
-     * concrete type is known. Plugins that do not expose an interface are still registered
-     * with their raw instance.
+     * @brief Publishes a created plugin in the process-wide `PluginRegister`.
+     * @note ABI operation 0 supplies the capability handle, pointer fixups stay inside.
+     * @note Plugins without an interface are registered with their raw instance.
      */
     static void register_loaded(const PluginInfo& info, Loaded& loaded)
     {
@@ -271,12 +268,19 @@ private:
         PluginRegister::instance().add(std::move(entry));
     }
 
+    /** @brief Whether `path` carries a `.so`, `.dylib`, or `.dll` extension. */
     [[nodiscard]] static bool is_shared_library(const std::filesystem::path& path)
     {
         const auto extension = path.extension().string();
         return extension == ".so" || extension == ".dylib" || extension == ".dll";
     }
 
+    /**
+     * @brief Maps a plugin's configured fields into the ABI's string array.
+     * @warning Returned pointers alias the mutable scratch buffers, valid until the next call.
+     * @param info the plugin whose config section is looked up.
+     * @return the populated config, or `nullopt` when the plugin has no configured fields.
+     */
     [[nodiscard]] std::optional<CongeladoConfig> make_config(const PluginInfo& info) const
     {
         const auto& plugins = m_config.get_plugins();

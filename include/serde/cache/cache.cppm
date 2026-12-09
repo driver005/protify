@@ -10,12 +10,10 @@ import std;
 namespace serde {
 
 /**
- * @brief Stringifies a single field's value via its FieldConverter's rfl representation —
- * the reflected type is either already a std::string (passed through untouched) or
- * something std::format can handle, no cap.
+ * @brief Stringifies one field value through its converter's rfl representation.
  * @tparam VT the field's declared value type.
  * @param value the field value to stringify.
- * @return the string form of `value`, used to build primary-key strings for cache keys.
+ * @return the string form of `value`, used to build primary-key cache keys.
  */
 template<typename VT>
 std::string field_value_to_string(const VT& value)
@@ -38,14 +36,10 @@ class Cache
 {
 public:
     /**
-     * @brief Extracts the string form of `value`'s primary-key field by walking every
-     * reflected field and matching on `options.m_db.m_primary_key` — lowkey a linear scan
-     * disguised as a fold expression.
+     * @brief Extracts the stringified primary-key field of `value`.
      * @tparam T the connectable (serializable + table-named) type being cached.
      * @param value the instance to pull the primary key off of.
-     * @warning If no field is marked `primary_key` in `T`'s FieldOptionsDb, this quietly
-     * returns an empty string instead of erroring — no cap, that's a silent footgun for any
-     * type that forgot to mark a PK.
+     * @warning Without a field marked `primary_key`, this returns an empty string silently.
      * @return the primary key's value, stringified.
      */
     template<IConnectable T>
@@ -61,8 +55,9 @@ public:
                     [&](auto field)
                     {
                         if constexpr (decltype(field)::options.m_db.m_primary_key) {
-                            result =
-                                field_value_to_string(serde::FieldAccess::value<decltype(field)>(value));
+                            result = field_value_to_string(
+                                serde::FieldAccess::value<decltype(field)>(value)
+                            );
                         }
                     }(fields),
                     ...);
@@ -73,10 +68,10 @@ public:
     }
 
     /**
-     * @brief Builds the cache key for a live instance — `"<table_name>:<pk_string>"`.
+     * @brief Builds the cache key for a live instance: `"<table_name>:<pk_string>"`.
      * @tparam T the connectable type being cached.
      * @param value the instance to key.
-     * @return the `table:pk` cache key, ready to hand to whatever cache backend's in play.
+     * @return the `table:pk` cache key, ready for whichever backend is in play.
      */
     template<IConnectable T>
     [[nodiscard]] static std::string cache_key(const T& value)
@@ -85,8 +80,7 @@ public:
     }
 
     /**
-     * @brief Builds the cache key from a raw primary-key string, no instance needed —
-     * handy for lookups where you've only got the id, bet.
+     * @brief Builds the cache key from a raw primary-key string, no instance needed.
      * @tparam T the connectable type whose table name to key under.
      * @param pk_value the already-known primary-key value.
      * @return the `table:pk` cache key.
@@ -98,8 +92,7 @@ public:
     }
 
     /**
-     * @brief Serializes `value` to the string that actually gets stored under the cache key —
-     * just JSON-encodes it via rfl::json::write, no separate cache-specific format.
+     * @brief Serializes `value` to the payload stored under the cache key, as plain JSON.
      * @tparam T the connectable type being cached.
      * @param value the instance to serialize.
      * @return the JSON-encoded cache payload.

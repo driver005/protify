@@ -144,11 +144,13 @@ public:
 private:
     static std::atomic<bool> g_shutdown_requested;
 
+    /** @brief Signal handler: flags the run loop to stop; async-signal-safe. */
     static void handle_signal(int) noexcept
     {
         g_shutdown_requested.store(true, std::memory_order_relaxed);
     }
 
+    /** @brief Installs SIGINT/SIGTERM handlers and ignores SIGPIPE. */
     static void install_signal_handlers() noexcept
     {
         std::signal(SIGINT, handle_signal);
@@ -161,6 +163,7 @@ private:
 #endif
     }
 
+    /** @brief Loads config from `path`; logs and falls back to defaults on any failure. */
     static config::Config load_config(const std::filesystem::path& path)
     {
         std::error_code error;
@@ -177,6 +180,7 @@ private:
         return std::move(*loaded);
     }
 
+    /** @brief Registers the always-on `/health` route with a static OK body. */
     void install_health_route()
     {
         const auto HANDLER = [](interfaces::io::IRequest&,

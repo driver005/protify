@@ -19,16 +19,12 @@ import :named_tuple;
 namespace serde {
 
 /**
- * @brief Extracts one field (described by `Fd`) from a simdjson object and writes it onto
- * `out` via the field's setter — the per-field unit that `tag_invoke` fans out over for
- * every field in `Serializable<T>::fields()`.
- * @tparam Fd the FieldDesc describing which field to extract.
+ * @brief Extracts one field from a simdjson object and writes it onto `out`.
+ * @tparam Fd the FieldDesc naming which field to extract.
  * @param json_object the simdjson object to look the field up in.
- * @param out the object to write the extracted field onto, mutated in place.
- * @note A missing field (`NO_SUCH_FIELD`) is treated as SUCCESS, not an error — this codec
- * is lenient about absent JSON keys by design, whatever default the setter's target already
- * holds just stays put.
- * @return a simdjson error_code — SUCCESS if the field was absent or decoded clean.
+ * @param out the object to mutate with the extracted field.
+ * @note A missing field is SUCCESS, not an error; absent JSON keys are tolerated.
+ * @return a simdjson error code, SUCCESS when absent or cleanly decoded.
  */
 template<typename Fd>
 simdjson::error_code extract_simdjson_field(
@@ -59,16 +55,12 @@ simdjson::error_code extract_simdjson_field(
 }
 
 /**
- * @brief The TOML-side counterpart to extract_simdjson_field — extracts one field
- * (described by `Fd`) from a TOML table and writes it onto `out` via the field's setter.
- * @tparam Fd the FieldDesc describing which field to extract.
+ * @brief TOML counterpart of `extract_simdjson_field`: extracts one field onto `out`.
+ * @tparam Fd the FieldDesc naming which field to extract.
  * @param table the TOML table to look the field up in.
- * @param out the object to write the extracted field onto, mutated in place.
- * @note Unlike the simdjson twin, a missing field here is NOT automatically SUCCESS — that
- * call is deferred entirely to `FieldConverter<VT>::from_toml`, whose missing-field
- * behavior varies per specialization (some error, some default to empty/nullopt). Check the
- * specific FieldConverter before assuming leniency.
- * @return success, or an error message if the field's value fails to extract or convert.
+ * @param out the object to mutate with the extracted field.
+ * @note Whether a missing field is an error is decided by `FieldConverter<VT>::from_toml`.
+ * @return success, or an error if the value fails to extract or convert.
  */
 template<typename Fd>
 std::expected<void, std::string>
@@ -86,10 +78,8 @@ extract_toml_field(const toml::table& table, typename Fd::ClassType& out, Fd fie
 }
 
 /**
- * @brief Builds the rfl::NamedTuple representation of `object` — a thin named wrapper over
- * build_named_tuple, kept separate so rfl::Reflector<T>::from can call it with a clean,
- * concept-constrained entry point.
- * @tparam T the serializable type being converted; constrained to `ISerializable`.
+ * @brief Builds the `rfl::NamedTuple` view of `object`, as a constrained entry point.
+ * @tparam T the serializable type being converted.
  * @param object the instance to convert.
  * @return the NamedTuple built from `object`'s reflected fields.
  */
@@ -104,16 +94,12 @@ auto rfl_build_from(const T& object)
 export namespace serde {
 
 /**
- * @brief Out-of-line definition of TomlParser::from_toml_impl (forward-declared at the top
- * of this file) — walks every reflected field of `T` and short-circuits on the first
- * extraction failure, bet.
+ * @brief Fills `object` from `table`, stopping at the first field failure.
  * @tparam T the serializable type being populated.
- * @param table the already-parsed TOML table to read fields from.
- * @param object the object to populate, mutated in place.
- * @note The `result && (result = extract_toml_field(...))` fold stops calling
- * `extract_toml_field` for remaining fields the instant one fails — `result` stays at that
- * first error, later fields (even ones that would've succeeded) are simply never attempted.
- * @return success, or the first field-extraction error encountered.
+ * @param table the parsed TOML table to read fields from.
+ * @param object the object to populate in place.
+ * @note Short-circuits: the first error latches and later fields are never attempted.
+ * @return success, or the first field-extraction error.
  */
 template<ISerializable T>
 std::expected<void, std::string> TomlParser::from_toml_impl(const toml::table& table, T& object)
@@ -140,11 +126,9 @@ std::expected<void, std::string> TomlParser::from_toml_impl(const toml::table& t
 export namespace rfl {
 
 /**
- * @brief rfl's own Reflector customization point, specialized for every ISerializable T —
- * this is what lets rfl's generic machinery (rfl::json::write, rfl::toml::write, etc.) work
- * on this codebase's FieldDesc-based types without them ever inheriting from or wrapping
- * anything rfl-specific.
- * @tparam T the serializable type being reflected; constrained to `serde::ISerializable`.
+ * @brief rfl's reflection hook for every `ISerializable` type.
+ * @note Lets rfl's writers handle FieldDesc types without anything rfl-specific in them.
+ * @tparam T the serializable type being reflected.
  */
 template<serde::ISerializable T>
 class Reflector<T>
@@ -153,10 +137,10 @@ public:
     using ReflType = decltype(serde::rfl_build_from(std::declval<const T&>()));
 
     /**
-     * @brief Reconstructs a T from its NamedTuple representation — called by rfl whenever
-     * it needs to materialize a T out of reflected data (e.g. deserializing).
+     * @brief Reconstructs a `T` from its NamedTuple form.
+     * @note Default-constructs `T` first, so `T` must be default constructible.
      * @param named_tuple the NamedTuple to read field values from.
-     * @return the reconstructed T.
+     * @return the reconstructed `T`.
      */
     static T to(const ReflType& named_tuple) noexcept
     {
@@ -167,8 +151,7 @@ public:
     }
 
     /**
-     * @brief Builds the NamedTuple representation of a T — called by rfl whenever it needs
-     * to walk a T's fields (e.g. serializing).
+     * @brief Builds the NamedTuple representation of a `T`.
      * @param object the instance to convert.
      * @return the NamedTuple built from `object`'s reflected fields.
      */
@@ -181,8 +164,8 @@ public:
 namespace internal {
 
     /**
-     * @brief serde-owned models must be decoded through Reflector<T>, never by rfl's raw
-     *        aggregate binding. A derived model with data-carrying bases cannot be aggregate-bound.
+     * @brief Opts serde models out of rfl's raw aggregate binding; `Reflector<T>` handles them.
+     * @return always false; decoding always goes through `Reflector<T>`.
      */
     template<serde::ISerializable T>
     constexpr bool has_fields()
@@ -197,19 +180,13 @@ namespace internal {
 export namespace simdjson {
 
 /**
- * @brief Definition of the ADL customization point forward-declared at the top of this
- * file — the actual entry point simdjson calls (directly, or via FieldConverter<VT
- * ISerializable>::from_simdjson recursing into a nested type) to deserialize any
- * ISerializable T out of a JSON object.
- * @tparam V the simdjson value-like type being deserialized from.
- * @tparam T the serializable type being deserialized into; constrained to
- * `serde::ISerializable`.
- * @param json_value the simdjson value to read — must hold a JSON object.
- * @param object the object to populate, mutated in place.
- * @note Fields are extracted in `Serializable<T>::fields()` order, and the fold
- * short-circuits on the first failure — once `result != SUCCESS`, every remaining field is
- * skipped entirely rather than attempted, no cap.
- * @return a simdjson error_code — SUCCESS if every field decoded clean.
+ * @brief Deserializes any `ISerializable` `T` out of a JSON object.
+ * @tparam V the simdjson value-like type being read from.
+ * @tparam T the serializable type being deserialized into.
+ * @param json_value the simdjson value to read; must hold a JSON object.
+ * @param object the object to populate in place.
+ * @note Extracts in field order and skips the rest after the first failure.
+ * @return a simdjson error code, SUCCESS when every field decoded.
  */
 template<typename V, serde::ISerializable T>
 error_code tag_invoke(deserialize_tag tag, V& json_value, T& object)

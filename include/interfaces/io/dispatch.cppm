@@ -7,68 +7,58 @@ import :io_response;
 export namespace interfaces::io {
 
 /**
- * @brief Mutates a response into its final state. Only ever invoked by the protocol layer
- * (`Session::complete_response()`), and only after it has re-verified the target stream is
- * still alive — a handler's async continuation never gets a live `IResponse&` directly, it
- * only ever builds one of these self-contained closures.
+ * @brief Mutates a response into its final state.
+ * @note Only the protocol layer invokes it, after re-proving the stream is alive.
+ * @note Handlers never see a live `IResponse&`, only build these closures.
  */
 using ResponseWriter = std::move_only_function<void(IResponse&)>;
 
 /**
- * @brief Handed to a pending handler's continuation so it can eventually publish its result.
- * Calling it hands the writer off to the protocol layer, which will invoke it against the
- * live response once it has re-proven the target stream still exists.
+ * @brief Handed to a pending handler's continuation so it can publish its result later.
+ * @note The protocol layer applies the supplied writer once the stream is re-proven alive.
  */
 using ResponseCompleter = std::function<void(ResponseWriter)>;
 
 /**
- * @brief What a dispatched handler hands back — either it finished synchronously (`res` is
- * already final, safe to send right now), or its real completion is still pending and will
- * arrive later, possibly from a different call stack entirely (a queued DB write, etc).
- * @warning Default-constructed == ready. This is deliberate: every existing void-returning
- * handler is synchronous by definition (see `DispatchFunction`'s adapter), so the "nothing
- * happened, everything's fine" state has to be `ready()`, not `pending()`.
+ * @brief What a handler hands back: done now, or done later.
+ * @warning Default-constructed means ready, since void handlers are synchronous by definition.
  */
 class DispatchResult
 {
 public:
     /**
-     * @brief The shape of a `pending()` result's continuation-starter — invoked immediately
-     * (same call stack) by the protocol layer with a `ResponseCompleter` the handler's real
-     * async continuation must eventually call, exactly once, to publish its result.
+     * @brief Starter for a pending result's continuation.
+     * @note Invoked immediately, on the same stack, by the protocol layer.
      */
     using OnReady = std::move_only_function<void(ResponseCompleter)>;
 
     /**
-     * @brief Default ctor — ready() by construction, see the class warning.
+     * @brief Default ctor: ready by construction, see the class warning.
      */
     DispatchResult() noexcept = default;
     /**
-     * @brief Move ctor — the only way to relocate one of these, `OnReady` isn't copyable.
+     * @brief Move ctor; `OnReady` is not copyable, so neither is this.
      */
     DispatchResult(DispatchResult&&) noexcept = default;
     /**
-     * @brief Move assignment, matches the move ctor.
+     * @brief Move assignment, matching the move ctor.
      */
     DispatchResult& operator=(DispatchResult&&) noexcept = default;
     /**
-     * @brief Deleted — `OnReady` (`std::move_only_function`) isn't copyable, so neither is
-     * this.
+     * @brief Deleted: `OnReady` is a `std::move_only_function`, so copies are off the table.
      */
     DispatchResult(const DispatchResult&) = delete;
     /**
-     * @brief Deleted, same reasoning as the copy ctor.
+     * @brief Deleted for the same non-copyable reason.
      */
     DispatchResult& operator=(const DispatchResult&) = delete;
     /**
-     * @brief Default dtor — nothing to release beyond what `OnReady`'s own dtor already
-     * handles.
+     * @brief Default dtor; `OnReady` already cleans itself up.
      */
     ~DispatchResult() = default;
 
     /**
-     * @brief Builds a ready result — the handler finished synchronously, `res` is already
-     * final.
+     * @brief Builds a ready result: the handler finished and `res` is final.
      * @return a ready `DispatchResult`.
      */
     [[nodiscard]] static DispatchResult ready() noexcept
@@ -77,9 +67,8 @@ public:
     }
 
     /**
-     * @brief Builds a pending result — the handler's real completion happens later.
-     * @param on_ready invoked immediately by whoever calls `subscribe()`, handed a
-     * `ResponseCompleter` the eventual async continuation must call exactly once.
+     * @brief Builds a pending result whose real completion arrives later.
+     * @param on_ready invoked immediately by `subscribe()`, handed the completer to call once.
      * @return a pending `DispatchResult`.
      */
     [[nodiscard]] static DispatchResult pending(OnReady on_ready)
@@ -90,8 +79,8 @@ public:
     }
 
     /**
-     * @brief Whether this result is ready right now (as opposed to pending).
-     * @return true if ready() — `res` is final and safe to send immediately.
+     * @brief Whether this result is ready rather than pending.
+     * @return true when `res` is final and safe to send now.
      */
     [[nodiscard]] bool is_ready() const noexcept
     {
@@ -99,9 +88,8 @@ public:
     }
 
     /**
-     * @brief Kicks off the pending continuation, handing it `complete` to call once it's
-     * actually done. No-op if this result is already `ready()`.
-     * @param complete the completer the eventual async continuation must invoke exactly once.
+     * @brief Starts the pending continuation; a no-op when already ready.
+     * @param complete the completer the async continuation must invoke exactly once.
      */
     void subscribe(ResponseCompleter complete) &&
     {
@@ -118,35 +106,26 @@ private:
 };
 
 /**
- * @brief Type-erased handler callable — wraps either a legacy `void(IRequest&, IResponse&)`
- * handler (auto-adapted into always returning `DispatchResult::ready()`) or a real
- * `DispatchResult(IRequest&, IResponse&)` handler, behind one uniform call signature.
- * @warning This is what lets `HandlerFn`/`ReceiveDispatchFn` change shape without breaking
- * every existing void-returning route lambda across the codebase — construction from either
- * kind of callable just works, no call-site changes needed unless a handler actually wants to
- * return `pending()`.
+ * @brief Type-erased handler taking `(IRequest&, IResponse&)` and returning a `DispatchResult`.
+ * @warning Void-returning handlers are adapted to `ready()`; existing routes keep compiling.
  */
 class DispatchFunction
 {
 public:
     /**
-     * @brief Default ctor — empty, calls to `operator()` would be on an empty
-     * `std::function` (same failure mode as an empty `std::function` always has).
+     * @brief Default ctor; calling an empty one throws `std::bad_function_call`.
      */
     DispatchFunction() noexcept = default;
 
     /**
-     * @brief Null ctor — same empty state as the default ctor, just spelled `nullptr` at the
-     * call site (mirrors `std::function`'s own `nullptr_t` ctor, since this wraps one).
+     * @brief Null ctor: same empty state, just spelled `nullptr` at the call site.
      */
     DispatchFunction(std::nullptr_t) noexcept {} // NOLINT(google-explicit-constructor)
 
     /**
-     * @brief Converting ctor from any callable matching `(IRequest&, IResponse&)` — a
-     * void-returning one gets wrapped so it always reports `DispatchResult::ready()`; a
-     * `DispatchResult`-returning one is stored as-is.
+     * @brief Wraps any callable matching `(IRequest&, IResponse&)`.
+     * @param fn the callable to wrap; a void return is adapted to `DispatchResult::ready()`.
      * @tparam Fn the callable type being wrapped.
-     * @param fn the callable to wrap.
      */
     template<typename Fn>
         requires(
@@ -162,9 +141,7 @@ public:
     /**
      * @brief Runs the wrapped handler.
      * @param req the inbound request.
-     * @param res the response to populate — for a `ready()` result, already final by the time
-     * this returns; for a `pending()` result, still at whatever default the caller seeded it
-     * with.
+     * @param res the response to populate; final on return only when the result is ready.
      * @return the handler's dispatch result.
      */
     DispatchResult operator()(IRequest& req, IResponse& res) const
@@ -173,7 +150,7 @@ public:
     }
 
     /**
-     * @brief Whether this wraps an actual handler.
+     * @brief Whether an actual handler is wrapped.
      * @return true if non-empty.
      */
     explicit operator bool() const noexcept
@@ -184,6 +161,11 @@ public:
 private:
     using Erased = std::function<DispatchResult(IRequest&, IResponse&)>;
 
+    /**
+     * @brief Wraps `fn` into the erased signature, adapting void handlers to `ready()`.
+     * @param fn the callable to wrap.
+     * @return the erased, uniform-signature callable.
+     */
     template<typename Fn>
     static Erased wrap(Fn&& fn)
     {

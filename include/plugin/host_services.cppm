@@ -8,7 +8,7 @@ import std;
 
 export namespace plugin {
 
-/** @brief C-facing host service router used by the new plugin ABI. */
+/** @brief C-facing host service router for the new plugin ABI. */
 class HostServices
 {
 public:
@@ -30,7 +30,13 @@ public:
     {
         bind(
             service,
-            [handle](std::uint32_t, std::uint32_t, const CongeladoValue*, std::size_t, CongeladoValue* out)
+            [handle](
+                std::uint32_t,
+                std::uint32_t,
+                const CongeladoValue*,
+                std::size_t,
+                CongeladoValue* out
+            )
             {
                 if (out == nullptr) {
                     return -1;
@@ -73,16 +79,19 @@ public:
     }
 
 private:
+    /** @brief Allocates `size` bytes for buffers handed to plugins. */
     static void* alloc(std::size_t size)
     {
         return std::malloc(size);
     }
 
+    /** @brief Frees a buffer previously handed out by `alloc`. */
     static void free(void* ptr)
     {
         std::free(ptr);
     }
 
+    /** @brief Forwards a plugin log line to the host log handler, if one is set. */
     static void log(void* ctx, std::int32_t level, CongeladoStr message)
     {
         auto* self = static_cast<HostServices*>(ctx);
@@ -91,6 +100,7 @@ private:
         }
     }
 
+    /** @brief Invokes the host schedule handler, if one is set. */
     static void schedule(void* ctx)
     {
         auto* self = static_cast<HostServices*>(ctx);
@@ -99,6 +109,7 @@ private:
         }
     }
 
+    /** @brief Vtable entry that forwards a service call to `dispatch`. */
     static std::int32_t service_call(
         void* ctx,
         std::uint32_t service,

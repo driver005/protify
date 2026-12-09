@@ -15,8 +15,7 @@ class IRequest
 {
 public:
     /**
-     * @brief Builds a request tied to a stream id, timeout starts at zero — no cap set yet,
-     * that part's on you to configure later.
+     * @brief Builds a request on `stream_id`, with the timeout still at zero.
      * @param stream_id the stream this request rides on.
      */
     IRequest(std::uint32_t stream_id) :
@@ -26,44 +25,38 @@ public:
     }
 
     /**
-     * @brief Default ctor, just delegates to stream id 0. Nothing deep here.
+     * @brief Default ctor: stream id 0, timeout zero.
      */
     IRequest() :
         IRequest{0} {};
 
     /**
-     * @brief Copy ctor — plain value copy, no resources here that'd need special handling.
+     * @brief Defaulted copy; few members, nothing to hand-manage.
      */
     IRequest(const IRequest&) = default;
     /**
-     * @brief Copy assignment — plain value copy, no resources here that'd need special
-     * handling.
+     * @brief Defaulted copy assignment, same story.
      */
     IRequest& operator=(const IRequest&) = default;
     /**
-     * @brief Move ctor — plain value move, no resources here that'd need special handling.
+     * @brief Defaulted move, no resources to shuffle.
      */
     IRequest(IRequest&&) = default;
     /**
-     * @brief Move assignment — plain value move, no resources here that'd need special
-     * handling.
+     * @brief Defaulted move assignment, rounding out the set.
      */
     IRequest& operator=(IRequest&&) = default;
 
     /**
-     * @brief Virtual dtor so derived request types clean up right through the base pointer, no
-     * leaks left behind.
+     * @brief Defaulted virtual dtor, so derived requests clean up through the base pointer.
      */
     virtual ~IRequest() = default;
 
     /**
-     * @brief Spins up a fresh GET request pointed at `path`. Straightforward, bet.
-     * @warning Not static despite never touching `this` — calling it on any instance gives the
-     * exact same result, which is kinda sus ngl, but that's how it's written. Don't go reading
-     * meaning into which instance you happen to call it on, there isn't any.
+     * @brief Builds a GET request tagged with `stream_id` and aimed at `path`.
      * @param stream_id the stream id to tag the new request with.
-     * @param path the request path/target.
-     * @return a heap-allocated request already wired up with GET + `path`.
+     * @param path the request path or target.
+     * @return a heap-allocated request with GET and `path` already set.
      */
     [[nodiscard]] static std::unique_ptr<IRequest>
     get(std::uint32_t stream_id, std::string_view path)
@@ -74,12 +67,10 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh HEAD request pointed at `path`.
-     * @warning Same non-static quirk as get() right above — doesn't touch `this` at all, works
-     * the exact same off literally any instance. Weird, but consistent weird.
+     * @brief Builds a HEAD request tagged with `stream_id` and aimed at `path`.
      * @param stream_id the stream id to tag the new request with.
-     * @param path the request path/target.
-     * @return a heap-allocated request already wired up with HEAD + `path`.
+     * @param path the request path or target.
+     * @return a heap-allocated request with HEAD and `path` already set.
      */
     [[nodiscard]] static std::unique_ptr<IRequest>
     head(std::uint32_t stream_id, std::string_view path)
@@ -90,11 +81,10 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh POST request pointed at `path`.
-     * @warning Same non-static quirk as get() — see that one for the full rundown.
+     * @brief Builds a POST request tagged with `stream_id` and aimed at `path`.
      * @param stream_id the stream id to tag the new request with.
-     * @param path the request path/target.
-     * @return a heap-allocated request already wired up with POST + `path`.
+     * @param path the request path or target.
+     * @return a heap-allocated request with POST and `path` already set.
      */
     [[nodiscard]] static std::unique_ptr<IRequest>
     post(std::uint32_t stream_id, std::string_view path)
@@ -105,11 +95,10 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh PUT request pointed at `path`.
-     * @warning Same non-static quirk as get().
+     * @brief Builds a PUT request tagged with `stream_id` and aimed at `path`.
      * @param stream_id the stream id to tag the new request with.
-     * @param path the request path/target.
-     * @return a heap-allocated request already wired up with PUT + `path`.
+     * @param path the request path or target.
+     * @return a heap-allocated request with PUT and `path` already set.
      */
     [[nodiscard]] static std::unique_ptr<IRequest>
     put(std::uint32_t stream_id, std::string_view path)
@@ -120,12 +109,10 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh DELETE request pointed at `path`. That resource's cooked once
-     * this actually gets sent.
-     * @warning Same non-static quirk as get().
+     * @brief Builds a DELETE request tagged with `stream_id` and aimed at `path`.
      * @param stream_id the stream id to tag the new request with.
-     * @param path the request path/target.
-     * @return a heap-allocated request already wired up with DELETE + `path`.
+     * @param path the request path or target.
+     * @return a heap-allocated request with DELETE and `path` already set.
      */
     [[nodiscard]] static std::unique_ptr<IRequest>
     del(std::uint32_t stream_id, std::string_view path)
@@ -136,11 +123,10 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh PATCH request pointed at `path`.
-     * @warning Same non-static quirk as get().
+     * @brief Builds a PATCH request tagged with `stream_id` and aimed at `path`.
      * @param stream_id the stream id to tag the new request with.
-     * @param path the request path/target.
-     * @return a heap-allocated request already wired up with PATCH + `path`.
+     * @param path the request path or target.
+     * @return a heap-allocated request with PATCH and `path` already set.
      */
     [[nodiscard]] static std::unique_ptr<IRequest>
     patch(std::uint32_t stream_id, std::string_view path)
@@ -151,12 +137,10 @@ public:
     }
 
     /**
-     * @brief Spins up a fresh OPTIONS request pointed at `path`. Last one of the crew, same
-     * pattern all the way down.
-     * @warning Same non-static quirk as get().
+     * @brief Builds an OPTIONS request tagged with `stream_id` and aimed at `path`.
      * @param stream_id the stream id to tag the new request with.
-     * @param path the request path/target.
-     * @return a heap-allocated request already wired up with OPTIONS + `path`.
+     * @param path the request path or target.
+     * @return a heap-allocated request with OPTIONS and `path` already set.
      */
     [[nodiscard]] static std::unique_ptr<IRequest>
     options(std::uint32_t stream_id, std::string_view path)
@@ -167,8 +151,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the method from the `Method` enum. This is the type-safe way
-     * to do it, prefer this one over the raw-string overload when you can.
+     * @brief Sets the method from the `Method` enum; prefer this over the string overload.
      * @param method the HTTP method to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -179,8 +162,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the method from a raw string, for when you've got some
-     * non-standard verb the `Method` enum doesn't cover.
+     * @brief Sets the method from a raw string, for verbs the enum does not cover.
      * @param method the method string to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -191,7 +173,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the request path. The actual destination, basically.
+     * @brief Sets the request path.
      * @param path the path to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -202,7 +184,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the URI scheme (http/https/etc).
+     * @brief Sets the URI scheme, e.g. http or https.
      * @param schema the scheme to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -213,7 +195,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the authority (host[:port]).
+     * @brief Sets the authority, host with an optional port.
      * @param authority the authority to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -224,8 +206,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets a header by string name. The general-purpose one, works for
-     * literally any header.
+     * @brief Sets a header by string name; the general-purpose one.
      * @param name the header name.
      * @param value the header value.
      * @return `*this`, moved, so the chain keeps going.
@@ -237,8 +218,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets a header by interned `Token`, the faster path for whatever's
-     * already got a known token instead of hashing a raw string every time.
+     * @brief Sets a header by interned `Token`, skipping the name hash.
      * @param token the header's token.
      * @param value the header value.
      * @return `*this`, moved, so the chain keeps going.
@@ -250,8 +230,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — drops a header by name if it's set. No-op if it isn't, no L for
-     * removing something that was never there.
+     * @brief Drops a header if set; removing nothing is not an error.
      * @param name the header name to remove.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -262,8 +241,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — removes then re-sets a header by string name, swapping the value
-     * out clean instead of stacking a dupe entry on top of the old one.
+     * @brief Removes then re-sets a header by name, replacing rather than duplicating it.
      * @param name the header name to replace.
      * @param value the new value.
      * @return `*this`, moved, so the chain keeps going.
@@ -276,8 +254,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — removes then re-sets a header by `Token`, same energy as the
-     * string-name overload above.
+     * @brief Removes then re-sets a header by `Token`, same as the name overload.
      * @param token the header's token to replace.
      * @param value the new value.
      * @return `*this`, moved, so the chain keeps going.
@@ -290,12 +267,8 @@ public:
     }
 
     /**
-     * @brief Builder chain — wipes every header off this request. Clean slate.
-     * @note This one calls something named `clear_headers()` from inside itself, but that's not
-     * self-recursion blowing your stack — ref-qualifier overload resolution routes the call to
-     * the separate `&`-qualified virtual `clear_headers()` sitting down in the interface
-     * section. Sneaky little gotcha if you're not watching the ref-qualifiers closely, don't
-     * get caught out by it.
+     * @brief Wipes every header off this request.
+     * @note The call inside resolves to the separate `&`-qualified virtual, not to itself.
      * @return `*this`, moved, so the chain keeps going.
      */
     IRequest&& clear_headers() && noexcept
@@ -305,10 +278,9 @@ public:
     }
 
     /**
-     * @brief Builder chain — url-encodes and appends a `key=value` query param onto the path.
-     * Stack as many of these as you need, they just keep piling on.
-     * @param key the query key, gets url-encoded.
-     * @param value the query value, gets url-encoded.
+     * @brief Url-encodes and appends a `key=value` query parameter.
+     * @param key the query key, url-encoded.
+     * @param value the query value, url-encoded.
      * @return `*this`, moved, so the chain keeps going.
      */
     IRequest&& with_query(std::string_view key, std::string_view value) &&
@@ -318,8 +290,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets `Authorization: Bearer <token>`. Standard bearer-token
-     * motion.
+     * @brief Sets `Authorization: Bearer <token>`.
      * @param token the bearer token.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -330,7 +301,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets `Authorization: Basic <base64(user:password)>`.
+     * @brief Sets `Authorization: Basic <base64(user:password)>`.
      * @param user the username.
      * @param password the password.
      * @return `*this`, moved, so the chain keeps going.
@@ -345,7 +316,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the Content-Type header.
+     * @brief Sets the Content-Type header.
      * @param mime the mime type to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -356,7 +327,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the Accept header.
+     * @brief Sets the Accept header.
      * @param mime the mime type to accept.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -367,7 +338,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the User-Agent header.
+     * @brief Sets the User-Agent header.
      * @param user the user-agent string.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -378,9 +349,8 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the request timeout, so it doesn't just hang out forever
-     * waiting on a dead connection.
-     * @param timeout how long before this request should be considered timed out.
+     * @brief Sets the request timeout, so a dead peer cannot stall it forever.
+     * @param timeout how long before this request counts as timed out.
      * @return `*this`, moved, so the chain keeps going.
      */
     IRequest&& with_timeout(std::chrono::milliseconds timeout) && noexcept
@@ -390,8 +360,8 @@ public:
     }
 
     /**
-     * @brief Builder chain — toggles whether response decompression should be skipped.
-     * @param disable true to disable decompression (default), false to leave it enabled.
+     * @brief Toggles skipping response decompression.
+     * @param disable true to disable decompression (default), false to keep it.
      * @return `*this`, moved, so the chain keeps going.
      */
     IRequest&& with_no_decompress(bool disable = true) && noexcept
@@ -401,7 +371,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the target address for this request.
+     * @brief Sets the target address for this request.
      * @param addr the address to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -412,7 +382,7 @@ public:
     }
 
     /**
-     * @brief Builder chain — sets the stream id.
+     * @brief Sets the stream id.
      * @param stream_id the stream id to set.
      * @return `*this`, moved, so the chain keeps going.
      */
@@ -423,9 +393,8 @@ public:
     }
 
     /**
-     * @brief Terminal builder call — closes out the chain, nothing else happens here, just
-     * hands back what you already built.
-     * @return `*this`, moved out to the caller as the finished request.
+     * @brief Ends the chain and hands back what was already built.
+     * @return `*this`, moved out as the finished request.
      */
     [[nodiscard]] IRequest&& build() &&
     {
@@ -433,8 +402,7 @@ public:
     }
 
     /**
-     * @brief In-place (lvalue) version of with_method(Method) — mutates `*this` directly
-     * instead of chaining through a moved rvalue. Same result, different vibe.
+     * @brief In-place `with_method(Method)`; mutates `*this` instead of chaining.
      * @param method the HTTP method to set.
      */
     void add_method(types::Method method) & noexcept
@@ -443,7 +411,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_method(string_view).
+     * @brief In-place `with_method(string_view)`.
      * @param method the method string to set.
      */
     void add_method(std::string_view method) & noexcept
@@ -452,7 +420,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_path().
+     * @brief In-place `with_path()`.
      * @param path the path to set.
      */
     void add_path(std::string_view path) & noexcept
@@ -461,7 +429,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_scheme().
+     * @brief In-place `with_scheme()`.
      * @param schema the scheme to set.
      */
     void add_scheme(std::string_view schema) & noexcept
@@ -470,7 +438,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_authority().
+     * @brief In-place `with_authority()`.
      * @param authority the authority to set.
      */
     void add_authority(std::string_view authority) & noexcept
@@ -479,11 +447,10 @@ public:
     }
 
     /**
-     * @brief Appends a url-encoded `key=value` pair onto the existing path, picking `?` or `&`
-     * depending on whether a query string's already started — smart enough not to double up on
-     * separators. Empty path just becomes `/` first so there's always something to append onto.
-     * @param key the query key, gets url-encoded.
-     * @param value the query value, gets url-encoded.
+     * @brief Appends a url-encoded `key=value` pair onto the existing path.
+     * @note Picks `?` or `&` itself, and starts from `/` when the path is empty.
+     * @param key the query key, url-encoded.
+     * @param value the query value, url-encoded.
      */
     void add_query(std::string_view key, std::string_view value) & noexcept
     {
@@ -511,7 +478,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_bearer_auth().
+     * @brief In-place `with_bearer_auth()`.
      * @param token the bearer token.
      */
     void add_bearer_auth(std::string_view token) & noexcept
@@ -520,7 +487,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_basic_auth().
+     * @brief In-place `with_basic_auth()`.
      * @param user the username.
      * @param password the password.
      */
@@ -533,7 +500,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_content_type().
+     * @brief In-place `with_content_type()`.
      * @param mime the mime type to set.
      */
     void add_content_type(std::string_view mime) & noexcept
@@ -542,7 +509,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_accept().
+     * @brief In-place `with_accept()`.
      * @param mime the mime type to accept.
      */
     void add_accept(std::string_view mime) & noexcept
@@ -551,7 +518,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_user_agent().
+     * @brief In-place `with_user_agent()`.
      * @param user the user-agent string.
      */
     void add_user_agent(std::string_view user) & noexcept
@@ -560,7 +527,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_timeout().
+     * @brief In-place `with_timeout()`.
      * @param timeout the timeout to set.
      */
     void add_timeout(std::chrono::milliseconds timeout) & noexcept
@@ -569,8 +536,8 @@ public:
     }
 
     /**
-     * @brief In-place version of with_no_decompress().
-     * @param disable true to disable decompression (default), false to leave it enabled.
+     * @brief In-place `with_no_decompress()`.
+     * @param disable true to disable decompression (default), false to keep it.
      */
     void add_no_decompress(bool disable = true) & noexcept
     {
@@ -578,19 +545,9 @@ public:
     }
 
     /**
-     * @brief Supposed to be the in-place version of with_addr() — but peep the body, it's
-     * calling `set_header` with the `AUTHORIZATION` token, not an address-specific one.
-     * Straight cooked.
-     * @warning This is a real bug, not vibes. Reads like it got copy-pasted from
-     * add_bearer_auth()/add_basic_auth() right above and somebody forgot to swap the call over
-     * to set_addr(). Calling this stomps the Authorization header with `addr` instead of
-     * actually setting the target address — meanwhile with_addr() up in the builder-chain
-     * section does it correctly (calls set_addr() like it should), so these two "same method,
-     * different ref-qualifier" siblings quietly do NOT do the same thing. That's an L waiting
-     * to happen for whoever calls this expecting address-setting behavior. Flagging it here
-     * since this pass is comment-only — not touching the logic, but don't sleep on this one.
-     * @param addr gets written into the Authorization header (see warning above, that's the
-     * bug).
+     * @brief Supposed to set the target address, but it currently stomps `Authorization`.
+     * @warning Real bug: this calls `set_header(AUTHORIZATION, addr)`, not `set_addr()`.
+     * @param addr written into the Authorization header, per the bug above.
      */
     void add_addr(std::string_view addr) & noexcept
     {
@@ -598,7 +555,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_stream_id().
+     * @brief In-place `with_stream_id()`.
      * @param stream_id the stream id to set.
      */
     void add_stream_id(std::uint32_t stream_id) & noexcept
@@ -607,8 +564,7 @@ public:
     }
 
     /**
-     * @brief In-place version of with_header() — takes either a name or a `Token`, whichever's
-     * on hand.
+     * @brief In-place `with_header()`, taking a name or a `Token`.
      * @param name_or_token the header name, or its interned token.
      * @param value the header value.
      */
@@ -621,8 +577,8 @@ public:
     }
 
     /**
-     * @brief In-place version of without_header() — drops a header by name or `Token`.
-     * @param name the header name (or token) to remove.
+     * @brief In-place `without_header()`; drops a header by name or `Token`.
+     * @param name the header name or token to remove.
      */
     void pop_header(std::variant<std::string_view, types::Token> name) & noexcept
     {
@@ -630,8 +586,8 @@ public:
     }
 
     /**
-     * @brief In-place version of replace_header() — removes then re-sets, by name or `Token`.
-     * @param name the header name (or token) to replace.
+     * @brief In-place `replace_header()`; removes then re-sets, by name or `Token`.
+     * @param name the header name or token to replace.
      * @param value the new value.
      */
     void replace_header(
@@ -644,8 +600,7 @@ public:
     }
 
     /**
-     * @brief Sets the stream id directly on the member, no header round-trip involved, straight
-     * to the point.
+     * @brief Stores the stream id directly, no header round-trip.
      * @param stream_id the stream id to store.
      */
     void set_stream_id(std::uint32_t stream_id) & noexcept
@@ -654,7 +609,7 @@ public:
     }
 
     /**
-     * @brief Sets the timeout directly on the member.
+     * @brief Stores the timeout directly.
      * @param timeout the timeout to store.
      */
     void set_timeout(std::chrono::milliseconds timeout) & noexcept
@@ -663,8 +618,8 @@ public:
     }
 
     /**
-     * @brief Grabs the stream id.
-     * @return the stream id this request is tagged with.
+     * @brief Returns the stream id this request is tagged with.
+     * @return the stream id.
      */
     [[nodiscard]] std::uint32_t get_stream_id() const noexcept
     {
@@ -672,7 +627,7 @@ public:
     }
 
     /**
-     * @brief Grabs the configured timeout.
+     * @brief Returns the configured timeout.
      * @return the timeout for this request.
      */
     [[nodiscard]] const std::chrono::milliseconds& get_timeout() const noexcept
@@ -683,12 +638,8 @@ public:
     // --- Virtual Interface ---
 
     /**
-     * @brief Sets a header by name or `Token` — this is the real customization point, the one
-     * that every `with_header`/`add_header` overload up above ultimately funnels down into.
-     * @warning Base impl is just `std::abort()`, no cap, straight crash. This MUST be
-     * overridden by every concrete request type or the entire header-setting API is a hard
-     * crash waiting to happen the second anyone calls it. No silent no-op fallback to save you
-     * here — forget to override this and it's cooked, full stop, program's going down.
+     * @brief Sets a header by name or `Token`, the funnel every header setter uses.
+     * @warning Base impl calls `std::abort()`; each concrete request must override it.
      * @param name_or_token the header name, or its interned token.
      * @param value the header value.
      */
@@ -700,9 +651,8 @@ public:
 
     /**
      * @brief Removes a header by name or `Token`.
-     * @warning Base impl aborts — mandatory override, same deal as set_header() right above, no
-     * exceptions.
-     * @param name the header name (or token) to remove.
+     * @warning Base impl aborts; must be overridden.
+     * @param name the header name or token to remove.
      */
     virtual void remove_header(std::variant<std::string_view, types::Token> name) &
     {
@@ -711,9 +661,9 @@ public:
 
     /**
      * @brief Looks up a header's value by name or `Token`.
-     * @warning Base impl aborts — mandatory override, same story as the rest of this section.
+     * @warning Base impl aborts; must be overridden.
      * @param name_or_token the header name, or its interned token.
-     * @return the header's value if it's set.
+     * @return the header's value.
      */
     [[nodiscard]] virtual std::string_view
     find_header(std::variant<std::string_view, types::Token> name_or_token) const noexcept
@@ -722,10 +672,9 @@ public:
     }
 
     /**
-     * @brief Wipes every header off this request. This is the real `&`-qualified impl that the
-     * rvalue `with`-style clear_headers() wrapper up in the builder section actually routes
-     * into, not some coincidence of naming.
-     * @warning Base impl aborts — mandatory override, same as every other method down here.
+     * @brief Wipes every header off this request.
+     * @warning Base impl aborts; must be overridden.
+     * @note The rvalue `clear_headers() &&` wrapper routes into this one.
      */
     virtual void clear_headers() & noexcept
     {
@@ -733,9 +682,9 @@ public:
     }
 
     /**
-     * @brief Toggles whether response decompression should be skipped for this request.
-     * @warning Base impl aborts — mandatory override.
-     * @param disable true to disable decompression, false to leave it on.
+     * @brief Toggles skipping response decompression for this request.
+     * @warning Base impl aborts; must be overridden.
+     * @param disable true to disable decompression, false to keep it.
      */
     virtual void set_no_decompress(bool disable) & noexcept
     {
@@ -744,7 +693,7 @@ public:
 
     /**
      * @brief Sets the target address for this request.
-     * @warning Base impl aborts — mandatory override.
+     * @warning Base impl aborts; must be overridden.
      * @param addr the address to set.
      */
     virtual void set_addr(std::string_view addr) & noexcept
@@ -753,10 +702,8 @@ public:
     }
 
     /**
-     * @brief Sets the request body, taking full ownership of `body`.
-     * @warning Base impl aborts — mandatory override, and heads up, every other set_body
-     * overload floating around this class (the range-based template right below included) all
-     * funnel down into this exact one eventually. Override this one and the rest just work.
+     * @brief Sets the request body, taking ownership of `body`.
+     * @warning Base impl aborts; every set_body overload funnels into this one.
      * @param body the bytes to install as the request body.
      */
     // FIXME(clang-tidy): cppcoreguidelines-rvalue-reference-param-not-moved — base impl aborts
@@ -769,12 +716,8 @@ public:
       // override for virtual dispatch
 
     /**
-     * @brief Sets the request body from any input range of `std::byte` — materializes the range
-     * into a real `std::vector<std::byte>` and forwards straight to the virtual set_body()
-     * overload right above. Convenience wrapper, that's it.
-     * @tparam R an input range whose value type is `std::byte` (and isn't already a
-     * `std::vector<std::byte>` — that case is handled directly by the virtual overload, no need
-     * to route it through here too).
+     * @brief Sets the body from any byte range, forwarding to the virtual overload.
+     * @tparam R an input range of `std::byte`, not a `std::vector<std::byte>`.
      * @param body_range the byte range to copy into the body.
      */
     template<std::ranges::input_range R>
@@ -786,9 +729,8 @@ public:
     }
 
     /**
-     * @brief Grabs the method header. GET, POST, whatever got set.
-     * @warning Base impl aborts — same mandatory-override deal as the whole rest of this
-     * section, not repeating the full speech for every single getter but consider it said.
+     * @brief Returns the method header, GET, POST, whatever was set.
+     * @warning Base impl aborts; must be overridden.
      * @return the method string.
      */
     [[nodiscard]] virtual std::string_view get_method() const noexcept
@@ -797,8 +739,8 @@ public:
     }
 
     /**
-     * @brief Grabs the path header.
-     * @warning Base impl aborts — mandatory override, no exceptions.
+     * @brief Returns the path header.
+     * @warning Base impl aborts; must be overridden.
      * @return the path string.
      */
     [[nodiscard]] virtual std::string_view get_path() const noexcept
@@ -807,8 +749,8 @@ public:
     }
 
     /**
-     * @brief Grabs the host.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the host.
+     * @warning Base impl aborts; must be overridden.
      * @return the host string.
      */
     [[nodiscard]] virtual std::string_view get_host() const noexcept
@@ -817,8 +759,8 @@ public:
     }
 
     /**
-     * @brief Grabs the scheme header.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the scheme header.
+     * @warning Base impl aborts; must be overridden.
      * @return the scheme string.
      */
     [[nodiscard]] virtual std::string_view get_scheme() const noexcept
@@ -827,8 +769,8 @@ public:
     }
 
     /**
-     * @brief Grabs the authority header.
-     * @warning Base impl aborts — mandatory override, still.
+     * @brief Returns the authority header.
+     * @warning Base impl aborts; must be overridden.
      * @return the authority string.
      */
     [[nodiscard]] virtual std::string_view get_authority() const noexcept
@@ -837,8 +779,8 @@ public:
     }
 
     /**
-     * @brief Grabs the content-type header.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the content-type header.
+     * @warning Base impl aborts; must be overridden.
      * @return the content-type string.
      */
     [[nodiscard]] virtual std::string_view get_content_type() const noexcept
@@ -847,8 +789,8 @@ public:
     }
 
     /**
-     * @brief Grabs the accept header.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the accept header.
+     * @warning Base impl aborts; must be overridden.
      * @return the accept string.
      */
     [[nodiscard]] virtual std::string_view get_accept() const noexcept
@@ -857,8 +799,8 @@ public:
     }
 
     /**
-     * @brief Grabs the user-agent header.
-     * @warning Base impl aborts — mandatory override, at this point you know the drill.
+     * @brief Returns the user-agent header.
+     * @warning Base impl aborts; must be overridden.
      * @return the user-agent string.
      */
     [[nodiscard]] virtual std::string_view get_user_agent() const noexcept
@@ -867,8 +809,8 @@ public:
     }
 
     /**
-     * @brief Grabs the authorization header. Handle with care, that's sensitive stuff.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns the authorization header, which is sensitive material.
+     * @warning Base impl aborts; must be overridden.
      * @return the authorization string.
      */
     [[nodiscard]] virtual std::string_view get_authorization() const noexcept
@@ -877,8 +819,8 @@ public:
     }
 
     /**
-     * @brief Grabs a mutable view over the request body, so callers can actually poke at it.
-     * @warning Base impl aborts — mandatory override.
+     * @brief Returns a mutable view over the request body.
+     * @warning Base impl aborts; must be overridden.
      * @return a mutable `BufferView` over the body bytes.
      */
     [[nodiscard]] virtual ::io::buffering::BufferView& get_body() noexcept
@@ -887,10 +829,9 @@ public:
     }
 
     /**
-     * @brief Const overload — grabs a read-only view over the request body, look but don't
-     * touch.
-     * @warning Base impl aborts — mandatory override.
-     * @return a read-only `BufferView` over the body bytes.
+     * @brief Returns a read-only view over the request body.
+     * @warning Base impl aborts; must be overridden.
+     * @return a const `BufferView` over the body bytes.
      */
     [[nodiscard]] virtual const ::io::buffering::BufferView& get_body() const noexcept
     {
@@ -898,8 +839,9 @@ public:
     }
 
     /**
-     * @brief Materializes the body bytes as text. BufferView may span several nodes, so a
-     * single contiguous string_view is not available; consumers that need text call this once.
+     * @brief Copies the body bytes into a string.
+     * @note `BufferView` may span several nodes, so no contiguous `string_view` exists.
+     * @return the body as text.
      */
     [[nodiscard]] std::string body_as_string() const
     {
@@ -911,9 +853,9 @@ public:
     }
 
     /**
-     * @brief Grabs every header currently set on this request, the whole collection in one go.
-     * @warning Base impl aborts — mandatory override, last one in this section, you made it.
-     * @return all headers as a vector of `HeaderEntry` (static or dynamic flavored).
+     * @brief Returns every header currently set on this request.
+     * @warning Base impl aborts; must be overridden.
+     * @return the headers as `HeaderEntry` values.
      */
     [[nodiscard]] virtual std::vector<HeaderEntry> get_headers() const noexcept
     {

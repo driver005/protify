@@ -24,8 +24,7 @@ class ISerdeFormat
 {
 public:
     /**
-     * @brief Virtual dtor, default's good — format backends clean up fine through the base
-     * pointer, no extra motion needed.
+     * @brief Defaulted virtual dtor; format backends clean up through the base pointer.
      */
     virtual ~ISerdeFormat() = default;
     ISerdeFormat() = default;
@@ -35,29 +34,26 @@ public:
     ISerdeFormat& operator=(ISerdeFormat&&) = delete;
 
     /**
-     * @brief The wire content-type this format answers to (e.g. `"application/json"`) — this
-     * is the key the global `plugin::PluginRegister` looks formats up by.
-     * @return the content-type string.
+     * @brief The content-type this format answers to, the key plugins are looked up by.
+     * @return the content-type string, e.g. `"application/json"`.
      */
     [[nodiscard]] virtual std::string_view content_type() const noexcept = 0;
     /**
-     * @brief A short human-readable name for this format, for logs/diagnostics.
-     * @return the format's name (e.g. `"json"`).
+     * @brief Short human-readable name, for logs and diagnostics.
+     * @return the format's name, e.g. `"json"`.
      */
     [[nodiscard]] virtual std::string_view format_name() const noexcept = 0;
     /**
      * @brief Encodes a generic reflected value to this format's wire bytes.
      * @param value the value to encode, already reduced to `rfl::Generic` by the host.
-     * @return the encoded wire text, or an error message if `value` can't be represented in
-     * this format.
+     * @return the wire text, or an error message if the value does not fit this format.
      */
     [[nodiscard]] virtual std::expected<std::string, std::string>
     encode(const rfl::Generic& value) const = 0;
     /**
-     * @brief Decodes wire bytes in this format into a generic reflected value.
+     * @brief Decodes wire bytes into a generic reflected value.
      * @param data the raw wire text to decode.
-     * @return the decoded `rfl::Generic`, or an error message if `data` isn't valid for this
-     * format.
+     * @return the decoded `rfl::Generic`, or an error message if `data` is invalid.
      */
     [[nodiscard]] virtual std::expected<rfl::Generic, std::string>
     decode(std::string_view data) const = 0;

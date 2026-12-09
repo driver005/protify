@@ -1,6 +1,7 @@
 export module interfaces:logger;
 
 import std;
+
 export namespace interfaces {
 
 enum class LogLevel : std::uint8_t
@@ -37,56 +38,51 @@ constexpr std::string_view to_string(LogLevel level)
 class ILogger
 {
 public:
-    /// @brief Default ctor — kept explicit since declaring the copy/move members below would
-    /// otherwise suppress it, and derived loggers (e.g. Plugin, LoggerAdapter) rely on default
-    /// constructing this base.
+    /**
+     * @brief Default ctor, kept explicit; the copy/move members below would suppress it.
+     */
     ILogger() = default;
 
     /**
-     * @brief Virtual dtor, default's fine — loggers clean up fine through the base pointer,
-     * nothing else needed, straight bet.
+     * @brief Defaulted virtual dtor; loggers clean up fine through the base pointer.
      */
     virtual ~ILogger() = default;
 
     /**
-     * @brief Copy ctor, defaulted — no data members of its own, so member-wise copy is
-     * trivially correct.
+     * @brief Defaulted copy; no members of its own, so member-wise copy is trivially right.
      */
     ILogger(const ILogger&) = default;
     /**
-     * @brief Copy assignment, defaulted alongside the copy ctor for the same reason.
+     * @brief Defaulted copy assignment, same reasoning as the copy ctor.
      */
     ILogger& operator=(const ILogger&) = default;
     /**
-     * @brief Move ctor, defaulted — same story, nothing owned that needs special handling.
+     * @brief Defaulted move; nothing owned needs special handling.
      */
     ILogger(ILogger&&) = default;
     /**
-     * @brief Move assignment, defaulted to round out the set.
+     * @brief Defaulted move assignment, completing the set.
      */
     ILogger& operator=(ILogger&&) = default;
 
     /**
-     * @brief Tells you which logger you're actually holding onto (console, file, whatever sink
-     * got wired in) — lowkey just its name tag.
+     * @brief Name tag of whichever sink this logger writes to.
      * @return the logger's name.
      */
     [[nodiscard]] virtual std::string_view get_name() const noexcept = 0;
 
     // The actual logging endpoint. No templates here to keep ABI stable across plugins.
     /**
-     * @brief Ships a log line at the given severity — this is the real write path, kept
-     * non-templated on purpose so the ABI stays stable across plugin boundaries. Templates and
-     * stable ABIs don't mix, so this stays boring and concrete on purpose.
-     * @param level how serious this line is, debug all the way up through fatal.
-     * @param message the text getting logged.
+     * @brief Writes one log line at the given severity.
+     * @note Non-templated on purpose: templates would break ABI stability across plugins.
+     * @param level the line's severity, debug through fatal.
+     * @param message the text to log.
      */
     virtual void write(LogLevel level, std::string_view message) noexcept = 0;
 
     /**
-     * @brief Shortcut for logging straight at Error severity without spelling out the level
-     * every single time — for when something's already an L and you know it.
-     * @param message the error text getting logged.
+     * @brief Shorthand for logging at Error severity.
+     * @param message the error text.
      */
     virtual void error(std::string_view message) noexcept = 0;
 };

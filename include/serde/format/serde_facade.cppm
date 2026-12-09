@@ -10,19 +10,16 @@ import plugin_register;
 
 export namespace serde {
 
-/// @brief The dynamic reflected-value type every format plugin's encode/decode crosses the ABI
-/// as. Re-exported from `interfaces::Value` (the real alias for `rfl::Generic`) rather than
-/// defined here — `interfaces:worker.cppm` needs this same type for `IWorker::execute`'s input,
-/// and `serde` already `import interfaces`, so the alias has to flow that direction:
-/// `interfaces` owning it and `serde` re-exporting it, not the reverse (which would cycle).
+/**
+ * @brief Dynamic reflected-value type every format plugin's encode/decode crosses the ABI as.
+ * @note Re-exported from `interfaces::Value`; `serde` imports `interfaces`, never the reverse.
+ */
 using Value = interfaces::Value;
 
 /**
- * @brief Finds the serde-format handle for `content_type` in the one process-wide
- * `plugin::PluginRegister`. No format loaded for that content-type means the format genuinely
- * isn't available — no silent fallback.
- * @param content_type the wire content-type to match (e.g. `"application/json"`).
- * @return the matching format, or `nullptr` if no loaded plugin registered for it.
+ * @brief Finds the serde-format handle for `content_type` in the global registry.
+ * @param content_type the wire content-type to match, e.g. `"application/json"`.
+ * @return the matching format, or `nullptr` when no loaded plugin registered for it.
  */
 [[nodiscard]] inline interfaces::ISerdeFormat*
 find_serde_format(std::string_view content_type) noexcept
@@ -49,10 +46,9 @@ find_serde_format(std::string_view content_type) noexcept
 class Ser
 {
     /**
-     * @brief Converts a plain string into a byte vector — the wire types this class hands
-     * back everywhere, since that's what the transport layer actually wants.
+     * @brief Converts a string into the byte vector the transport layer actually wants.
      * @param str the string to convert.
-     * @return `str`'s bytes, one std::byte per char, same order.
+     * @return `str`'s bytes, one `std::byte` per char, in order.
      */
     [[nodiscard]] static std::vector<std::byte> to_bytes(std::string_view str)
     {
@@ -69,12 +65,11 @@ class Ser
     }
 
     /**
-     * @brief Parses a raw string into a reflected field's value type — the per-primitive-type
-     * conversion `from_map<T>` drives. `std::string` passes through, `bool` accepts "true"/"1",
-     * integral types go through `std::from_chars`, `std::optional<X>` recurses into `X`.
+     * @brief Parses text into a field's `VT`, one primitive at a time.
+     * @note Strings pass through, bools accept "true"/"1", integrals use `std::from_chars`.
      * @tparam VT the field's declared value type.
      * @param text the raw string to parse.
-     * @return the parsed value, or an error if `text` doesn't parse as `VT`.
+     * @return the parsed value, or an error if `text` does not parse as `VT`.
      */
     template<typename VT>
     [[nodiscard]] static std::expected<VT, std::string> field_from_string(std::string_view text)
@@ -105,29 +100,20 @@ class Ser
 
 public:
     /**
-     * @brief Runs every FieldOptions validation rule on `value`.
-     * @note Declared with a deduced return type: the definition lives in :serializer so this
-     * partition need not import :error (which already imports :serde_facade).
+     * @brief Runs every `FieldOptions` validation rule on `value`.
+     * @note Deduced return type; the definition lives in :serializer to avoid importing :error.
      */
     template<typename T>
     [[nodiscard]] static auto validate(const T& value);
 
     /**
-     * @brief Serializes a single value, dispatching to whichever format plugin is registered
-     * in the global `plugin::PluginRegister` for `accept`.
-     * @note Any `T` works here, not just `ISerializable` ones — `rfl::to_generic` reduces it
-     * to an `rfl::Generic` first (using the `Reflector<T>` specialization `converter.cppm`
-     * already provides for `ISerializable` types, or rfl's own native reflection otherwise),
-     * and only that generic value crosses into the plugin's `encode`.
+     * @brief Serializes a value to bytes via the format plugin registered for `accept`.
+     * @note Any `T` works: `rfl::to_generic` reduces it before the plugin's `encode` sees it.
      * @tparam T the type being encoded.
-     * @param accept the requested content-type (e.g. an Accept header value) to match
-     * against a registered format's `content_type`.
+     * @param accept the requested content-type, e.g. an Accept header value.
      * @param value the instance to serialize.
-     * @warning No silent JSON fallback — if no format plugin is registered for `accept`, this
-     * returns an error payload instead of guessing. That's the whole point: a format that
-     * isn't loaded isn't available.
-     * @return the encoded bytes, or an error payload if no format is registered for `accept`
-     * or the registered format's `encode` itself fails.
+     * @warning No JSON fallback; an unregistered `accept` yields an error payload instead.
+     * @return the encoded bytes, or an error payload if no format matches or `encode` fails.
      */
     template<typename T>
     [[nodiscard]] static std::vector<std::byte> serialize(std::string_view accept, const T& value)
@@ -144,17 +130,12 @@ public:
     }
 
     /**
-     * @brief Deserializes raw bytes into T, dispatching to whichever format plugin is
-     * registered in the global `plugin::PluginRegister` for `content_type`.
+     * @brief Deserializes raw bytes into `T` via the format registered for `content_type`.
      * @tparam T the type being decoded into.
-     * @param content_type the wire content-type (e.g. a Content-Type header value) used to
-     * pick which registered format's `decode` runs.
-     * @param data the raw encoded bytes/text to decode.
-     * @warning No format registered for `content_type` (i.e. the plugin isn't loaded) returns
-     * a clean error, same as an unsupported content-type always did — no silent fallback.
-     * @return the decoded T, or an error message if no format is registered for
-     * `content_type`, the registered format's `decode` fails, or the decoded generic value
-     * doesn't match T's shape.
+     * @param content_type the wire content-type that picks which format's `decode` runs.
+     * @param data the raw encoded bytes or text to decode.
+     * @warning No fallback: an unloaded plugin is a clean error, never a guess.
+     * @return the decoded `T`, or an error describing the failure.
      */
     template<typename T>
     [[nodiscard]] static std::expected<T, std::string>
@@ -176,15 +157,11 @@ public:
     }
 
     /**
-     * @brief Deserializes a flat `map<string,string>` into T by walking
-     * `Serializable<T>::fields()` and looking each field up by name — no format plugin needed
-     * (unlike `deserialize<T>`, which always goes through registered JSON/TOML text). For
-     * worker task inputs (already a flat key/value map) and anything else shaped that way. A
-     * field missing from `input` is left at its default-constructed value; a field present but
-     * unparseable for its type is a hard error.
+     * @brief Deserializes a flat `string->string` map into `T`, field by field.
+     * @note Missing keys leave fields default-constructed; an unparseable value is a hard error.
      * @tparam T an `ISerializable` type.
      * @param input the flat key/value map to pull fields from.
-     * @return the populated T, or the first field-parse error encountered.
+     * @return the populated `T`, or the first field-parse error.
      */
     template<ISerializable T>
     [[nodiscard]] static std::expected<T, std::string>
@@ -228,14 +205,11 @@ public:
     }
 
     /**
-     * @brief Decodes a dynamic `Value` into T via `rfl::from_generic` — the counterpart to
-     * `from_map<T>` for callers that already have a `Value` (e.g. a task's input,
-     * `TaskInstance:: input_data`) rather than a flat string map. Real reflect-cpp decode:
-     * ints/bools/nested objects/arrays all convert natively, not just the string coercions
-     * `from_map` is limited to.
+     * @brief Decodes a dynamic `Value` into `T` via `rfl::from_generic`.
+     * @note Real conversion, not string coercion: ints, bools, objects, and arrays all work.
      * @tparam T an `ISerializable` type.
      * @param value the dynamic value to decode.
-     * @return the populated T, or an error message if `value`'s shape doesn't match T.
+     * @return the populated `T`, or an error if the shape does not match.
      */
     template<typename T>
     [[nodiscard]] static std::expected<T, std::string> from_value(const Value& value)
@@ -248,17 +222,12 @@ public:
     }
 
     /**
-     * @brief Decodes raw bytes into the dynamic `rfl::Generic` tree itself, dispatching to
-     * whichever format plugin is registered for `content_type` — skips the `rfl::from_generic
-     * <T>` step `deserialize<T>()` does, for callers that want to navigate an unknown-shape
-     * document (e.g. walking an OpenAPI spec) rather than decode into a known reflected type.
-     * @param content_type the wire content-type used to pick which registered format's
-     * `decode` runs.
-     * @param data the raw encoded bytes/text to decode.
-     * @warning Same no-silent-fallback rule as `deserialize<T>()` — no format registered for
-     * `content_type` is a clean error, not a guess.
-     * @return the decoded `rfl::Generic` tree, or an error message if no format is registered
-     * for `content_type` or the registered format's `decode` fails.
+     * @brief Decodes raw bytes into the dynamic `Value` tree, skipping typed conversion.
+     * @note For unknown-shape documents such as OpenAPI specs.
+     * @param content_type the wire content-type that picks which format's `decode` runs.
+     * @param data the raw encoded bytes or text to decode.
+     * @warning Same no-fallback rule as `deserialize`: an unloaded plugin is an error.
+     * @return the decoded tree, or an error if no format matches or `decode` fails.
      */
     [[nodiscard]] static std::expected<Value, std::string>
     decode_generic(std::string_view content_type, std::string_view data)
@@ -271,11 +240,8 @@ public:
     }
 
     /**
-     * @brief JSON-encodes `value` directly via `rfl::json::write` — always JSON, no plugin
-     * lookup, no `accept` parameter. For callers that need JSON specifically as an internal
-     * storage/embedding format (e.g. `Cache::cache_value`, `connector::Sql`'s
-     * `json_populate_record` payloads) rather than a content-negotiated wire format; those
-     * callers shouldn't need their own `#include <rfl/json.hpp>` just for this one call.
+     * @brief JSON-encodes `value` directly, no plugin lookup and no `accept`.
+     * @note For internal storage uses that need JSON specifically, not content negotiation.
      * @tparam T the type being encoded.
      * @param value the instance to encode.
      * @return the JSON-encoded string.
@@ -287,13 +253,10 @@ public:
     }
 
     /**
-     * @brief Wraps an error message as a minimal `{"error":"..."}` JSON payload — always
-     * JSON, `accept` is ignored here too. Hand-formatted, not routed through any format
-     * plugin — has to work even when nothing is loaded, since it's what reports that.
+     * @brief Wraps an error message as a minimal `{"error":"..."}` JSON payload.
+     * @note Hand-formatted so it works even when no format plugin is loaded.
      * @param message the error text to embed.
-     * @warning `message` is dropped straight into the JSON string with no escaping — a
-     * message containing a `"` or control character produces malformed JSON. Only feed this
-     * trusted, pre-sanitized text.
+     * @warning No escaping: a quote or control character in `message` breaks the JSON.
      * @return the encoded error payload as bytes.
      */
     [[nodiscard]] static std::vector<std::byte>
@@ -303,8 +266,7 @@ public:
     }
 
     /**
-     * @brief Passes `data` straight through to bytes, no encoding applied — for callers
-     * that already have wire-ready text and just need the byte-vector shape.
+     * @brief Passes `data` straight through to bytes, no encoding applied.
      * @param data the pre-encoded text to pass through untouched.
      * @return `data`'s bytes, unchanged.
      */
@@ -316,26 +278,14 @@ public:
 };
 
 /**
- * @brief Global content-negotiation middleware — validates a request's content types against
- * the registered serde formats before it ever reaches a handler, so a request the server can't
- * actually parse or represent is rejected up front with the right status instead of being run
- * and then handed a success status carrying a `{"error":...}` body it couldn't serialize.
- *
- * Two checks, exact-match against the registered serde plugins (no wildcard/fallback — the server
- * only speaks the formats a plugin registered):
- *   - inbound: if the request carries a body, its `Content-Type` must name a registered format,
- *     else `415 Unsupported Media Type`;
- *   - outbound: the `Accept` header must name a registered format, else `406 Not Acceptable`
- *     (an absent/empty Accept, and the wildcard `* / *`, both fail — there is no default).
- * On a miss it replies + calls `send` and does NOT call `next`, which (via the router's global
- * `execute_wrapping`) skips the handler entirely. On a clean match it calls `next` to continue.
- *
- * Must be a plain free function: `interfaces::MiddlewareFn` is a function pointer, so this
- * can't capture — it reads the process-global `plugin::PluginRegister` instead.
- * @param req the inbound request; its `content-type`/`accept` headers and body are read.
- * @param res the response — set to 415/406 with an error body on a rejection.
- * @param next the continuation into the rest of dispatch; called only on the accept path.
- * @param send the response-completion callback; called only on a rejection here.
+ * @brief Rejects requests whose content types no registered format can handle.
+ * @note Inbound body: unregistered `Content-Type` gets 415.
+ * @note Outbound: unregistered `Accept` gets 406; wildcard `* / *` also fails.
+ * @note Must be a plain function pointer; it reads the global registry.
+ * @param req the inbound request; headers and body are read.
+ * @param res set to 415/406 with an error body on rejection.
+ * @param next continuation into dispatch; called only on the accept path.
+ * @param send response-completion callback; called only on a rejection.
  */
 inline void content_negotiation_middleware(
     interfaces::io::IRequest& req,

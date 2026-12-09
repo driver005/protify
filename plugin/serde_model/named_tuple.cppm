@@ -26,14 +26,11 @@ struct NamedTupleBridge
 };
 
 /**
- * @brief Builds an `rfl::NamedTuple` snapshot of `object`, one named field per FieldDesc in
- * `Fds...` — each field's value goes through its FieldConverter::to_rfl first, so this is
- * the bridge between this codebase's FieldDesc reflection and rfl's own NamedTuple world.
+ * @brief Builds an `rfl::NamedTuple` snapshot of `object`, one field per FieldDesc.
  * @tparam T the serializable type being snapshotted.
- * @tparam Fds the FieldDesc pack describing `T`'s fields (deduced from the trailing
- * `std::tuple<Fds...>` argument, normally `Serializable<T>::fields()`).
+ * @tparam Fds the FieldDesc pack from `Serializable<T>::fields()`.
  * @param object the instance to read field values from.
- * @return an `rfl::NamedTuple` with one named entry per field in `Fds...`.
+ * @return the NamedTuple, values already through `FieldConverter::to_rfl`.
  */
 template<typename T, typename... Fds>
 auto NamedTupleBridge::build(const T& object, std::tuple<Fds...> field_descriptors)
@@ -56,12 +53,11 @@ auto NamedTupleBridge::build(const T& object, std::tuple<Fds...> field_descripto
 }
 
 /**
- * @brief The inverse of build_named_tuple — walks `named_tuple` and writes each field back
- * onto `object` via its setter, running every value through FieldConverter::from_rfl first.
+ * @brief Inverse of `build`: writes `named_tuple` fields back onto `object` in place.
  * @tparam T the serializable type being populated.
- * @tparam NT the rfl::NamedTuple type produced by a matching `build_named_tuple` call.
+ * @tparam NT the matching `rfl::NamedTuple` type.
  * @tparam Fds the FieldDesc pack describing `T`'s fields.
- * @param object the instance to write field values onto, mutated in place.
+ * @param object the instance to mutate in place.
  * @param named_tuple the NamedTuple to read field values from.
  */
 template<typename T, typename NT, typename... Fds>

@@ -1,6 +1,7 @@
 export module interfaces:otel;
 
 import std;
+
 export namespace interfaces {
 
 enum class SpanKind : std::uint8_t
@@ -29,9 +30,8 @@ enum class LogSeverity : std::uint8_t
 };
 
 /**
- * @brief One OTel attribute value — the small closed set the wire format actually supports
- * (string/int/float/bool), kept as a variant rather than a template so it can cross the plugin
- * ABI boundary without instantiating anything across a `.so` edge.
+ * @brief One OTel attribute value: the closed set the wire format actually supports.
+ * @note A variant, not a template, so it crosses the plugin ABI without instantiating.
  */
 using AttributeValue = std::variant<std::string_view, std::int64_t, double, bool>;
 
@@ -40,24 +40,19 @@ using AttributeValue = std::variant<std::string_view, std::int64_t, double, bool
  */
 class Attribute
 {
-    public:
+public:
     std::string_view key;
     AttributeValue value;
 };
 
 /**
- * @brief W3C trace-context identifiers for one logical span — plain data, no virtuals. This is
- * what gets generated once by `telemetry`'s ambient layer and handed identically to every
- * registered `ITracerProvider` (so fan-out providers agree on the same span/trace ids),
- * captured by value across thread hops (e.g. `WorkerContext::resolve_response()`), and
- * serialized into the outbound `traceparent` wire header.
- * @warning `trace_id`/`span_id` all-zero means "no context" (root with nothing generated yet) —
- * mirrors the W3C spec's own "all-zero is invalid" convention, don't hand out an all-zero id as
- * if it were real.
+ * @brief W3C trace-context ids for one logical span; plain data, no virtuals.
+ * @note The ambient layer generates these once and hands the same context to every provider.
+ * @warning All-zero `trace_id`/`span_id` means no context; never pass them off as real ids.
  */
 class SpanContext
 {
-    public:
+public:
     std::array<std::byte, 16> trace_id{};
     std::array<std::byte, 8> span_id{};
     std::array<std::byte, 8> parent_span_id{};
@@ -65,9 +60,7 @@ class SpanContext
 };
 
 /**
- * @brief One per-provider span handle — a logical span held by `telemetry::ScopedSpan` gets
- * one of these per currently-registered `ITracerProvider` (the fan-out itself lives one level
- * up, here it's just "this one provider's view of this one span").
+ * @brief One provider's handle onto one logical span; fan-out lives one level up.
  */
 class ISpan
 {
@@ -95,25 +88,21 @@ public:
 
     /**
      * @brief Sets this span's completion status.
-     * @param status OK/ERROR/UNSET.
-     * @param description optional human-readable detail, mainly meaningful alongside ERROR.
+     * @param status OK, ERROR, or UNSET.
+     * @param description optional detail, mostly meaningful alongside ERROR.
      */
     virtual void set_status(SpanStatus status, std::string_view description) noexcept = 0;
 
     /**
-     * @brief Marks this span complete (records the end timestamp). Idempotent — a provider
-     * should tolerate a second call quietly, since `ScopedSpan` may call this both explicitly
-     * and again from its destructor.
+     * @brief Marks the span complete, recording the end timestamp.
+     * @note Idempotent: `ScopedSpan` may call it explicitly and again from its dtor.
      */
     virtual void end() noexcept = 0;
 };
 
 /**
- * @brief A tracing backend as a plugin capability — one of `IOtelProvider`'s three optional
- * sub-providers. Takes an already-generated `SpanContext` rather than minting its own ids: with
- * fan-out (multiple providers active at once), the same logical span must carry identical
- * trace/span ids across every provider, so `telemetry`'s ambient layer generates them once and
- * hands the same `SpanContext` to every registered provider's `start_span()`.
+ * @brief Tracing backend as a plugin capability, handed an already-generated `SpanContext`.
+ * @note With fan-out, ids must match across providers, so the ambient layer mints them once.
  */
 class ITracerProvider
 {
@@ -127,9 +116,9 @@ public:
 
     /**
      * @brief Starts a new span under this provider.
-     * @param name the span's operation name (e.g. `"POST /tasks/:id/result"`).
-     * @param kind the span's role (server/client/internal/...).
-     * @param ctx the already-generated trace/span/parent ids this span must record under.
+     * @param name the operation name, e.g. `"POST /tasks/:id/result"`.
+     * @param kind the span's role: server, client, internal, and friends.
+     * @param ctx the already-generated trace/span/parent ids to record under.
      * @param attrs attributes to set on the span at start time.
      * @return this provider's handle onto the new span.
      */
@@ -142,8 +131,7 @@ public:
 };
 
 /**
- * @brief A single counter instrument under one provider — monotonically-increasing sums
- * (request counts, task completions, ...).
+ * @brief A monotonically increasing counter instrument under one provider.
  */
 class ICounter
 {
@@ -164,8 +152,7 @@ public:
 };
 
 /**
- * @brief A single histogram instrument under one provider — distributions (task duration,
- * request latency, ...).
+ * @brief A distribution instrument under one provider, for durations and latencies.
  */
 class IHistogram
 {
@@ -186,10 +173,8 @@ public:
 };
 
 /**
- * @brief A metrics backend as a plugin capability — the second of `IOtelProvider`'s three
- * optional sub-providers. Instrument creation is by name; `telemetry::MeterRegistry` caches
- * the returned handles so repeated `counter_add("task.completed", ...)`-style facade calls
- * don't re-create the instrument every time.
+ * @brief Metrics backend as a plugin capability, second of `IOtelProvider`'s three.
+ * @note `telemetry::MeterRegistry` caches instrument handles, so facade calls stay cheap.
  */
 class IMeterProvider
 {
@@ -202,20 +187,20 @@ public:
     IMeterProvider& operator=(IMeterProvider&&) = delete;
 
     /**
-     * @brief Creates (or looks up) a counter instrument by name.
+     * @brief Creates or looks up a counter instrument by name.
      * @param name the instrument's name.
      * @param description human-readable description.
-     * @param unit the instrument's unit (e.g. `"1"`, `"ms"`).
+     * @param unit the instrument's unit, e.g. `"1"` or `"ms"`.
      * @return a handle to add values through.
      */
     [[nodiscard]] virtual std::shared_ptr<ICounter>
     create_counter(std::string_view name, std::string_view description, std::string_view unit) = 0;
 
     /**
-     * @brief Creates (or looks up) a histogram instrument by name.
+     * @brief Creates or looks up a histogram instrument by name.
      * @param name the instrument's name.
      * @param description human-readable description.
-     * @param unit the instrument's unit (e.g. `"ms"`).
+     * @param unit the instrument's unit, e.g. `"ms"`.
      * @return a handle to record observations through.
      */
     [[nodiscard]] virtual std::shared_ptr<IHistogram> create_histogram(
@@ -226,14 +211,12 @@ public:
 };
 
 /**
- * @brief One OTel log record — what `OtelLogBridge` (an `interfaces::ILogger` that registers
- * into the existing `telemetry::LoggerRegistry`) builds out of every fanned-out
- * `telemetry::*` call, carrying whatever ambient trace/span context was active on the
- * calling thread at the time.
+ * @brief One OTel log record built by `OtelLogBridge` from a fanned-out log call.
+ * @note Carries whatever ambient trace/span context was active on the calling thread.
  */
 class LogRecord
 {
-    public:
+public:
     std::string_view body;
     LogSeverity severity{LogSeverity::INFO};
     std::span<const Attribute> attrs;
@@ -242,10 +225,8 @@ class LogRecord
 };
 
 /**
- * @brief A log-export backend as a plugin capability — the third of `IOtelProvider`'s optional
- * sub-providers. Distinct from `interfaces::ILogger`: `ILogger` is what `telemetry` fans
- * *existing* log calls out to; this is the actual OTel-logs export target `OtelLogBridge`
- * forwards into.
+ * @brief Log-export backend as a plugin capability, third of `IOtelProvider`'s three.
+ * @note Distinct from `ILogger`: that is the fan-out target, this is where logs get exported.
  */
 class ILogRecordProvider
 {
@@ -265,11 +246,8 @@ public:
 };
 
 /**
- * @brief The single aggregate capability a plugin implements to participate as an OTel provider
- * — mirrors how `IOtelProvider` is what crosses the plugin ABI (one `otel_get()` call, one
- * `CONGELADO_CAP_OTEL` bit), while the three signal-specific interfaces above are the actual
- * per-signal contracts. Each accessor defaults to `nullptr` so a plugin can support any subset
- * of the three signals — e.g. a metrics-only exporter just overrides `get_meter_provider()`.
+ * @brief The aggregate OTel capability a plugin implements, crossing the plugin ABI once.
+ * @note Each accessor defaults to `nullptr`, so a plugin may support any subset of signals.
  */
 class IOtelProvider
 {
