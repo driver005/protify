@@ -1,6 +1,7 @@
 export module interfaces;
 
 export import :client;
+export import :database;
 export import :consts;
 export import :logger;
 export import :otel;

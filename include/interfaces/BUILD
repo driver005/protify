@@ -7,6 +7,7 @@ congelado_module_library(
     primary_interface = "interfaces.cppm",
     partitions = [
         "client.cppm",
+        "database.cppm",
         "consts.cppm",
         "logger.cppm",
         "otel.cppm",

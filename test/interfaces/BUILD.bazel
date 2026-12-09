@@ -3,6 +3,16 @@ load("//third_party/toolchain:build_defs.bzl", "congelado_cc_test")
 package(default_visibility = ["//visibility:public"])
 
 congelado_cc_test(
+    name = "database",
+    srcs = ["database_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "//include/shared:shared",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
     name = "types",
     srcs = ["types_test.cc"],
     deps = [
