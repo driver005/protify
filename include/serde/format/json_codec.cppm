@@ -1,6 +1,6 @@
 module;
 #include <rfl/json.hpp>
-export module serde_host;
+export module serde:json_codec;
 
 import std;
 import interfaces;
@@ -162,6 +162,14 @@ class Ser
     }
 
 public:
+    /**
+     * @brief Runs every FieldOptions validation rule on `value`.
+     * @note Declared with a deduced return type: the definition lives in :serializer so this
+     * partition need not import :error (which already imports :json_codec).
+     */
+    template<typename T>
+    [[nodiscard]] static auto validate(const T& value);
+
     /**
      * @brief Serializes a single value, dispatching to whichever format plugin is registered
      * in `SerdeFormatRegistry` for `accept`.

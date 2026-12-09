@@ -5,7 +5,7 @@ import std;
 import interfaces;
 import :error_kind;
 import serde_core;
-import serde_host;
+import :json_codec;
 
 export namespace error {
 
