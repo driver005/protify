@@ -14,6 +14,11 @@ public:
         return "mock";
     }
 
+    void create(std::string_view payload, shared::QueryReadFn&& result) noexcept override
+    {
+        record("create", payload, std::move(result));
+    }
+
     void query(std::string_view payload, shared::QueryReadFn&& result) noexcept override
     {
         record("query", payload, std::move(result));
@@ -78,6 +83,24 @@ TEST(IDatabase, QueryForwardsPayloadAndResult)
 
     EXPECT_EQ(database.last_operation, "query");
     EXPECT_EQ(database.last_payload, "SELECT 1");
+    EXPECT_EQ(result, "ok");
+}
+
+TEST(IDatabase, CreateForwards)
+{
+    MockDatabase database;
+    std::string result;
+
+    database.create(
+        "CREATE TABLE t (id INT)",
+        [&](std::string_view value)
+        {
+            result = std::string{value};
+        }
+    );
+
+    EXPECT_EQ(database.last_operation, "create");
+    EXPECT_EQ(database.last_payload, "CREATE TABLE t (id INT)");
     EXPECT_EQ(result, "ok");
 }
 

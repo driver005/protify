@@ -25,6 +25,9 @@ public:
         return true;
     }
 
+    /** @brief Runs async DDL/table creation; the result arrives through `result`. */
+    virtual void create(std::string_view payload, shared::QueryReadFn&& result) noexcept = 0;
+
     /** @brief Runs an async query; the result arrives through `result`. */
     virtual void query(std::string_view payload, shared::QueryReadFn&& result) noexcept = 0;
 
