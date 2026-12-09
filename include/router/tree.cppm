@@ -10,11 +10,10 @@ import :node;
 
 export namespace router {
 
-/// @brief One registration to insert into the routing tree. Handlers/middlewares are
-/// borrowed from the caller's route array and only read during build().
+/// @brief One registration to insert; its handlers are borrowed and only read during build.
 class RouteInput
 {
-    public:
+public:
     std::string_view segment{};
     std::size_t parent_router{0};
     std::size_t router_number{0};
@@ -22,11 +21,10 @@ class RouteInput
     const Middleware<192>* middlewares{nullptr};
 };
 
-/// @brief One entry of the flattened, contiguous child-table representation consumed
-/// by RouteHandler. `children_offset` is relative to this entry's own flat index.
+/// @brief One flat child-table entry; `children_offset` is relative to its own index.
 class FlatRoute
 {
-    public:
+public:
     EdgeKind kind{EdgeKind::PATH};
     std::string segment{};
     Handler<8> handlers{};
@@ -37,12 +35,8 @@ class FlatRoute
 
 /**
  * @brief Canonical, hierarchical view of every registered route.
- *
- * Duplicate registrations of the same (parent, segment) are merged into one
- * RouteTreeNode with the union of their method handlers. flatten() then emits the
- * final flat vector in breadth-first order, where each node's children occupy a
- * contiguous slice directly after it — so offsets and child counts are exact by
- * construction instead of being inferred from registration rows.
+ * @note Duplicate (parent, segment) registrations merge into one node.
+ * @note flatten() emits children contiguously, so offsets are exact by construction.
  */
 class RouteTree
 {
@@ -91,12 +85,9 @@ public:
     }
 
     /**
-     * @brief Produces the final flat route vector in breadth-first order.
-     *
-     * Children are assigned consecutive indices right after their parent, so a node at
-     * index i with C children at indices [first, first+C) gets children_offset =
-     * first - i and children_length = C. This is the single source of truth for the
-     * offsets the matcher relies on.
+     * @brief Emits the flat route vector in breadth-first order.
+     * @note Each node's children sit right after it, so offsets need no inference.
+     * @return the flat route table, with the synthetic root first.
      */
     std::vector<FlatRoute> flatten() const
     {

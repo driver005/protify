@@ -18,12 +18,11 @@ class JsonPluginFieldParser
 {
 public:
     /**
-     * @brief Decodes one JSON plugin-section key/value pair and stashes it on `plugin_config`,
-     * trying string/int/bool in that order — same three-way dispatch parse_toml() does for
-     * TOML values. "type" also gets promoted onto its own dedicated field.
-     * @param plugin_config the plugin config being built; mutated in place.
+     * @brief Decodes one JSON plugin-section key/value pair into `plugin_config`.
+     * @param plugin_config the config being built; mutated in place.
      * @param key the section key.
      * @param value the raw simdjson element to decode.
+     * @note Values are tried as string, then int, then bool; `type` also gets its own field.
      */
     static void
     parse_field(PluginConfig& plugin_config, std::string_view key, simdjson::dom::element value)

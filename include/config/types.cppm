@@ -10,10 +10,7 @@ export namespace config {
 class PluginConfig
 {
 public:
-    /**
-     * @brief Defaulted default ctor — empty name/type/fields, ready to get filled in by the
-     * loader.
-     */
+    /** @brief Default-constructs a plugin config with empty name, type, and fields. */
     PluginConfig() = default;
 
     /**
@@ -26,7 +23,7 @@ public:
     }
 
     /**
-     * @brief Sets the plugin's type (the `type` key pulled out of its section, if present).
+     * @brief Sets the plugin's type, the `type` key pulled from its section.
      * @param type the plugin type to store.
      */
     void set_type(std::string type)
@@ -35,11 +32,10 @@ public:
     }
 
     /**
-     * @brief Stashes one raw config key/value pair, verbatim, no interpretation happening here
-     * — that's on the plugin's on_load() to figure out later. No cap, this class doesn't know
-     * or care what any key means.
+     * @brief Stashes one raw key/value pair verbatim, with no interpretation.
+     * @note The plugin owns the meaning of every key; there is no host-side schema.
      * @param key the config key.
-     * @param value the config value, stored as-is (already stringified by the caller).
+     * @param value the config value, already stringified by the caller.
      */
     void add_field(std::string key, std::string value)
     {
@@ -47,7 +43,7 @@ public:
     }
 
     /**
-     * @brief Grabs the plugin's name.
+     * @brief Gets the plugin's name.
      * @return the plugin name.
      */
     [[nodiscard]] const std::string& get_name() const noexcept
@@ -56,7 +52,7 @@ public:
     }
 
     /**
-     * @brief Grabs the plugin's type.
+     * @brief Gets the plugin's type.
      * @return the plugin type.
      */
     [[nodiscard]] const std::string& get_type() const noexcept
@@ -74,7 +70,7 @@ public:
     }
 
     /**
-     * @brief Mutable overload — same fields, but writable directly, no copy required.
+     * @brief Mutable view over the same fields, with no copy required.
      * @return all key/value fields for this plugin section.
      */
     std::unordered_map<std::string, std::string>& get_fields() noexcept
@@ -92,15 +88,12 @@ private:
 class Config
 {
 public:
-    /**
-     * @brief Defaulted default ctor — starts with zero plugins registered.
-     */
+    /** @brief Default-constructs a config with no plugins registered. */
     Config() = default;
 
     /**
-     * @brief Registers a plugin under its own name, overwriting whatever was already there
-     * under that name. Lowkey the only way plugins ever get into this config.
-     * @param plugin the plugin config to add, keyed by its get_name().
+     * @brief Registers a plugin under its own name, replacing any existing entry.
+     * @param plugin the plugin config to add, keyed by its `get_name()`.
      */
     void add_plugin(PluginConfig plugin)
     {
@@ -109,7 +102,7 @@ public:
 
     /**
      * @brief Read-only view over every registered plugin, keyed by name.
-     * @return all plugin configs, name → PluginConfig.
+     * @return all plugin configs, name to `PluginConfig`.
      */
     [[nodiscard]] const std::unordered_map<std::string, PluginConfig>& get_plugins() const noexcept
     {
@@ -117,9 +110,8 @@ public:
     }
 
     /**
-     * @brief Mutable overload — same map, but writable directly, no copy required. Straight up
-     * the escape hatch when you need to poke a plugin's config after the fact.
-     * @return all plugin configs, name → PluginConfig.
+     * @brief Mutable view over the same plugin map, with no copy required.
+     * @return all plugin configs, name to `PluginConfig`.
      */
     std::unordered_map<std::string, PluginConfig>& get_plugins() noexcept
     {
@@ -127,16 +119,10 @@ public:
     }
 
     /**
-     * @brief Registers the chosen provider(s) for one capability, from the top-level
-     * `[providers]` table — e.g. `database = "postgres"` or `logger = ["file_logger",
-     * "otel_otlp_plugin"]`. Every value is stored as a list regardless of source shape (a bare
-     * TOML/JSON string becomes a one-element list) since some capabilities genuinely allow more
-     * than one active provider at once (logger fans out to every registered sink) while others
-     * only ever use the first entry (database/search pick a single active backend) — the list
-     * shape is uniform, the "how many actually get used" policy lives with each capability's own
-     * resolution code, not here.
-     * @param capability the capability name (e.g. `"database"`, `"search"`, `"logger"`).
-     * @param providers the plugin stem name(s) chosen for it, in preference order.
+     * @brief Registers the chosen provider(s) for one capability.
+     * @note A bare string becomes a one-element list; logger fans out, database takes the first.
+     * @param capability the capability name, e.g. `database`, `search`, or `logger`.
+     * @param providers the plugin stem names chosen for it, in preference order.
      */
     void add_provider(std::string capability, std::vector<std::string> providers)
     {
@@ -145,7 +131,7 @@ public:
 
     /**
      * @brief Read-only view over every capability's chosen provider list.
-     * @return all provider selections, capability name → ordered list of plugin stem names.
+     * @return provider selections, capability name to ordered plugin stem names.
      */
     [[nodiscard]] const std::unordered_map<std::string, std::vector<std::string>>&
     get_providers() const noexcept
@@ -154,9 +140,8 @@ public:
     }
 
     /**
-     * @brief Sets the process-wide thread count — the optional top-level `threads` key. Drives
-     * the app context's contract thread pool size. Absent falls back to
-     * `std::thread::hardware_concurrency()` at read time (see App::run).
+     * @brief Sets the process-wide thread count from the top-level `threads` key.
+     * @note Absent means callers fall back to `std::thread::hardware_concurrency()`.
      * @param threads the worker-thread count to run.
      */
     void set_threads(std::size_t threads) noexcept
@@ -165,9 +150,7 @@ public:
     }
 
     /**
-     * @brief Grabs the configured process-wide thread count, if the top-level `threads` key was
-     * set — otherwise empty, in which case callers fall back to
-     * `std::thread::hardware_concurrency()`.
+     * @brief Gets the configured thread count, if the `threads` key was set.
      * @return the configured thread count, or `std::nullopt` if unset.
      */
     [[nodiscard]] const std::optional<std::size_t>& get_threads() const noexcept

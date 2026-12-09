@@ -12,23 +12,15 @@ template<std::uint8_t MaxHandlerSize = 8>
 class Handler
 {
 public:
-    /**
-     * @brief Sets up an empty handler table with the mask initialized to `HANDLER_MASK` (every
-     * method lane reads as "unset").
-     */
+    /** @brief Sets up an empty handler table, every method lane reading as unset. */
     constexpr Handler() = default;
 
     /**
-     * @brief Registers `handler` for `method`, packing its slot index into an 8-bit lane of
-     * `m_handler_mask` keyed by the method's underlying value.
-     * @param method the HTTP method to bind — its `std::to_underlying()` value times 8 picks the
-     * bit-shift for this method's lane in the mask.
+     * @brief Stores `handler` for `method` and packs its slot index into that method's lane.
+     * @param method the HTTP method to bind; its underlying value picks the lane.
      * @param handler the handler function to store.
-     * @note Each method gets one byte-wide lane in the 64-bit mask, so this scheme tops out at 8
-     * distinct method lanes, bet — a method whose underlying value pushes the shift past 63 bits is
-     * out of scope here, no bounds check on that shift.
-     * @throws std::runtime_error if `m_handler_index` has already hit `MaxHandlerSize` (table
-     * full), or if `method`'s lane in the mask is already claimed (duplicate handler).
+     * @note There is no bounds check on the lane index; a method past lane 15 is out of scope.
+     * @throws std::runtime_error if the table is full or the lane is already claimed.
      */
     constexpr void
     add_handler(const interfaces::io::types::Method& method, interfaces::HandlerFn handler)
@@ -61,8 +53,7 @@ public:
     /**
      * @brief Looks up the handler registered for `method`.
      * @param method the HTTP method to look up.
-     * @return the matching handler function, or `nullptr` if `method`'s lane reads as unset
-     * (`0xFF`).
+     * @return the matching handler, or `nullptr` when the lane reads as unset.
      */
     [[nodiscard]] constexpr interfaces::HandlerFn
     find(interfaces::io::types::Method method) const noexcept
@@ -111,23 +102,16 @@ template<std::size_t MaxHandlerSize>
 class HandlerPool
 {
 public:
-    /**
-     * @brief Sets up an empty handler pool.
-     */
+    /** @brief Sets up an empty handler pool. */
     constexpr HandlerPool() = default;
 
     /**
-     * @brief Looks up a handler stored at `idx` plus the offset packed for `method` in
-     * `handler_mask`.
-     * @param idx base offset into the pool — the start of the owning node's handler slots.
-     * @param handler_mask the packed method-to-offset mask (same encoding as
-     * `Handler::get_mask()`) for the node being queried.
+     * @brief Looks up a handler at `idx` plus the offset packed for `method`.
+     * @param idx base offset into the pool — the node's first handler slot.
+     * @param handler_mask the packed method-to-offset mask for the node being queried.
      * @param method the HTTP method being looked up.
-     * @warning No bounds check on `idx + offset` against the pool's actual size — pass a stale or
-     * mismatched `idx`/`handler_mask` pair and this reads straight out of bounds. It's
-     * `noexcept` too, so there's no safety net catching it, just UB. Don't be careless with this
-     * one.
-     * @return the matching handler, or `nullptr` if `method`'s lane in `handler_mask` is unset.
+     * @warning No bounds check on `idx + offset`; a stale pair reads out of bounds silently.
+     * @return the matching handler, or `nullptr` when the lane is unset.
      */
     [[nodiscard]] constexpr interfaces::HandlerFn find(
         std::size_t idx,
@@ -142,10 +126,9 @@ public:
     }
 
     /**
-     * @brief Appends `handler` to the pool — no reordering, no dedup, just tacks it on at the
-     * next free slot, lowkey the simplest op in this file.
+     * @brief Appends `handler` at the next free slot, with no reordering and no dedup.
      * @param handler the handler function to store.
-     * @throws std::runtime_error if the pool is already at `MaxHandlerSize`.
+     * @throws std::runtime_error if the pool is already at capacity.
      */
     constexpr void add_handler(interfaces::HandlerFn handler)
     {
@@ -165,7 +148,7 @@ public:
     }
 
     /**
-     * @brief Gets a mutable iterator to the start of the active (populated) range.
+     * @brief Gets a mutable iterator to the start of the active range.
      * @return iterator to the first stored handler.
      */
     constexpr auto begin() noexcept
@@ -174,8 +157,8 @@ public:
     }
 
     /**
-     * @brief Gets a mutable iterator to the end of the active (populated) range.
-     * @return iterator one past the last stored handler — not the array's physical end.
+     * @brief Gets a mutable iterator to the end of the active range.
+     * @return iterator one past the last stored handler, not the array's physical end.
      */
     constexpr auto end() noexcept
     {
@@ -183,7 +166,7 @@ public:
     }
 
     /**
-     * @brief Gets a const iterator to the start of the active (populated) range.
+     * @brief Gets a const iterator to the start of the active range.
      * @return iterator to the first stored handler.
      */
     [[nodiscard]] constexpr auto begin() const noexcept
@@ -192,8 +175,8 @@ public:
     }
 
     /**
-     * @brief Gets a const iterator to the end of the active (populated) range.
-     * @return iterator one past the last stored handler — not the array's physical end.
+     * @brief Gets a const iterator to the end of the active range.
+     * @return iterator one past the last stored handler, not the array's physical end.
      */
     [[nodiscard]] constexpr auto end() const noexcept
     {
@@ -202,9 +185,7 @@ public:
 
     /**
      * @brief Gets a mutable reference to the active handler count.
-     * @warning Hands back a non-const reference, so a caller can stomp the index directly and
-     * desync it from what's actually been written into `m_handler` — that's basically an open
-     * door to a cooked pool state if someone's not careful with it.
+     * @warning Callers can stomp the count and desync it from what is actually stored.
      * @return reference to the handler index/count.
      */
     constexpr std::uint16_t& get_size() noexcept
@@ -218,4 +199,3 @@ private:
 };
 
 } // namespace router
-

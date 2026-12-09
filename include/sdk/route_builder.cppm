@@ -10,12 +10,9 @@ import :response;
 export namespace protify {
 
 /**
- * @brief Simple route registration surface for the SDK.
- *
- * Extracted from the core router: this class owns a `RouterContext`, registers leaf routes
- * through the core `Router`/`Route` primitives, and compiles the whole thing into a
- * `RouteHandler` on `build()`. Global middleware registered with `use()` runs on every request
- * before the route trie is walked.
+ * @brief Route registration surface for the SDK.
+ * @note Owns a `RouterContext` and compiles it into a `RouteHandler` on `build()`.
+ * @note Global middleware registered with `use()` runs before every trie walk.
  */
 class RouteBuilder
 {
@@ -43,10 +40,9 @@ public:
     }
 
     /**
-     * @brief Registers a handler for `method` at `path`.
-     *
-     * Paths may span several segments (`"users/:id/posts"`), use `:name` for a parameter and
-     * `*` for a wildcard. Duplicate scopes merge at build time.
+     * @brief Registers `handler` for `method` at `path`.
+     * @note Paths may span segments (`users/:id/posts`), with `:name` params and `*` wildcards.
+     * @note Duplicate scopes merge at build time.
      * @param method the HTTP method to bind.
      * @param path the route path.
      * @param handler the handler to run.
@@ -100,8 +96,7 @@ public:
 
     /**
      * @brief Compiles every registered route into a dispatchable handler.
-     *
-     * One-shot: the backing router context is consumed. Calling this twice throws.
+     * @note One-shot: the backing context is consumed, so a second call throws.
      * @return the compiled route handler.
      */
     [[nodiscard]] router::RouteHandler<> build()
@@ -125,6 +120,7 @@ public:
     }
 
 private:
+    /** @brief Wraps an SDK handler in a protocol handler that auto-sends. */
     static interfaces::HandlerFn adapt(Handler handler)
     {
         return [handler = std::move(handler)](
@@ -142,6 +138,7 @@ private:
         };
     }
 
+    /** @brief Throws when `build()` already consumed this builder. */
     void ensure_mutable() const
     {
         if (m_built) {

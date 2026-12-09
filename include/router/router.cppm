@@ -13,16 +13,16 @@ export namespace router {
 class RouterNode
 {
 public:
-    /// @brief Default-constructs a zeroed-out node — no path, no offsets, `EdgeKind::PATH`.
+    /// @brief Default-constructs a zeroed-out node with no path and no offsets.
     RouterNode() = default;
 
     /**
      * @brief Constructs a fully-populated trie node.
      * @param kind the edge kind this node matches as (`Path`, `Param`, or `Wild`).
-     * @param path the literal path segment (only meaningful for `Path`-kind nodes).
-     * @param children_offset offset into the node table where this node's children start.
+     * @param path the literal path segment, meaningful only for `Path` nodes.
+     * @param children_offset offset into the node table where the children start.
      * @param children_length how many children this node has.
-     * @param middleware_offset offset into the middleware pool for this node's middleware slice.
+     * @param middleware_offset offset into the middleware pool for this node's slice.
      * @param middleware_size how many middlewares are attached to this node.
      * @param handler_offset offset into the handler pool for this node's handlers.
      * @param handler_mask the packed method-to-slot mask for this node's handlers.
@@ -49,22 +49,12 @@ public:
     }
 
     /**
-     * @brief Finds the child of this node matching path segment `seg`, hash-probing among
-     * siblings when there's more than one child. The real workhorse of route matching.
+     * @brief Finds the child matching `seg`: literal first, then param, then wildcard.
      * @param seg the path segment to match against this node's children.
-     * @param table the full flat node table children are stored in.
-     * @param current_index in/out — on entry, this node's own index (used as the search origin);
-     * on return, the matched child's index in `table` if found.
-     * @note Match precedence, in order: an exact `Path` literal match wins immediately; a `Param`
-     * child matches immediately too (first param found, no backtracking against later siblings);
-     * a `Wild` child is only remembered and returned as a last resort if nothing else in the probe
-     * matched, no cap. Reorder this and you silently change which route wins on overlapping paths.
-     * @warning `current_index` gets `+= m_children_offset` applied unconditionally before the
-     * search even starts, in the multi-child branch — so on a full miss (`std::nullopt` return)
-     * `current_index` is still left mutated, not restored to its original value. Callers checking
-     * `current_index` after a failed match need to know it's not a "no-op on failure" out-param.
-     * @return the matched child node, or `std::nullopt` if nothing in this node's children matches
-     * `seg` (not even a wildcard).
+     * @param table the flat node table the children live in.
+     * @param current_index in: this node's index; out: the matched child's index.
+     * @warning `current_index` is advanced even on a miss, so it is not restored on failure.
+     * @return the matched child, or `std::nullopt` when nothing matches `seg`.
      */
     constexpr std::optional<RouterNode>
     find_child(std::string_view seg, std::span<RouterNode> table, std::size_t& current_index) const
@@ -116,7 +106,7 @@ public:
     }
 
     /**
-     * @brief Gets this node's children-offset field.
+     * @brief Gets this node's children offset, mutable for build-time fixups.
      * @return mutable reference to the children offset.
      */
     constexpr std::uint16_t& get_data_offset() noexcept
@@ -162,8 +152,7 @@ public:
 
     /**
      * @brief Gets this node's packed handler mask.
-     * @warning Returns a mutable reference despite the "get_" name — bet you could mutate route
-     * dispatch state through what looks like a read-only accessor. Handle with care.
+     * @warning Mutable reference behind a `get_` name — mutating it rewires dispatch.
      * @return mutable reference to the handler mask.
      */
     constexpr HandlerMask& get_handler_mask() noexcept
@@ -182,7 +171,7 @@ public:
 
     /**
      * @brief Gets this node's literal path segment.
-     * @return the literal path view (empty for `Param`/`Wild` nodes).
+     * @return the literal view, empty for `Param`/`Wild` nodes.
      */
     constexpr std::string_view get_literal() noexcept
     {
@@ -207,43 +196,32 @@ template<
 class RouteHandler
 {
 public:
-    /**
-     * @brief Sets up an empty, ready-to-populate route table.
-     */
+    /** @brief Sets up an empty, ready-to-populate route table. */
     constexpr explicit RouteHandler() = default;
 
-    /// @brief Defaulted move constructor — steals the table/pool state, no copies.
+    /// @brief Defaulted move constructor; steals the table and pools, never copies.
     constexpr RouteHandler(RouteHandler&&) noexcept = default;
-    /// @brief Defaulted move assignment — steals the table/pool state, no copies.
+    /// @brief Defaulted move assignment; steals the table and pools, never copies.
     constexpr RouteHandler& operator=(RouteHandler&&) noexcept = default;
 
-    /// @brief Deleted — route tables are built once and moved out, not duplicated.
+    /// @brief Deleted: route tables are built once and moved out, never duplicated.
     RouteHandler(const RouteHandler&) = delete;
-    /// @brief Deleted — route tables are built once and moved out, not duplicated.
+    /// @brief Deleted: route tables are built once and moved out, never duplicated.
     RouteHandler& operator=(const RouteHandler&) = delete;
 
     /// @brief Defaulted destructor.
     ~RouteHandler() = default;
 
     /**
-     * @brief Dispatches an incoming request: walks the segment trie from the root, running each
-     * matched node's middleware along the way, then invokes the handler for `method` on the final
-     * node if one's registered.
+     * @brief Walks the trie from the root and dispatches the handler for `method`.
      * @param method the HTTP method of the incoming request.
      * @param path the request path to match against the trie.
-     * @param req the request object, forwarded to middleware and the eventual handler.
-     * @param res the response object, forwarded to middleware and the eventual handler.
-     * @warning Middleware for every matched node along the walk runs *before* the final
-     * method-vs-handler check — so if the path matches but the method doesn't have a handler,
-     * you've already run all that middleware before the "Wrong method for route" throw fires. No
-     * rollback, no skip. That's a real ordering footgun if any middleware has side effects (auth
-     * headers, logging, whatever) — it fires even on requests that ultimately 404/405 out. Straight
-     * cooked if you assumed middleware only runs on a clean match. Flag it loud: this isn't a
-     * "maybe," it's baked into the control flow as written.
-     * @throws std::runtime_error with "Wrong method for route" if the path fully resolves to a
-     * node but that node has no handler for `method`.
-     * @throws std::runtime_error with "Route not found" if the path doesn't fully resolve to a
-     * node (segments run out early, or a segment has no matching child).
+     * @param req the request, forwarded to middleware and the eventual handler.
+     * @param res the response, forwarded to middleware and the eventual handler.
+     * @warning Global middleware runs first and can short-circuit the whole walk.
+     * @warning Per-node middleware runs before the method check, so it fires even on a 405.
+     * @throws std::runtime_error with `Route not found` when the path does not resolve.
+     * @throws std::runtime_error with `Wrong method for route` when the node lacks `method`.
      */
     constexpr void match(
         interfaces::io::types::Method method,
@@ -439,9 +417,8 @@ public:
     };
 
     /**
-     * @brief Enumerates every method handler actually present in the compiled table by
-     * walking it from the root. Unlike the OpenAPI Registry this sees every segment of a
-     * multi-segment router path, so it is the authoritative list of dispatchable routes.
+     * @brief Walks the compiled table and lists every dispatchable (method, path) pair.
+     * @note Sees every segment, unlike the OpenAPI registry, so it is authoritative.
      */
     std::vector<DispatchRoute> enumerate_routes()
     {
@@ -500,17 +477,14 @@ public:
     }
 
     /**
-     * @brief Appends one node to the flat route table, copying `handler`'s and `middleware`'s
-     * entries into the shared pools and recording their offsets on the new node.
+     * @brief Appends one node, copying its handlers and middlewares into the shared pools.
      * @param kind the edge kind for the new node.
-     * @param path the literal path segment (only meaningful for `Path`-kind nodes).
+     * @param path the literal path segment, meaningful only for `Path` nodes.
      * @param children_offset offset to this node's children in the table.
-     * @param handler the handler table to copy entries from into the shared handler pool.
-     * @param middleware the middleware chain to copy entries from into the shared middleware pool.
+     * @param handler the handler table copied into the shared handler pool.
+     * @param middleware the middleware chain copied into the shared middleware pool.
      * @param children_size how many children this node has.
-     * @note Takes `const Handler<8> &` specifically — a fixed `MaxHandlerSize` of 8, independent
-     * of this class's own `HandlerSize` template parameter. Don't confuse the two when reasoning
-     * about capacity; they're not the same knob, and mixing them up is an easy L.
+     * @note Takes `const Handler<8>&` regardless of this class's `HandlerSize` parameter.
      */
     // Not noexcept: the body calls std::println (formatting/IO may throw). Its only caller,
     // RouteBuilder::build() in builder.cppm, isn't noexcept either (and itself calls
@@ -574,9 +548,7 @@ public:
     }
 
     /**
-     * @brief Appends a global middleware — one that runs on every request, before the trie walk
-     * and any per-node middleware, regardless of which route (if any) the path resolves to.
-     * Carried over from the builder's own global list by RouterContext::build().
+     * @brief Appends a middleware that runs before every trie walk, on every request.
      * @param middleware the global middleware to append.
      */
     constexpr void add_global_middleware(interfaces::MiddlewareFn middleware)
@@ -595,4 +567,3 @@ private:
 };
 
 } // namespace router
-

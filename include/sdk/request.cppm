@@ -7,10 +7,8 @@ import :types;
 export namespace protify {
 
 /**
- * @brief Thin, read-only view over an inbound request handed to a route handler.
- *
- * Wraps `interfaces::io::IRequest` so SDK users never touch the protocol interface directly.
- * Valid only for the duration of the handler call.
+ * @brief Thin, read-only view over an inbound request passed to a route handler.
+ * @note Valid only for the duration of the handler call; the request is borrowed.
  */
 class Request
 {
@@ -49,6 +47,7 @@ public:
 
     /**
      * @brief Looks up a request header by name.
+     * @param name the header name to look up.
      * @return the value, or an empty view when absent.
      */
     [[nodiscard]] std::string_view header(std::string_view name) const noexcept
@@ -58,6 +57,7 @@ public:
 
     /**
      * @brief Looks up a request header by interned token.
+     * @param token the interned header token.
      * @return the value, or an empty view when absent.
      */
     [[nodiscard]] std::string_view header(Token token) const noexcept
@@ -67,7 +67,7 @@ public:
 
     /**
      * @brief Materializes the request body as text.
-     * @return a copy of the body bytes interpreted as characters.
+     * @return a copy of the body bytes read as characters.
      */
     [[nodiscard]] std::string body() const
     {

@@ -5,26 +5,18 @@ module;
 export module utils_errno_translator;
 
 import std;
+
 export namespace utils {
 
 class ErrnoTranslator
 {
 public:
     /**
-     * @brief Maps a raw POSIX errno-style code to a short, human-readable explanation of what
-     * actually happened — meant to be dropped straight into a log line so a bare numeric code
-     * (e.g. `send error: 32`) doesn't force a manual `errno.h` lookup to understand.
-     * @note Only covers codes this codebase's socket/IO layer actually surfaces (see
-     * `io::base::socket::Socket::get_error_code()` and its posix.cppm/win32.cppm backends) —
-     * not the full `errno.h` table. On Windows, only `EWOULDBLOCK`/`EBADF`/`EINTR` are
-     * posixified by win32.cppm's `get_error_code()`; any other raw `WSAE*` code lands in the
-     * `default` case here.
-     * @param code the errno value to describe. `0` is handled explicitly since
-     * `SSL_ERROR_SYSCALL` can hand it back too (see socket.cppm's `map_receive_ssl_error()`),
-     * where it doesn't mean "no error" the way a bare `errno == 0` normally would.
-     * @return a static string view describing what `code` means, with enough context to explain
-     * the failure without needing the surrounding log lines; `"Unknown error"` for anything not
-     * explicitly handled below.
+     * @brief Maps a raw errno value to a short, human-readable explanation.
+     * @note Covers only codes the socket/IO layer surfaces, not the whole `errno.h` table.
+     * @note On Windows only `EWOULDBLOCK`, `EBADF`, and `EINTR` arrive posixified.
+     * @param code the errno value; `0` is explicit because `SSL_ERROR_SYSCALL` can return it.
+     * @return a static description, or `Unknown error` for anything unhandled.
      */
     [[nodiscard]] static std::string_view describe_errno(int code) noexcept
     {

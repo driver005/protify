@@ -1,16 +1,13 @@
 export module utils_encode;
 
 import std;
+
 export namespace utils::encode {
 
 /**
- * @brief Percent-encodes a byte range for safe embedding in a URL — unreserved characters
- * (`A-Za-z0-9-._~`) pass through literal, everything else gets `%XX`-escaped. Standard motion
- * for query params/path segments carrying bytes a URL can't just swallow raw.
- * @note This is a free function sitting directly in `namespace utils::encode`, not a class
- * static method — flagging it since the rest of this codebase's convention is class-only, no
- * free functions. Leaving it as-is per this pass's comment-only scope, not touching the
- * structure.
+ * @brief Percent-encodes a byte range for safe embedding in a URL.
+ * @note `A-Za-z0-9-._~` pass through; everything else becomes `%XX`.
+ * @note A free function, unlike the class-only convention most of this codebase uses.
  * @tparam Range an input range whose elements convert to `unsigned char`.
  * @param range the bytes to encode.
  * @return the percent-encoded string.
@@ -44,11 +41,8 @@ template<std::ranges::input_range Range>
 }
 
 /**
- * @brief Base64-encodes a byte range with the standard alphabet, padding with `=` up to a
- * multiple of 4 characters. Textbook base64, bet — 6 bits out for every 8 bits in, buffered
- * through a running bit accumulator (`val`/`bits`) as it walks the range.
- * @note Same deal as url_encode() right above — free function, not a class static. Flagging the
- * convention mismatch, not touching the structure in this comment-only pass.
+ * @brief Base64-encodes a byte range with the standard alphabet and `=` padding.
+ * @note A free function too, same class-only convention mismatch as `url_encode()`.
  * @tparam Range an input range whose elements convert to `unsigned char`.
  * @param range the bytes to encode.
  * @return the base64-encoded string.

@@ -19,10 +19,8 @@ export namespace protify {
 
 /**
  * @brief Standalone HTTP/2 server for SDK users.
- *
- * Owns everything the plugin host normally wires up: the route context, contract group and
- * worker pool, io_uring leverager, HTTP/2 server, and the TLS accept flow. Register routes,
- * then call `listen()` (blocking) or `start()`/`stop()`.
+ * @note Owns the route context, contract pool, leverager, and TLS accept flow.
+ * @note Register routes, then call `listen()` (blocking) or `start()`/`stop()`.
  */
 class Server
 {
@@ -105,10 +103,8 @@ public:
     }
 
     /**
-     * @brief Builds the route table, starts the worker pool, binds the listener, and begins
-     * accepting connections. Non-blocking.
-     *
-     * One-shot: the route context is consumed, so a stopped server cannot be restarted.
+     * @brief Builds routes, starts workers, binds the listener, and accepts connections.
+     * @note Non-blocking and one-shot: the route context is consumed on the first call.
      * @return success, or an error describing the first failure.
      */
     std::expected<void, std::string> start()
@@ -179,7 +175,7 @@ public:
     }
 
     /**
-     * @brief Starts the server and blocks until SIGINT/SIGTERM, then shuts down cleanly.
+     * @brief Starts the server and blocks until SIGINT or SIGTERM, then shuts down.
      * @return process exit code: 0 on clean shutdown, 1 if startup failed.
      */
     int listen()
@@ -201,9 +197,7 @@ public:
         return 0;
     }
 
-    /**
-     * @brief Stops accepting connections, sends GOAWAY on live sessions, and drains.
-     */
+    /** @brief Stops accepting connections, sends GOAWAY on live sessions, and drains. */
     void stop() noexcept
     {
         try {
@@ -231,17 +225,20 @@ public:
     }
 
 private:
+    /** @brief The process-wide shutdown flag shared by the signal handlers. */
     static std::atomic<bool>& shutdown_flag() noexcept
     {
         static std::atomic<bool> flag{false};
         return flag;
     }
 
+    /** @brief Signal handler that flips the shutdown flag. */
     static void handle_signal(int) noexcept
     {
         shutdown_flag().store(true, std::memory_order_relaxed);
     }
 
+    /** @brief Installs SIGINT/SIGTERM handlers and ignores SIGPIPE. */
     static void install_signal_handlers() noexcept
     {
         std::signal(SIGINT, handle_signal);
@@ -258,9 +255,8 @@ private:
     std::optional<contract::ContractThreadPool<>> m_pool;
     io::base::leverage::Leverager<io::base::leverage::Context> m_leverager;
     std::unique_ptr<io::layer::http2::Server> m_server;
-    std::optional<io::base::flow::sync::ServerFlowSocket<
-        contract::ContractGroup<>,
-        io::base::socket::Protocol::TLS>>
+    std::optional<io::base::flow::sync::
+                      ServerFlowSocket<contract::ContractGroup<>, io::base::socket::Protocol::TLS>>
         m_flow;
     std::optional<contract::Contract<>> m_executor_contract;
     bool m_started{false};

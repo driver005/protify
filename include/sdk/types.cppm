@@ -9,9 +9,7 @@ using Method = interfaces::io::types::Method;
 using Status = interfaces::io::types::Status;
 using Token = interfaces::io::types::Token;
 
-/**
- * @brief Numeric helpers for HTTP status values.
- */
+/** @brief Numeric helpers for HTTP status values. */
 struct StatusInfo
 {
     /**
@@ -29,10 +27,8 @@ using Header = std::pair<std::string, std::string>;
 
 /**
  * @brief A fully copied HTTP response delivered to a client callback.
- *
- * The protocol layer owns the live `IResponse` only for the duration of the dispatch call, so
- * the SDK copies everything out before handing it to user code. Safe to keep, move across
- * threads, or store.
+ * @note The protocol layer owns the live `IResponse` only during dispatch.
+ * @note Everything is copied out first, so this is safe to keep or move across threads.
  */
 struct ResponseData
 {
@@ -42,8 +38,9 @@ struct ResponseData
     std::string body{};
 
     /**
-     * @brief Looks up a header value by name (case-sensitive, matching the wire form).
-     * @return the value, or an empty view when the header is not present.
+     * @brief Looks up a header value by name, case-sensitive like the wire form.
+     * @param name the header name to look up.
+     * @return the value, or an empty view when the header is absent.
      */
     [[nodiscard]] std::string_view header(std::string_view name) const noexcept
     {
@@ -58,8 +55,7 @@ struct ResponseData
 
 /**
  * @brief Client callback: exactly one call per request, on a contract worker thread.
- *
- * Do not block inside it — blocking a worker stalls unrelated I/O on the same pool.
+ * @warning Do not block inside it; blocking a worker stalls unrelated I/O on the pool.
  */
 using ResponseCallback = std::function<void(std::expected<ResponseData, std::string>)>;
 

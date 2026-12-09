@@ -19,11 +19,10 @@ class Contract
 {
 public:
     /**
-     * @brief Wraps a handle to one contract slot inside `group`, identified by `local_id`.
-     * Thin reference type — the actual state lives in the group's arrays, this is just a
-     * handle onto it.
-     * @param group the owning ContractGroup this contract's state actually lives in.
-     * @param local_id this contract's id/slot within `group`.
+     * @brief Wraps a handle to one contract slot inside `group`.
+     * @param group the owning `ContractGroup` holding the actual state.
+     * @param local_id this contract's slot id within `group`.
+     * @param release_done shared latch set once the releaser ran; may be null.
      */
     Contract(
         ContractGroup<MaxCapacity>& group,
@@ -36,25 +35,19 @@ public:
     {
     }
 
-    /**
-     * @brief Puts this contract back on the run queue.
-     */
+    /** @brief Puts this contract back on the run queue. */
     void schedule()
     {
         m_group.get().schedule(m_local_id);
     }
 
-    /**
-     * @brief Pulls this contract off the run queue — parked, not released.
-     */
+    /** @brief Pulls this contract off the run queue, parked but not released. */
     void deschedule()
     {
         m_group.get().deschedule(m_local_id);
     }
 
-    /**
-     * @brief Marks this contract for teardown. No coming back from this one.
-     */
+    /** @brief Marks this contract for teardown; there is no coming back. */
     void release()
     {
         m_group.get().release(m_local_id);
@@ -67,10 +60,8 @@ public:
     }
 
     /**
-     * @brief Blocks until this contract's releaser has actually run (or `timeout` elapses).
-     * @note This is the only safe way to destroy whatever the worker/releaser capture: `release()`
-     * alone is asynchronous, so tearing the owning object down straight after it races the
-     * callback. Bounded so a stopped pool can't hang shutdown forever.
+     * @brief Blocks until this contract's releaser ran or `timeout` elapses.
+     * @note The only safe way to destroy what the worker captures: `release()` alone races.
      * @param timeout how long to wait before giving up.
      * @return true if the releaser definitely ran, false on timeout.
      */
@@ -100,8 +91,8 @@ class ContractGroup : shared::HandlerInterface
 {
 public:
     /**
-     * @brief Default ctor — empty signal tree, empty worker/releaser/error arrays, and
-     * registers this group as the current thread's handler via init().
+     * @brief Builds an empty group and registers it as this thread's handler.
+     * @note Signal tree and worker, releaser, and error arrays all start empty.
      */
     ContractGroup()
     {
@@ -109,9 +100,8 @@ public:
     }
 
     /**
-     * @brief Registers this group as the thread-local `shared::this_handler::current` handler
-     * so free functions like `shared::this_handler::shedule()` route into it. Gotta be called
-     * from every thread that's actually gonna touch this group, not just once globally.
+     * @brief Registers this group as the thread-local handler for the current thread.
+     * @note Call it on every thread that touches the group, not just once globally.
      */
     void init()
     {
@@ -119,17 +109,15 @@ public:
     }
 
     /**
-     * @brief Registers a new worker and hands back a Contract handle for it. Straight up the
-     * main entry point for adding motion to this group.
-     * @param name the worker's name, used purely for logging right now.
-     * @param worker the callable that actually does the work when this contract executes.
-     * @param releaser optional cleanup callable that runs once this contract gets released.
-     * @param error_handler optional handler for exceptions thrown out of `worker`/`releaser`;
-     * if null, the exception just propagates/rethrows instead of getting swallowed.
-     * @param state the initial state to create the contract in — SCHEDULED/RELEASED both get
-     * scheduled immediately, IDLE doesn't, and EXECUTING logs an error since that's not a
-     * valid initial state to hand in.
-     * @return a Contract handle bound to the newly registered worker's slot.
+     * @brief Registers a new worker and returns a Contract handle for it.
+     * @param name the worker's name, used for logging.
+     * @param worker the callable that runs when this contract executes.
+     * @param releaser optional cleanup callable that runs on release.
+     * @param error_handler optional handler for exceptions; null means rethrow.
+     * @param state the initial state to create the contract in.
+     * @note SCHEDULED and RELEASED start scheduled immediately; IDLE waits.
+     * @note EXECUTING is not valid at creation and only logs an error.
+     * @return a Contract handle bound to the new worker's slot.
      */
     Contract<MaxCapacity> create(
         std::string_view name,
@@ -166,10 +154,8 @@ public:
     }
 
     /**
-     * @brief Puts the worker identified by `id` on the run queue via the signal tree.
-     * @warning Fatal-logs (doesn't throw) if the worker's already scheduled — calling this
-     * twice on the same id without a deschedule in between is a logic error, not something
-     * this recovers from gracefully.
+     * @brief Puts the worker identified by `contract_id` on the run queue.
+     * @warning Fatal-logs, does not throw, when the worker is already scheduled.
      * @param contract_id the worker's id to schedule.
      */
     void schedule(std::uint32_t contract_id) override
@@ -199,10 +185,8 @@ public:
     }
 
     /**
-     * @brief Pulls the worker identified by `id` off the run queue and marks it IDLE.
-     * @warning Fatal-logs if the worker isn't currently scheduled — deschedule() only works on
-     * something that's actually scheduled, calling it on an idle/unscheduled id logs loud
-     * instead of quietly no-op'ing.
+     * @brief Pulls the worker off the run queue and marks it IDLE.
+     * @warning Fatal-logs when the worker is not currently scheduled.
      * @param contract_id the worker's id to deschedule.
      */
     void deschedule(std::uint32_t contract_id) override
@@ -231,8 +215,8 @@ public:
     }
 
     /**
-     * @brief Marks the worker identified by `id` for release and makes sure it's scheduled so
-     * process_next_contract() actually gets to run its releaser.
+     * @brief Marks the worker for release and schedules it so the releaser runs.
+     * @note Bypasses `schedule()`, which bails on a released worker by design.
      * @param contract_id the worker's id to release.
      */
     void release(std::uint32_t contract_id) override
@@ -260,18 +244,10 @@ public:
     }
 
     /**
-     * @brief Pulls the next ready contract off the signal tree and runs it — either its
-     * releaser (if it was marked released) or its worker function, whichever applies. This is
-     * the actual engine that makes contracts go, gotta get called in a loop to keep the motion
-     * flowing.
-     * @warning Exceptions thrown by the worker/releaser get caught and handed to that
-     * contract's error handler if one's set; with none set, they get rethrown and can
-     * terminate the calling thread. Don't skip installing an error_handler on anything that
-     * might throw, that's an L waiting to happen.
-     * @param bias_flags rotating bias state threaded through the signal tree's bit-scan, kept
-     * across calls so scheduling stays fair instead of always favoring the same branch.
-     * @return true if this call actually ran a contract, false if nothing was ready (or another
-     * thread claimed it first) — lets the caller sleep only when there was genuinely no work.
+     * @brief Runs the next ready contract: its releaser or its worker.
+     * @warning Exceptions go to the error handler, or are rethrown with none installed.
+     * @param bias_flags rotating bias state kept across calls to keep scheduling fair.
+     * @return true if a contract ran, false when nothing was ready or another thread won.
      */
     bool process_next_contract(std::uint64_t& bias_flags)
     {
@@ -355,8 +331,7 @@ public:
 
 private:
     /**
-     * @brief Grabs a free contract id off the signal tree and installs the worker/releaser/
-     * error handler into their respective slot arrays.
+     * @brief Claims a free contract id and installs the worker, releaser, and error handler.
      * @param worker the worker to install.
      * @param releaser the releaser to install.
      * @param error_handler the error handler to install.
@@ -380,6 +355,7 @@ private:
     class AutoEraseContract
     {
     public:
+        /** @brief Binds this guard to the slot it will erase on scope exit. */
         AutoEraseContract(
             std::uint32_t contract_id,
             Worker& worker,
@@ -400,11 +376,7 @@ private:
         AutoEraseContract(AutoEraseContract&&) = delete;
         AutoEraseContract& operator=(AutoEraseContract&&) = delete;
 
-        /**
-         * @brief RAII guard dtor — resets the worker/releaser/error slots back to empty once a
-         * released contract finishes running, clean or thrown. Erases the slot for real, no
-         * partial cleanup left hanging around.
-         */
+        /** @brief RAII guard dtor: empties the worker, releaser, and error slots. */
         ~AutoEraseContract() noexcept
         {
             m_worker.get() = Worker{};
@@ -423,6 +395,7 @@ private:
     class AutoClearExecuteFlag
     {
     public:
+        /** @brief Binds this guard to the worker whose EXECUTING flag it clears. */
         AutoClearExecuteFlag(
             Worker& worker,
             std::uint32_t contract_id,
@@ -440,9 +413,8 @@ private:
         AutoClearExecuteFlag& operator=(AutoClearExecuteFlag&&) = delete;
 
         /**
-         * @brief RAII guard dtor — clears the EXECUTING flag once a scheduled contract's
-         * worker call returns (clean or via exception), and re-schedules it on the signal tree
-         * if a SCHEDULED flag got set again while it was mid-run.
+         * @brief RAII guard dtor: clears EXECUTING and reschedules if SCHEDULED returned.
+         * @note Never lets an exception escape a destructor; logs instead.
          */
         ~AutoClearExecuteFlag() noexcept
         {
@@ -485,11 +457,9 @@ class ContractThreadPool
 {
 public:
     /**
-     * @brief Spins up `thread_count` worker threads, each looping process_next_contract() on
-     * `group` until told to stop.
-     * @param group the ContractGroup these threads pull work from.
-     * @param thread_count how many worker threads to spin up, defaults to
-     * `std::thread::hardware_concurrency()`.
+     * @brief Spins up `thread_count` workers, each looping over `group`.
+     * @param group the contract group these threads pull work from.
+     * @param thread_count how many worker threads to start.
      */
     explicit ContractThreadPool(
         ContractGroup<MaxCapacity>& group,
@@ -514,10 +484,7 @@ public:
     ContractThreadPool(ContractThreadPool&&) = delete;
     ContractThreadPool& operator=(ContractThreadPool&&) = delete;
 
-    /**
-     * @brief Flips the running flag off and joins every worker thread. Blocks until they've
-     * all actually wrapped up.
-     */
+    /** @brief Clears the running flag and joins every worker thread. */
     ~ContractThreadPool()
     {
         // Flip the flag first so every worker_loop() sees it and exits its own loop...
@@ -533,13 +500,8 @@ public:
 
 private:
     /**
-     * @brief Per-thread loop — inits this thread's handler context, then repeatedly pulls and
-     * runs the next ready contract.
-     * @note 1ms backoff after every pass. The sync io contracts poll their sockets by
-     * re-scheduling themselves, so the signal tree is basically never empty — sleeping only on
-     * an empty tree would spin the CPU at 100%. The old flat 1s sleep instead made every
-     * request take seconds end to end (receiver → executor → sender are separate contract
-     * passes), which made the server look hung.
+     * @brief Per-thread loop: init the handler context, then drain ready contracts.
+     * @note Sleeps 1 ms per pass; sync io contracts reschedule constantly, so a long sleep stalls.
      */
     void worker_loop()
     {
@@ -559,15 +521,14 @@ private:
 };
 
 /**
- * @brief Registry for every `Contract<>` a controller creates. Keeps handles in one place so
- * teardown can release them in bulk before the contract thread pool stops.
+ * @brief Registry for every `Contract<>` a controller creates.
+ * @note Keeps handles in one place so teardown can release them in bulk.
  */
 class ContractRegistry
 {
 public:
     /**
-     * @brief Stores a contract handle. The deque is chosen so handles stay stable while the
-     * registry grows; releasing is done explicitly via `release_all()`.
+     * @brief Stores a contract handle; the deque keeps handles stable as the registry grows.
      * @param contract the handle to keep alive.
      */
     void add(Contract<> contract)

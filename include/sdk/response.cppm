@@ -8,10 +8,8 @@ export namespace protify {
 
 /**
  * @brief Builder-style response writer handed to a route handler.
- *
- * Setting status/headers/body does not flush anything; `send()` does. The SDK automatically
- * sends after the handler returns if it never called `send()` itself, so a handler that only
- * sets a body still produces a response.
+ * @note Setting status, headers, or body flushes nothing; `send()` does.
+ * @note The SDK sends automatically if the handler returns without calling `send()`.
  */
 class Response
 {
@@ -58,7 +56,7 @@ public:
     }
 
     /**
-     * @brief Installs a raw body. Does not send.
+     * @brief Installs a raw body without sending anything.
      * @param body the body bytes.
      * @return `*this`, for chaining.
      */
@@ -76,6 +74,7 @@ public:
     /**
      * @brief Sets a `text/plain` body and sends the response.
      * @param body the text to send.
+     * @note Overrides whatever status was set earlier with `200 OK`.
      * @return `*this`, for chaining.
      */
     Response& text(std::string_view body) &
@@ -90,6 +89,7 @@ public:
     /**
      * @brief Sets an `application/json` body and sends the response.
      * @param body the JSON text to send.
+     * @note Overrides whatever status was set earlier with `200 OK`.
      * @return `*this`, for chaining.
      */
     Response& json(std::string_view body) &
@@ -114,9 +114,7 @@ public:
         return *this;
     }
 
-    /**
-     * @brief Flushes the response to the peer. Idempotent — later calls are no-ops.
-     */
+    /** @brief Flushes the response to the peer; later calls are no-ops. */
     void send()
     {
         if (m_sent) {

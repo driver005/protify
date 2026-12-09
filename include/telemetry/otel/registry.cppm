@@ -2,21 +2,20 @@ export module telemetry:otel_registry;
 
 import std;
 import interfaces;
+
 export namespace telemetry {
 
 /**
- * @brief Holds every registered tracer provider for one process — mirrors
- * `telemetry::LoggerRegistry` exactly: instance-owned (not a static singleton), fan-out
- * (every registered provider receives every span), `set_active()` points the ambient
- * `telemetry::otel.span(...)`-style facade at it. Only `s_active` — a single pointer, not
- * the registry data itself — is process-global.
+ * @brief Holds every tracer provider for one process.
+ * @note Instance-owned and fan-out: every provider receives every span.
+ * @note Only `s_active`, a single pointer, is process-global.
  */
 class TracerRegistry
 {
 public:
     /**
-     * @brief Registers a tracer provider so it starts receiving every fanned-out span.
-     * @note No-op if `provider` is null. Once registered there's no unregister.
+     * @brief Registers a provider so it starts receiving every fanned-out span.
+     * @note Null providers are silently dropped, and there is no unregister.
      * @param provider the provider instance to add.
      */
     void add_provider(std::shared_ptr<interfaces::ITracerProvider> provider)
@@ -56,7 +55,7 @@ public:
 
     /**
      * @brief Gets the currently active registry, if one was set.
-     * @return the active `TracerRegistry`, or `nullptr` if `set_active()` was never called.
+     * @return the active registry, or `nullptr` if `set_active()` was never called.
      */
     [[nodiscard]] static TracerRegistry* get_active() noexcept
     {
@@ -69,15 +68,15 @@ private:
 };
 
 /**
- * @brief Holds every registered meter provider for one process — same fan-out/instance-owned/
- * ambient-pointer shape as `TracerRegistry`/`LoggerRegistry`.
+ * @brief Holds every meter provider for one process.
+ * @note Same fan-out, instance-owned shape as `TracerRegistry`.
  */
 class MeterRegistry
 {
 public:
     /**
-     * @brief Registers a meter provider so it starts receiving every fanned-out metric point.
-     * @note No-op if `provider` is null. Once registered there's no unregister.
+     * @brief Registers a provider so it starts receiving every fanned-out metric point.
+     * @note Null providers are silently dropped, and there is no unregister.
      * @param provider the provider instance to add.
      */
     void add_provider(std::shared_ptr<interfaces::IMeterProvider> provider)
@@ -117,7 +116,7 @@ public:
 
     /**
      * @brief Gets the currently active registry, if one was set.
-     * @return the active `MeterRegistry`, or `nullptr` if `set_active()` was never called.
+     * @return the active registry, or `nullptr` if `set_active()` was never called.
      */
     [[nodiscard]] static MeterRegistry* get_active() noexcept
     {
@@ -130,17 +129,16 @@ private:
 };
 
 /**
- * @brief Holds every registered log-record provider for one process — the export target
- * `OtelLogBridge` (an `interfaces::ILogger` registered into the *existing*
- * `telemetry::LoggerRegistry`) forwards every log record to. Same fan-out/instance-owned/
- * ambient-pointer shape as the other two registries here.
+ * @brief Holds every log-record provider for one process.
+ * @note `OtelLogBridge` forwards every log record to these providers.
+ * @note Same fan-out, instance-owned shape as the other registries.
  */
 class LogRecordRegistry
 {
 public:
     /**
-     * @brief Registers a log-record provider so it starts receiving every fanned-out log record.
-     * @note No-op if `provider` is null. Once registered there's no unregister.
+     * @brief Registers a provider so it starts receiving every fanned-out log record.
+     * @note Null providers are silently dropped, and there is no unregister.
      * @param provider the provider instance to add.
      */
     void add_provider(std::shared_ptr<interfaces::ILogRecordProvider> provider)
@@ -180,7 +178,7 @@ public:
 
     /**
      * @brief Gets the currently active registry, if one was set.
-     * @return the active `LogRecordRegistry`, or `nullptr` if `set_active()` was never called.
+     * @return the active registry, or `nullptr` if `set_active()` was never called.
      */
     [[nodiscard]] static LogRecordRegistry* get_active() noexcept
     {
@@ -189,13 +187,8 @@ public:
 
     /**
      * @brief Drops every registered provider.
-     * @warning Call this before tearing down the plugins that own those providers (e.g. via
-     * `plugin::SharedLibrary::close_all()`) — `OtelLogBridge::emit()` fans every
-     * `telemetry::*` call out to each provider here, and a plugin's own shutdown path can
-     * itself log (OTel's SDK does, from inside its own `Shutdown()`). Without clearing first,
-     * that reenters straight back into the same provider mid-teardown — confirmed live as a
-     * segfault. `has_provider()` returns `false` immediately after this, so `emit()` no-ops
-     * instead of touching a soon-to-be-dangling provider pointer.
+     * @warning Call it before tearing down the plugins that own those providers.
+     * @warning Otherwise shutdown logging reenters a provider mid-teardown and segfaults.
      */
     void clear() noexcept
     {

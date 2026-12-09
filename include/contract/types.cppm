@@ -44,8 +44,7 @@ class std::formatter<contract::ContractState>
 {
 public:
     /**
-     * @brief No custom format-spec parsing needed — just accepts whatever's there and bails
-     * immediately.
+     * @brief Parses the format spec; this one has none and accepts anything.
      * @param ctx the parse context.
      * @return iterator at the parse context's begin, unchanged.
      */
@@ -55,8 +54,7 @@ public:
     }
 
     /**
-     * @brief Formats a ContractState as its pipe-joined flag names (e.g.
-     * "SCHEDULED|EXECUTING"), or "IDLE" for the zero state.
+     * @brief Formats a ContractState as pipe-joined flag names, or `IDLE` for zero.
      * @tparam FormatContext the format context type, deduced from `ctx`.
      * @param state the state to format.
      * @param ctx the format context to write into.
@@ -98,9 +96,7 @@ export namespace contract {
 class Worker
 {
 public:
-    /**
-     * @brief Default ctor — empty callable, IDLE flags (0). An unset slot, basically.
-     */
+    /** @brief Builds an empty worker slot with no callable and no flags. */
     Worker() :
         m_worker{nullptr},
         m_flags{0}
@@ -108,9 +104,9 @@ public:
     }
 
     /**
-     * @brief Builds a worker around `worker` starting in `state`.
+     * @brief Builds a worker around `worker`, starting in `state`.
      * @param worker the callable this worker runs when invoked.
-     * @param state the initial ContractState flags.
+     * @param state the initial `ContractState` flags.
      */
     Worker(shared::WorkerFunction worker, ContractState state) noexcept :
         m_worker{std::move(worker)},
@@ -119,11 +115,8 @@ public:
     }
 
     /**
-     * @brief Move ctor — moves the callable over and atomically swaps `other`'s flags out for
-     * 0, so the moved-from Worker ends up looking like a fresh, empty slot instead of a
-     * dangling copy of live state. Lowkey important for the array-of-Worker storage in
-     * ContractGroup, where slots get moved around constantly.
-     * @param other the worker being moved from; left with flags reset to 0.
+     * @brief Move ctor; steals the callable and resets `other`'s flags to zero.
+     * @param other the worker being moved from; left with flags reset to zero.
      */
     Worker(Worker&& other) noexcept :
         m_worker{std::move(other.m_worker)},
@@ -132,8 +125,7 @@ public:
     }
 
     /**
-     * @brief Move assign — same "steal callable, reset other's flags" deal as the move ctor,
-     * self-assignment guarded.
+     * @brief Move assignment; steals the callable and copies the flags.
      * @param other the worker being moved from.
      * @return `*this`.
      */
@@ -149,10 +141,7 @@ public:
         return *this;
     }
 
-    /**
-     * @brief Clears the callable and zeroes the flags if a worker was actually installed.
-     * Empty slots (already-moved-from or default-constructed) skip the work entirely.
-     */
+    /** @brief Clears the callable and zeroes the flags when a worker is installed. */
     ~Worker()
     {
         // Only tear down if there's actually something installed — already-empty slots skip
@@ -163,19 +152,14 @@ public:
         }
     }
 
-    /**
-     * @brief Deleted — no copying a worker slot, atomics plus an owned callable don't play
-     * nice with that.
-     */
+    /** @brief Deleted: an owned callable plus atomics does not copy cleanly. */
     Worker(const Worker&) = delete;
-    /**
-     * @brief Deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted, same reasoning as the copy constructor. */
     Worker& operator=(const Worker&) = delete;
 
     /**
      * @brief Runs the wrapped callable, if there is one.
-     * @note Empty (unset) workers are a silent no-op here, not an error.
+     * @note Empty workers are a silent no-op here, not an error.
      */
     void operator()() const
     {
@@ -197,8 +181,7 @@ public:
     }
 
     /**
-     * @brief Atomically ANDs `state`'s bits into the flags. Bet — this is the primitive
-     * remove_flags() rides on to clear bits out.
+     * @brief Atomically ANDs `state`'s bits into the flags.
      * @param state the flag bits to AND in.
      * @return the flags value from right before the AND.
      */
@@ -210,8 +193,8 @@ public:
     }
 
     /**
-     * @brief Atomic load of the current flags.
-     * @return the current ContractState flags.
+     * @brief Atomically loads the current flags.
+     * @return the current `ContractState` flags.
      */
     [[nodiscard]] auto load() const noexcept
     {
@@ -220,10 +203,9 @@ public:
 
     /**
      * @brief Atomic compare-and-swap on the flags.
-     * @param expected in/out — the flags value expected going in; updated to the actual value
-     * on failure so callers can retry with fresh state.
-     * @param desired the flags value to swap in if `expected` still matches.
-     * @return true if the swap succeeded, false otherwise (and `expected` got refreshed).
+     * @param expected in/out; refreshed with the actual value on failure.
+     * @param desired the value to swap in when `expected` still matches.
+     * @return true if the swap succeeded, false otherwise.
      */
     bool compare_exchange(ContractState& expected, ContractState desired) noexcept
     {
@@ -243,7 +225,7 @@ public:
 
     // Adds a flag (e.g., used by schedule())
     /**
-     * @brief Thin wrapper over fetch_or() for setting one or more flag bits.
+     * @brief Thin wrapper over fetch_or() that sets one or more flag bits.
      * @param state the flag bits to add.
      */
     void add_flags(ContractState state) noexcept
@@ -263,9 +245,8 @@ public:
     }
 
     /**
-     * @brief Tries to move this worker from IDLE into SCHEDULED.
-     * @return true if it was neither scheduled nor executing before this call (a clean W —
-     * the schedule actually took), false if it was already scheduled or currently executing.
+     * @brief Tries to move this worker from idle into scheduled.
+     * @return true if it was neither scheduled nor executing before this call.
      */
     bool schedule() noexcept
     {
@@ -277,10 +258,8 @@ public:
     }
 
     /**
-     * @brief CAS-loop that swaps SCHEDULED for EXECUTING, so only one caller ever wins the
-     * claim on a given ready worker.
-     * @return true once this call successfully claimed execution, false if the worker wasn't
-     * scheduled to begin with (nothing to claim).
+     * @brief CAS loop swapping SCHEDULED for EXECUTING, so only one caller wins.
+     * @return true once this call claimed execution, false if it was not scheduled.
      */
     bool try_claim_execution() noexcept
     {
@@ -300,9 +279,7 @@ public:
         return false;
     }
 
-    /**
-     * @brief Clears EXECUTING and folds in IDLE once a run's finished up.
-     */
+    /** @brief Clears EXECUTING once a run has finished. */
     void complete_execution() noexcept
     {
         // Clear the EXECUTING bit first, then fold IDLE (0) in — lowkey a no-op bit-wise, it's
@@ -312,7 +289,7 @@ public:
     }
 
     /**
-     * @brief Checks whether any bit in `state` is currently set on the flags.
+     * @brief Checks whether any bit in `state` is currently set.
      * @param state the flag bits to test for.
      * @return true if at least one of `state`'s bits is set.
      */
@@ -331,8 +308,7 @@ public:
     }
 
     /**
-     * @brief Checks the RELEASED flag. No cap, once this flips true the worker's on its way
-     * out for good.
+     * @brief Checks the RELEASED flag; once set, the worker is on its way out.
      * @return true if this worker has been marked for release.
      */
     [[nodiscard]] bool is_released() const noexcept
@@ -341,9 +317,7 @@ public:
     }
 
     /**
-     * @brief Checks whether no flags are set at all — the IDLE state, i.e. not scheduled, not
-     * executing, not released. A worker that has run and then been released/erased lands back
-     * here; a still-running one never does (it stays SCHEDULED/EXECUTING).
+     * @brief Checks whether no flags are set at all, i.e. the idle state.
      * @return true if the worker is fully idle.
      */
     [[nodiscard]] bool is_idle() const noexcept

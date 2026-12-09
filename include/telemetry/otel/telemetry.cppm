@@ -42,24 +42,16 @@ public:
 export namespace telemetry {
 
 /**
- * @brief RAII handle for one logical span, holding one `interfaces::ISpan` per currently-
- * registered `ITracerProvider` (the fan-out itself) plus the `SpanContext` shared by all of
- * them. Forwards `set_attribute`/`add_event`/`set_status` to every held span. Ending (via
- * `end()`, or the destructor) ends every held span and pops this span back off the calling
- * thread's ambient stack — degrades to a pure context-tracking no-op (empty span list) when
- * zero providers are registered, matching the logger/serde registries' own graceful
- * pre-registration fallback.
- * @warning Expected to nest LIFO like any RAII scope guard — ending out of order (this isn't
- * the top of the calling thread's span stack when it ends) is tolerated (the stack entry
- * matching this span's id gets popped regardless of position) but is a real misuse smell worth
- * noticing if it ever happens.
+ * @brief RAII handle for one logical span, holding one span per tracer provider.
+ * @note Forwards attributes, events, and status to every held span.
+ * @note Ending pops it off the calling thread's ambient stack; zero providers no-ops.
+ * @warning Expected to nest LIFO; an out-of-order end is tolerated but smells like misuse.
  */
 class ScopedSpan
 {
 public:
     /**
-     * @brief Move ctor — steals `other`'s state and disarms it so its destructor becomes a
-     * no-op.
+     * @brief Move ctor; steals the state and disarms `other`.
      * @param other the span to move from.
      */
     ScopedSpan(ScopedSpan&& other) noexcept :
@@ -73,8 +65,7 @@ public:
     }
 
     /**
-     * @brief Move assignment — ends this span first (if still live), then steals `other`'s
-     * state and disarms it.
+     * @brief Move assignment; ends this span first, then steals `other`'s state.
      * @param other the span to move from.
      * @return `*this`.
      */
@@ -95,16 +86,14 @@ public:
     ScopedSpan(const ScopedSpan&) = delete;
     ScopedSpan& operator=(const ScopedSpan&) = delete;
 
-    /**
-     * @brief Ends the span (if not already ended) on destruction — the normal RAII path.
-     */
+    /** @brief Ends the span on destruction, the normal RAII path. */
     ~ScopedSpan()
     {
         end();
     }
 
     /**
-     * @brief Attaches or overwrites one attribute on every held per-provider span.
+     * @brief Attaches or overwrites one attribute on every held span.
      * @param key the attribute key.
      * @param value the attribute value.
      */
@@ -116,7 +105,7 @@ public:
     }
 
     /**
-     * @brief Records a timestamped event on every held per-provider span.
+     * @brief Records a timestamped event on every held span.
      * @param name the event name.
      * @param attrs attributes carried on the event, if any.
      */
@@ -131,8 +120,8 @@ public:
     }
 
     /**
-     * @brief Sets this span's completion status on every held per-provider span.
-     * @param status OK/ERROR/UNSET.
+     * @brief Sets this span's status on every held span.
+     * @param status the completion status: OK, ERROR, or UNSET.
      * @param description optional human-readable detail.
      */
     void set_status(interfaces::SpanStatus status, std::string_view description = "") noexcept
@@ -143,9 +132,8 @@ public:
     }
 
     /**
-     * @brief Ends every held per-provider span and pops this span off the calling thread's
-     * ambient stack. Safe to call more than once (and safe to let the destructor call it again)
-     * — the second call is a no-op.
+     * @brief Ends every held span and pops this span off the ambient stack.
+     * @note Safe to call more than once; later calls are no-ops.
      */
     void end() noexcept
     {
@@ -176,8 +164,7 @@ public:
     }
 
     /**
-     * @brief This span's trace/span/parent ids — what a caller injects into an outbound
-     * `traceparent` header, or captures across a thread hop for later reattachment.
+     * @brief Gets this span's ids, e.g. for an outbound `traceparent` header.
      * @return the span's context.
      */
     [[nodiscard]] const interfaces::SpanContext& context() const noexcept
@@ -188,6 +175,7 @@ public:
 private:
     friend class Telemetry;
 
+    /** @brief Builds a span handle from an explicit context and span list. */
     ScopedSpan(
         interfaces::SpanContext context,
         std::vector<std::shared_ptr<interfaces::ISpan>> spans,
@@ -206,13 +194,9 @@ private:
 };
 
 /**
- * @brief RAII-ish span handle that, unlike `ScopedSpan`, never touches the ambient thread-local
- * stack — for spans whose lifetime spans a genuine async gap (started on one thread, ended when
- * a callback fires later on a possibly different thread), where "ambient nesting" doesn't make
- * sense in the first place since nothing runs "inside" it on any one thread. Used by
- * `client::Register::send()`/`dispatch()` for the typed-client async round-trip: the span
- * is moved into the pending-callback closure at send time and ended from inside `dispatch()`
- * once the response arrives, on whatever thread that turns out to be.
+ * @brief Span handle for async gaps; never touches the ambient thread-local stack.
+ * @note Use it when a span starts on one thread and ends later on another.
+ * @note The typed client moves one into its pending callback and ends it on arrival.
  */
 class DetachedSpan
 {
@@ -222,8 +206,7 @@ public:
     DetachedSpan(const DetachedSpan&) = delete;
     DetachedSpan& operator=(const DetachedSpan&) = delete;
 
-    /// @brief Ends the span (if not already ended) on destruction — same RAII contract as
-    /// `ScopedSpan`, minus any ambient stack involvement.
+    /// @brief Ends the span on destruction, minus any ambient stack involvement.
     ~DetachedSpan()
     {
         end();
@@ -268,8 +251,7 @@ public:
         }
     }
 
-    /// @brief This span's trace/span/parent ids, e.g. for injecting into an outbound
-    /// `traceparent` header before the request that owns this span is actually sent.
+    /// @brief This span's ids, e.g. for injecting into an outbound `traceparent` header.
     [[nodiscard]] const interfaces::SpanContext& context() const noexcept
     {
         return m_context;
@@ -278,6 +260,7 @@ public:
 private:
     friend class Telemetry;
 
+    /** @brief Builds a detached span from an explicit context and span list. */
     DetachedSpan(
         interfaces::SpanContext context,
         std::vector<std::shared_ptr<interfaces::ISpan>> spans
@@ -295,6 +278,7 @@ private:
 class Telemetry
 {
 private:
+    /** @brief Packs a 64-bit value into 8 big-endian bytes. */
     static std::array<std::byte, 8> to_bytes(std::uint64_t value)
     {
         std::array<std::byte, 8> out{};
@@ -305,6 +289,7 @@ private:
         return out;
     }
 
+    /** @brief Generates a random 16-byte trace id. */
     static std::array<std::byte, 16> generate_trace_id()
     {
         std::array<std::byte, 16> id{};
@@ -315,29 +300,34 @@ private:
         return id;
     }
 
+    /** @brief Generates a random 8-byte span id. */
     static std::array<std::byte, 8> generate_span_id()
     {
         return to_bytes(t_rng());
     }
 
+    /** @brief Lazily builds the process-wide counter cache. */
     static CounterCache& counter_cache()
     {
         static CounterCache cache;
         return cache;
     }
 
+    /** @brief Lazily builds the process-wide histogram cache. */
     static HistogramCache& histogram_cache()
     {
         static HistogramCache cache;
         return cache;
     }
 
+    /** @brief Maps a nibble to its lowercase hex digit. */
     static char to_hex_digit(std::uint8_t nibble) noexcept
     {
         return nibble < 10 ? static_cast<char>('0' + nibble)
                            : static_cast<char>('a' + (nibble - 10));
     }
 
+    /** @brief Encodes a byte array as lowercase hex. */
     template<std::size_t N>
     static std::string to_hex(const std::array<std::byte, N>& bytes)
     {
@@ -351,6 +341,7 @@ private:
         return out;
     }
 
+    /** @brief Parses one hex digit, or returns `std::nullopt`. */
     static std::optional<std::uint8_t> from_hex_digit(char c) noexcept
     {
         if (c >= '0' && c <= '9') {
@@ -365,6 +356,7 @@ private:
         return std::nullopt;
     }
 
+    /** @brief Decodes exactly `2N` hex characters, or returns `std::nullopt`. */
     template<std::size_t N>
     static std::optional<std::array<std::byte, N>> from_hex(std::string_view hex)
     {
@@ -383,6 +375,7 @@ private:
         return out;
     }
 
+    /** @brief Builds a context and one span per registered tracer provider. */
     static NewSpan build_new_span(
         std::string_view name,
         interfaces::SpanKind kind,
@@ -415,6 +408,7 @@ private:
         return NewSpan{ctx, std::move(spans)};
     }
 
+    /** @brief Adds to a cached counter on every registered meter provider. */
     static void add_counter(
         std::string_view name,
         double value,
@@ -445,6 +439,7 @@ private:
         }
     }
 
+    /** @brief Records into a cached histogram on every meter provider. */
     static void record_histogram(
         std::string_view name,
         double value,
@@ -475,6 +470,7 @@ private:
         }
     }
 
+    /** @brief Encodes a context as a W3C `traceparent` value. */
     static std::string encode_traceparent(const interfaces::SpanContext& ctx)
     {
         return std::format(
@@ -485,6 +481,7 @@ private:
         );
     }
 
+    /** @brief Parses a W3C `traceparent` value, rejecting malformed input. */
     static std::optional<interfaces::SpanContext> decode_traceparent(std::string_view header)
     {
         // version(2) '-' trace-id(32) '-' span-id(16) '-' flags(2) == 55 chars for version "00".
@@ -506,6 +503,7 @@ private:
         return ctx;
     }
 
+    /** @brief Returns the calling thread's current ambient span context. */
     [[nodiscard]] inline std::optional<interfaces::SpanContext> ambient_context() const noexcept
     {
         if (t_span_stack.empty()) {

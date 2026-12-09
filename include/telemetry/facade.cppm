@@ -12,12 +12,9 @@ import :registry;
 namespace telemetry {
 
 /**
- * @brief Minimum level the stderr fallback path prints.
- * @note Every plugin .so carries its own copy of this module and its own (empty) logger
- * registry, so plugin log calls always land on the fallback path — unfiltered, at debug, per
- * scheduler pass. That produced multi-megabyte logs in minutes. Filter the fallback by level
- * instead; a host that registered loggers still sees everything. Override with
- * `CONGELADO_LOG_LEVEL=debug|info|warning|error`.
+ * @brief The minimum level the stderr fallback path prints.
+ * @note Plugin copies have empty registries, so their logs always take this path.
+ * @note Override with `CONGELADO_LOG_LEVEL=debug|info|warning|error`.
  * @return the process-wide fallback threshold.
  */
 inline std::atomic<interfaces::LogLevel>& fallback_level() noexcept
@@ -46,7 +43,7 @@ inline std::atomic<interfaces::LogLevel>& fallback_level() noexcept
 }
 
 /**
- * @brief Overrides the stderr fallback threshold (see fallback_level()).
+ * @brief Overrides the stderr fallback threshold (see `fallback_level()`).
  * @param level lowest level the fallback still prints.
  */
 inline void set_fallback_level(interfaces::LogLevel level) noexcept

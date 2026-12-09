@@ -8,20 +8,16 @@ import :router;
 export namespace router {
 
 /**
- * @brief Async request executor: the http2 dispatch enqueues a request here and returns,
- * freeing the receiver thread; this handler — registered as a `contract` worker like
- * `connector::Connector` — drains the queue on a worker thread, running `match()` (route +
- * handler
- * + `send`) per request. Queued `IRequest`/`IResponse` are references into the live per-stream
- * objects the http2 `Session` owns (valid while the connection stays up during the match).
+ * @brief Async request executor: the http/2 dispatch enqueues and returns, a worker drains.
+ * @note Queued `IRequest`/`IResponse` are references into live per-stream session objects.
+ * @note Those references stay valid only while the connection is up during the match.
  */
 class RouterExecutor : public shared::HandlerBase
 {
 public:
     /**
      * @brief Binds the executor to the route table it dispatches against.
-     * @param route_handler the built `RouteHandler` to run `match()` on; must outlive this
-     * executor (it's the http2 `Server`'s own `m_server`, sitting right next to this).
+     * @param route_handler the built `RouteHandler`; must outlive this executor.
      */
     explicit RouterExecutor(RouteHandler<>* route_handler) noexcept :
         m_route_handler{route_handler}
@@ -29,29 +25,26 @@ public:
     }
 
     /**
-     * @brief Installs the callback `enqueue()` fires to schedule this handler when it was idle
-     * — the contract's `schedule()`. No-op if unset. Mirrors `connector::Connector::set_wake`.
-     * @param wake the wake callback.
+     * @brief Installs the callback `enqueue()` fires to wake the contract when idle.
+     * @param wake the wake callback; leaving it unset means enqueue never wakes anyone.
      */
     void set_wake(std::move_only_function<void()> wake) noexcept
     {
         m_wake = std::move(wake);
     }
 
-    /// @brief Contract-handler identity.
+    /// @brief Name this handler registers under.
     [[nodiscard]] std::string_view get_name() const noexcept override
     {
         return "router_executor";
     }
 
     /**
-     * @brief Queues a request for the executor to dispatch, then wakes the contract if it was
-     * idle. Called by the http2 dispatch closure on the receiver thread, which returns straight
-     * after — the actual `match()`/handler runs later on a worker thread.
-     * @param req the request; a reference into the live stream, valid until its match
-     * completes.
+     * @brief Queues a request and wakes the contract on the idle-to-work transition.
+     * @param req a reference into the live stream, valid until its match completes.
      * @param res the response to fill in; same lifetime as `req`.
-     * @param send the stream's reply callback, invoked by the handler (or the 404 path).
+     * @param send the stream's reply callback, invoked by the handler or the 404 path.
+     * @note Called on the receiver thread; it returns right after queueing.
      */
     void enqueue(
         interfaces::io::IRequest& req,
@@ -69,8 +62,8 @@ public:
     }
 
     /**
-     * @brief Checks whether the executor has any pending or in-flight work.
-     * @return true if the queue is empty and no request is currently being matched/handled.
+     * @brief Checks whether the executor has no queued or in-flight work.
+     * @return true if the queue is empty and nothing is being matched.
      */
     [[nodiscard]] bool is_idle() const noexcept
     {
@@ -79,10 +72,9 @@ public:
     }
 
     /**
-     * @brief The per-tick work: pop one queued request, run `match()` on it (route + handler +
-     * `send`), then self-reschedule if more remain. Empty queue → quietly idle until
-     * `enqueue()` wakes it again. Mirrors `connector::Connector::on_execute`.
+     * @brief Pops one queued request, runs `match()`, and reschedules if more remain.
      * @return the callable the contract worker invokes on schedule.
+     * @note A routing miss becomes a 404; an empty queue quietly leaves the executor idle.
      */
     shared::WorkerFunction on_execute() override
     {
@@ -129,7 +121,7 @@ public:
 private:
     class PendingRequest
     {
-        public:
+    public:
         interfaces::io::IRequest* req{nullptr};
         interfaces::io::IResponse* res{nullptr};
         std::function<void()> send;
@@ -145,4 +137,3 @@ private:
 };
 
 } // namespace router
-

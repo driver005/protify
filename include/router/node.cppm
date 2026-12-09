@@ -10,13 +10,9 @@ import :middleware;
 export namespace router {
 
 /**
- * @brief One logical node in the routing tree.
- *
- * Unlike the old flat-table build, children are keyed by (edge kind, literal), so
- * registering the same scope twice ("v2", "payments", ...) merges into a single node
- * instead of producing duplicate branches that the matcher has to guess between.
- * Method handlers are merged into the same node too, so a path split across several
- * Route{"x"}.get(...) / .post(...) registrations ends up with one dispatch node.
+ * @brief One canonical node in the routing tree, keyed by edge kind and literal.
+ * @note Registering the same scope twice merges into one node, not duplicate branches.
+ * @note Method handlers merge too, so split registrations share one dispatch node.
  */
 class RouteTreeNode
 {
@@ -31,7 +27,7 @@ public:
     {
     }
 
-    /// @brief Classify a raw path segment into an edge kind and the stored literal.
+    /// @brief Classifies a raw segment into an edge kind plus the stored literal.
     static std::pair<EdgeKind, std::string> classify(std::string_view segment)
     {
         if (segment.empty()) {
@@ -47,9 +43,8 @@ public:
     }
 
     /**
-     * @brief Gets the child for `segment`, creating it if it doesn't exist yet.
-     * @return reference to the canonical child node, and true when a brand-new node
-     * had to be created (false when an existing duplicate was reused).
+     * @brief Gets the child for `segment`, creating it when absent.
+     * @return reference to the canonical child and true when a new node was created.
      */
     std::pair<RouteTreeNode&, bool> child(std::string_view segment)
     {

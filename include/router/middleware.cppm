@@ -9,17 +9,13 @@ template<std::uint8_t MiddlewareSize>
 class Middleware
 {
 public:
-    /**
-     * @brief Sets up an empty middleware chain.
-     */
+    /** @brief Sets up an empty middleware chain. */
     constexpr Middleware() = default;
 
     /**
      * @brief Appends `middleware` to the end of the chain.
      * @param middleware the middleware function to append.
-     * @warning The overflow message text says "MaxHandlerSize" — copy-pasted from `Handler`'s
-     * error, has nothing to do with `MiddlewareSize`. Message is straight up wrong, no cap,
-     * don't trust it for debugging, trust the actual bound (`MiddlewareSize`).
+     * @warning The overflow message mentions `MaxHandlerSize`; the real bound is `MiddlewareSize`.
      * @throws std::runtime_error if the chain is already at `MiddlewareSize`.
      */
     constexpr void add_middleware(interfaces::MiddlewareFn middleware)
@@ -49,17 +45,13 @@ public:
     // }
 
     /**
-     * @brief Runs the middleware slice `[offset, offset + length)` against `req`/`res`, chained
-     * via continuation-passing — the real entry point into the middleware pipeline for a
-     * matched route.
-     * @param req the request being processed, forwarded to every middleware in the slice.
-     * @param res the response being built, forwarded to every middleware in the slice.
+     * @brief Runs the middleware slice `[offset, offset + length)` over `req`/`res`.
+     * @param req the request, forwarded to every middleware in the slice.
+     * @param res the response, forwarded to every middleware in the slice.
      * @param offset index of the first middleware to run.
      * @param length how many middlewares to run, starting at `offset`.
-     * @note Execution order is strictly ascending by index within the slice — each middleware
-     * only advances by calling its `next` callback, so ordering here is 100% caller-controlled
-     * by how `offset`/`length` were computed upstream. Get that math wrong and you run the
-     * wrong slice, no cap.
+     * @note Execution is strictly ascending and fully caller-controlled by `offset`/`length`.
+     * @warning A middleware that never calls its `next` callback silently stops the chain.
      */
     void execute(
         interfaces::io::IRequest& req,
@@ -73,7 +65,7 @@ public:
     }
 
     /**
-     * @brief Gets a mutable iterator to the start of the active (populated) range.
+     * @brief Gets a mutable iterator to the start of the active range.
      * @return iterator to the first stored middleware.
      */
     constexpr auto begin() noexcept
@@ -82,8 +74,8 @@ public:
     }
 
     /**
-     * @brief Gets a mutable iterator to the end of the active (populated) range.
-     * @return iterator one past the last stored middleware — not the array's physical end.
+     * @brief Gets a mutable iterator to the end of the active range.
+     * @return iterator one past the last stored middleware, not the array's physical end.
      */
     constexpr auto end() noexcept
     {
@@ -91,7 +83,7 @@ public:
     }
 
     /**
-     * @brief Gets a const iterator to the start of the active (populated) range.
+     * @brief Gets a const iterator to the start of the active range.
      * @return iterator to the first stored middleware.
      */
     [[nodiscard]] constexpr auto begin() const noexcept
@@ -100,8 +92,8 @@ public:
     }
 
     /**
-     * @brief Gets a const iterator to the end of the active (populated) range.
-     * @return iterator one past the last stored middleware — not the array's physical end.
+     * @brief Gets a const iterator to the end of the active range.
+     * @return iterator one past the last stored middleware, not the array's physical end.
      */
     [[nodiscard]] constexpr auto end() const noexcept
     {
@@ -129,19 +121,12 @@ public:
 
 private:
     /**
-     * @brief Recursively runs the middleware at `offset`, handing it a `next` continuation that
-     * advances to `offset + 1` when called.
+     * @brief Runs the middleware at `offset`, handing it a `next` that advances to `offset + 1`.
      * @param req the request being processed.
      * @param res the response being built.
      * @param offset the current middleware index to run.
-     * @param border the exclusive upper bound of the slice — recursion stops once `offset`
-     * reaches this.
-     * @warning This is textbook continuation-passing middleware dispatch: if a middleware never
-     * calls its `next` callback, the chain just stops right there, silently — no error, no
-     * fallthrough to the handler. That's the classic "forgot to call next()" L, and it's on
-     * every middleware author to get right since nothing here enforces it. Also captures `this`
-     * by reference in the `next` lambda, so the `Middleware` object needs to stay alive for the
-     * whole recursive descent.
+     * @param border the exclusive upper bound; recursion stops once `offset` reaches it.
+     * @warning The `next` lambda captures `this`, so the chain must outlive the whole descent.
      */
     void run_step(
         interfaces::io::IRequest& req,
@@ -179,4 +164,3 @@ private:
 };
 
 } // namespace router
-

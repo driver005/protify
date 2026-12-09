@@ -2,25 +2,22 @@ export module telemetry:registry;
 
 import std;
 import interfaces;
+
 export namespace telemetry {
 
 /**
- * @brief Holds every registered logger for one process. Instance-owned (not a static
- * singleton) — exactly one lives inside `congelado::heart::AppContext` (the engine) or a local
- * variable in the worker's `main()`, and `set_active()` points the ambient
- * `telemetry::error(...)`-style free-function facade (~417 call sites across the codebase,
- * deliberately kept untouched) at it. Only `s_active` — a single pointer, not the logger data
- * itself — is process-global.
+ * @brief Holds every registered logger for one process.
+ * @note Instance-owned, not a singleton: one lives in the app context or worker `main()`.
+ * @note `set_active()` aims the ambient facade at it; only that pointer is process-global.
  */
 class LoggerRegistry
 {
 public:
     // Appends a logger. No-op if null. Multiple loggers all receive every message.
     /**
-     * @brief Registers a logger so it starts catching every fanned-out log call.
-     * @note No-op if `logger` is null — silently dropped, no error, no throw. Once
-     * registered there's no unregister — it's riding with this instance for good.
-     * @param logger the logger instance to add to the registry.
+     * @brief Registers a logger so it starts receiving every fanned-out call.
+     * @note Null loggers are silently dropped, and there is no unregister.
+     * @param logger the logger instance to add.
      */
     void add_logger(std::shared_ptr<interfaces::ILogger> logger)
     {
@@ -31,7 +28,7 @@ public:
 
     /**
      * @brief Checks whether the registry currently holds any logger.
-     * @return true if at least one logger is registered, false if it's still empty.
+     * @return true if at least one logger is registered.
      */
     [[nodiscard]] bool has_logger() const noexcept
     {
@@ -49,8 +46,7 @@ public:
     }
 
     /**
-     * @brief Points the ambient logging facade at this instance — call once, right after
-     * constructing the process's one `LoggerRegistry`, before any `telemetry::*` call.
+     * @brief Points the ambient logging facade at this instance.
      * @param registry the instance to make active, or `nullptr` to clear it.
      */
     static void set_active(LoggerRegistry* registry) noexcept
@@ -60,7 +56,7 @@ public:
 
     /**
      * @brief Gets the currently active registry, if one was set.
-     * @return the active `LoggerRegistry`, or `nullptr` if `set_active()` was never called.
+     * @return the active registry, or `nullptr` if `set_active()` was never called.
      */
     [[nodiscard]] static LoggerRegistry* get_active() noexcept
     {

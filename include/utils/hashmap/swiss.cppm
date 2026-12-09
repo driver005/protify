@@ -12,7 +12,7 @@ export namespace hashmap::swiss {
 template<typename K, typename V>
 class Entry
 {
-    public:
+public:
     /**
      * @brief Builds an entry from a key/value pair, moving both in.
      * @param key_arg the key to store.
@@ -25,7 +25,7 @@ class Entry
     }
 
     /**
-     * @brief Grabs the key.
+     * @brief Gets the key.
      * @return a mutable reference to the stored key.
      */
     K& key()
@@ -34,7 +34,7 @@ class Entry
     }
 
     /**
-     * @brief Const overload of key().
+     * @brief Const overload of `key()`.
      * @return a read-only reference to the stored key.
      */
     [[nodiscard]] const K& key() const
@@ -43,7 +43,7 @@ class Entry
     }
 
     /**
-     * @brief Grabs the value.
+     * @brief Gets the value.
      * @return a mutable reference to the stored value.
      */
     V& value()
@@ -52,7 +52,7 @@ class Entry
     }
 
     /**
-     * @brief Const overload of value().
+     * @brief Const overload of `value()`.
      * @return a read-only reference to the stored value.
      */
     [[nodiscard]] const V& value() const
@@ -62,8 +62,7 @@ class Entry
 
     // NOTE: used by compiler-generated get<I> for structured bindings, not intended for direct use.
     /**
-     * @brief Structured-bindings hook — `I == 0` gets the key, anything else gets the value.
-     * Not meant to be called directly, that `NOTE` above isn't playing.
+     * @brief Structured-bindings hook: `I == 0` is the key, anything else the value.
      * @tparam I the tuple-like index (0 for key, 1 for value).
      * @return a mutable reference to the key or value depending on `I`.
      */
@@ -79,7 +78,7 @@ class Entry
 
     // NOTE: used by compiler-generated get<I> for structured bindings, not intended for direct use.
     /**
-     * @brief Const overload of the structured-bindings get<I>() hook.
+     * @brief Const overload of the structured-bindings `get<I>()` hook.
      * @tparam I the tuple-like index (0 for key, 1 for value).
      * @return a read-only reference to the key or value depending on `I`.
      */
@@ -100,14 +99,7 @@ private:
 
 // NOTE: used by compiler-generated get<I> for structured bindings, not intended for direct use.
 /**
- * @brief ADL-found free function backing the tuple-like protocol for `Entry<K, V>` — forwards
- * straight to the member get<I>().
- * @note This one's a free function sitting in `namespace hashmap::swiss`, not a class static
- * method — flagging the convention mismatch (this codebase's rule is class-only, no free
- * functions). Also worth noting: since `Entry` already has a member `get<I>()`, structured
- * bindings resolve to the member version per the language rules anyway, making this free
- * overload largely redundant — it's not actually the one doing the work for `auto [k, v] = entry`.
- * Leaving the structure alone, this pass is comment-only.
+ * @brief ADL hook backing the tuple-like protocol for `Entry`; forwards to the member.
  * @tparam I the tuple-like index (0 for key, 1 for value).
  * @tparam K the entry's key type.
  * @tparam V the entry's value type.
@@ -122,7 +114,7 @@ auto& get(Entry<K, V>& entry)
 
 // NOTE: used by compiler-generated get<I> for structured bindings, not intended for direct use.
 /**
- * @brief Const overload of the free get<I>() above, same convention-mismatch note applies.
+ * @brief Const overload of the free `get<I>()`, same forwarding deal.
  * @tparam I the tuple-like index (0 for key, 1 for value).
  * @tparam K the entry's key type.
  * @tparam V the entry's value type.
@@ -181,10 +173,7 @@ public:
         MapPtr m_map;
         std::size_t m_idx;
 
-        /**
-         * @brief Skips forward over empty/deleted/sentinel control bytes until it lands on a live
-         * slot (or runs off the end of the table).
-         */
+        /** @brief Skips empty, deleted, and sentinel slots until a live one or the end. */
         void advance()
         {
             // Walk forward until we land on a live slot or fall off the end of the table.
@@ -207,15 +196,11 @@ public:
         using reference = EntryRef;
         using pointer = EntryPtr;
 
-        /**
-         * @brief Defaulted destructor — declared first (and only) so the class stays trivially
-         * destructible instead of relying on an implicit one.
-         */
+        /** @brief Defaulted destructor, kept trivial. */
         ~IteratorBase() = default;
 
         /**
-         * @brief Builds an iterator at slot `idx` in `map`, then immediately advance()s past any
-         * dead slots sitting right there.
+         * @brief Builds an iterator at slot `idx` and advances past any dead slots.
          * @param map the table this iterator walks.
          * @param idx the starting slot index.
          */
@@ -241,7 +226,7 @@ public:
         }
 
         /**
-         * @brief Arrow overload, mirrors operator*().
+         * @brief Arrow overload, mirroring `operator*()`.
          * @return a pointer to the live entry.
          */
         pointer operator->() const
@@ -250,7 +235,7 @@ public:
         }
 
         /**
-         * @brief Steps to the next live slot, skipping dead ones via advance().
+         * @brief Steps to the next live slot, skipping dead ones.
          * @return `*this`, advanced.
          */
         IteratorBase& operator++()
@@ -261,7 +246,7 @@ public:
         }
 
         /**
-         * @brief Postfix advance — copies the current state out before stepping forward.
+         * @brief Postfix advance; returns the state from before the step.
          * @return the iterator's state before this call.
          */
         IteratorBase operator++(int)
@@ -274,7 +259,7 @@ public:
         /**
          * @brief Equality check against another iterator.
          * @param other the iterator to compare against.
-         * @return true if both are parked at the same slot index.
+         * @return true if both sit at the same slot index.
          */
         bool operator==(const IteratorBase& other) const
         {
@@ -296,8 +281,8 @@ public:
     using const_iterator = IteratorBase<true>;
 
     /**
-     * @brief Start of the table.
-     * @return a mutable iterator at slot 0, already advanced past any dead leading slots.
+     * @brief Gets a mutable iterator at slot 0, advanced past dead leading slots.
+     * @return the iterator.
      */
     iterator begin()
     {
@@ -305,8 +290,8 @@ public:
     }
 
     /**
-     * @brief End of the table.
-     * @return a mutable iterator parked at `m_capacity`, the past-the-end sentinel position.
+     * @brief Gets the past-the-end iterator.
+     * @return a mutable iterator parked at `m_capacity`.
      */
     iterator end()
     {
@@ -314,7 +299,7 @@ public:
     }
 
     /**
-     * @brief Const overload of begin().
+     * @brief Const overload of `begin()`.
      * @return a read-only iterator at slot 0.
      */
     [[nodiscard]] const_iterator begin() const
@@ -323,7 +308,7 @@ public:
     }
 
     /**
-     * @brief Const overload of end().
+     * @brief Const overload of `end()`.
      * @return a read-only iterator at the past-the-end position.
      */
     [[nodiscard]] const_iterator end() const
@@ -332,7 +317,7 @@ public:
     }
 
     /**
-     * @brief Explicit const begin(), for when you want cbegin() over begin() on a mutable map.
+     * @brief Explicit const `begin()`, for iterating a mutable map read-only.
      * @return a read-only iterator at slot 0.
      */
     [[nodiscard]] const_iterator cbegin() const
@@ -341,7 +326,7 @@ public:
     }
 
     /**
-     * @brief Explicit const end().
+     * @brief Explicit const `end()`.
      * @return a read-only iterator at the past-the-end position.
      */
     [[nodiscard]] const_iterator cend() const
@@ -349,33 +334,22 @@ public:
         return end();
     }
 
-    /**
-     * @brief Builds an empty table — no capacity allocated yet, first insert() triggers the
-     * initial rehash().
-     */
+    /** @brief Builds an empty table; the first `insert()` triggers a rehash. */
     SwissHashMap() = default;
 
-    /**
-     * @brief Runs every live entry's destructor via destroy_all().
-     */
+    /** @brief Destroys every live entry. */
     ~SwissHashMap()
     {
         destroy_all();
     }
 
-    /**
-     * @brief Deleted — no copying, this table owns raw uninitialized storage with manually
-     * managed entry lifetimes, a deep copy isn't free and isn't implemented.
-     */
+    /** @brief Deleted: entries live in raw storage with manual lifetimes, so no copying. */
     SwissHashMap(const SwissHashMap&) = delete;
-    /**
-     * @brief Deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted, same reasoning as the copy constructor. */
     SwissHashMap& operator=(const SwissHashMap&) = delete;
 
     /**
-     * @brief Move ctor — steals `other`'s control bytes and raw slot storage outright, leaves
-     * `other` at capacity/size zero (an empty, safely-destructible table).
+     * @brief Move ctor; steals the storage and leaves `other` empty.
      * @param other the table to move from.
      */
     SwissHashMap(SwissHashMap&& other) noexcept :
@@ -389,10 +363,9 @@ public:
     }
 
     /**
-     * @brief Move assignment — destroys whatever `*this` already held via destroy_all(), then
-     * steals `other`'s state.
-     * @param other the table to move from, left empty after.
-     * @return `*this`, now holding `other`'s table.
+     * @brief Move assignment; destroys current entries first, then steals the storage.
+     * @param other the table to move from, left empty.
+     * @return `*this`.
      */
     SwissHashMap& operator=(SwissHashMap&& other) noexcept
     {
@@ -411,12 +384,8 @@ public:
     }
 
     /**
-     * @brief Inserts `key`/`value` unconditionally — grows the table first via rehash() if the
-     * load factor's about to cross 7/8, then places the entry through insert_impl().
-     * @warning No duplicate-key check here — insert() doesn't look for an existing key first,
-     * that's what upsert() is for. Insert a key that's already present and you get two live
-     * slots with the same key, which is a straight L for anything that assumes uniqueness (find()
-     * will just return whichever one probing happens to hit first).
+     * @brief Inserts `key`/`value`, growing first as the load factor nears 7/8.
+     * @warning No duplicate-key check — inserting a present key leaves two live slots.
      * @param key the key to insert.
      * @param value the value to insert.
      */
@@ -432,17 +401,11 @@ public:
     }
 
     /**
-     * @brief Looks up a value by heterogeneous key args — probes groups via SIMD fingerprint
-     * matching (match_byte()), stops at the first group with an empty slot (standard open
-     * addressing early-exit).
-     * @warning `Args` gets forwarded straight into both `Hash{}(args...)` and
-     * `KeyEqual{}(slot(s).key(), args...)` — whatever you pass here has to produce the exact same
-     * hash as whatever `K` value was actually inserted, or you're silently missing entries that
-     * are sitting right there in the table. No cap, heterogeneous lookup is powerful but easy to
-     * get subtly wrong.
+     * @brief Looks up a value by heterogeneous key args, using SIMD fingerprint probes.
+     * @warning `Args` feeds both `Hash` and `KeyEqual`, so it must hash like the stored key.
      * @tparam Args the heterogeneous lookup key argument pack.
-     * @param args the key (or key-equivalent args) to look up.
-     * @return the matching value if found, nullopt otherwise.
+     * @param args the key, or key-equivalent args, to look up.
+     * @return the matching value if found, `std::nullopt` otherwise.
      */
     template<typename... Args>
     // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward) — args is read multiple times (once per
@@ -500,15 +463,13 @@ public:
     // Upsert — insert if not present, update value if already present.
     // Returns true if inserted, false if updated.
     /**
-     * @brief Inserts `key`/`value` if the key's not already present, otherwise overwrites the
-     * existing entry's value in place. The dedup-safe sibling of insert().
-     * @warning Same heterogeneous-hashing caveat as find() — `Hash{}(key)` has to line up with
-     * whatever produced the hash for any already-inserted equivalent key.
+     * @brief Inserts the pair, or overwrites the value when the key is already present.
+     * @warning Same heterogeneous-hashing caveat as `find()`.
      * @tparam KeyArg the forwarding-reference key argument type.
      * @tparam ValueArg the forwarding-reference value argument type.
      * @param key the key to look up or insert.
      * @param value the value to set or insert.
-     * @return true if this inserted a brand-new entry, false if it updated an existing one.
+     * @return true if a new entry was inserted, false if an existing one was updated.
      */
     template<typename KeyArg, typename ValueArg>
     std::optional<bool> upsert(KeyArg&& key, ValueArg&& value)
@@ -549,11 +510,10 @@ public:
     }
 
     /**
-     * @brief Removes the entry matching `args`, if any — runs the entry's destructor in place and
-     * tombstones the slot with `DELETED` (open-addressing tables can't just zero the control
-     * byte, that'd break probing for every other key that hashed into the same group).
+     * @brief Removes the matching entry and tombstones its slot.
+     * @note The control byte becomes `DELETED`, not `EMPTY`, so other probes keep working.
      * @tparam Args the heterogeneous lookup key argument pack.
-     * @param args the key (or key-equivalent args) to erase.
+     * @param args the key, or key-equivalent args, to erase.
      */
     template<typename... Args>
     // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward) — args is read multiple times (once per
@@ -606,10 +566,7 @@ public:
         }
     }
 
-    /**
-     * @brief Wipes every entry via destroy_all(), then resets every control byte back to
-     * `EMPTY` — the table keeps its allocated capacity, just goes back to logically empty.
-     */
+    /** @brief Destroys every entry and resets the control bytes, keeping the capacity. */
     void clear()
     {
         // Run every live entry's dtor first, then reset the control bytes back to all-empty —
@@ -625,7 +582,7 @@ public:
     }
 
     /**
-     * @brief Grabs the live entry count.
+     * @brief Gets the live entry count.
      * @return how many entries are currently stored.
      */
     [[nodiscard]] std::size_t size() const
@@ -635,7 +592,7 @@ public:
 
     /**
      * @brief Checks whether the table has any live entries.
-     * @return true if size() is zero.
+     * @return true if `size()` is zero.
      */
     [[nodiscard]] bool empty() const
     {
@@ -652,14 +609,10 @@ private:
     friend class IteratorBase;
 
     /**
-     * @brief Reinterprets raw slot storage at index `i` as a live `Entry`.
-     * @warning No liveness check — call this on a slot whose control byte says empty/deleted/
-     * sentinel and you get a reference to an Entry that was never constructed there. `std::launder`
-     * makes the reinterpret legal from the object-model's perspective, it does NOT mean there's
-     * actually a live object underneath. Caller's on the hook for only calling this on slots the
-     * control bytes say are live.
+     * @brief Reinterprets raw storage at `index` as a live `Entry`.
+     * @warning No liveness check; calling it on an empty or tombstoned slot is UB.
      * @param index the slot index to reinterpret.
-     * @return a mutable reference to the entry stored at slot `index`.
+     * @return a mutable reference to the entry stored at `index`.
      */
     Entry& slot(std::size_t index)
     {
@@ -667,9 +620,9 @@ private:
     } // FIXME(clang-tidy): unchecked operator[], consider .at(); reinterpret_cast usage
 
     /**
-     * @brief Const overload of slot(), same liveness-assumption warning applies.
+     * @brief Const overload of `slot()`, same liveness assumption applies.
      * @param index the slot index to reinterpret.
-     * @return a read-only reference to the entry stored at slot `index`.
+     * @return a read-only reference to the entry stored at `index`.
      */
     [[nodiscard]] const Entry& slot(std::size_t index) const
     {
@@ -677,12 +630,8 @@ private:
     } // FIXME(clang-tidy): unchecked operator[], consider .at(); reinterpret_cast usage
 
     /**
-     * @brief Walks every slot and runs the destructor on whichever ones are actually live
-     * (control byte isn't empty/deleted/sentinel). Called from ~SwissHashMap(), clear(), and
-     * rehash() — anywhere the whole table's about to get torn down or replaced.
-     * @note `std::vector<RawSlot>`'s own destructor only frees raw bytes — it has no idea `Entry`
-     * objects are living inside them, so skipping this step would leak every live `K`/`V` pair
-     * (file handles, heap allocations, whatever they own) without ever running their dtors.
+     * @brief Runs the destructor on every live slot.
+     * @note `vector<RawSlot>` only frees bytes, so skipping this leaks every entry.
      */
     void destroy_all()
     {
@@ -704,7 +653,7 @@ private:
     }
 
     /**
-     * @brief First-stage hash — picks which group of `GROUP_WIDTH` slots a key probes into.
+     * @brief First-stage hash: picks which group of 16 slots a key probes into.
      * @param hash the full hash value to derive the group index from.
      * @return the starting group index for probing.
      */
@@ -714,12 +663,9 @@ private:
     }
 
     /**
-     * @brief Second-stage hash — a 7-bit fingerprint stored per-slot in the control bytes, used
-     * to cheaply reject non-matches via SIMD before ever touching the actual key. Dodges
-     * `DELETED`/`EMPTY`'s reserved bit patterns by remapping those two specific fingerprint
-     * values so a real fingerprint never collides with a tombstone/empty marker.
+     * @brief Second-stage hash: a 7-bit fingerprint remapped away from reserved bytes.
      * @param hash the full hash value to derive the fingerprint from.
-     * @return a 7-bit fingerprint byte, never equal to `DELETED` or `EMPTY`.
+     * @return a 7-bit fingerprint, never equal to `DELETED` or `EMPTY`.
      */
     [[nodiscard]] std::uint8_t h2(std::size_t hash) const
     {
@@ -737,17 +683,11 @@ private:
     }
 
     /**
-     * @brief SIMD group scan — loads 16 control bytes starting at `group_idx * GROUP_WIDTH` and
-     * builds a bitmask of which ones equal `target`. This is the whole speed trick behind swiss
-     * tables: one SSE2 compare instead of 16 scalar byte comparisons.
-     * @warning Reads 16 bytes unconditionally via `_mm_loadu_si128`, no bounds check against
-     * `m_control`'s actual size — this only stays safe because `m_control` is always allocated with
-     * `m_capacity + GROUP_WIDTH` bytes (see rehash()/clear()), giving every group room to overread
-     * into that padding without going past the vector's real allocation. Mess with that
-     * `+ GROUP_WIDTH` invariant anywhere and this SIMD load goes straight out of bounds.
+     * @brief SIMD-scans a group of 16 control bytes for `target`.
+     * @warning Reads 16 bytes unconditionally and relies on the `m_capacity + GROUP_WIDTH` pad.
      * @param group_idx which group of 16 control bytes to scan.
      * @param target the control byte value to match against.
-     * @return a 16-bit mask, bit `i` set if slot `i` in the group matches `target`.
+     * @return a 16-bit mask, bit `i` set when slot `i` matches `target`.
      */
     [[nodiscard]] std::uint32_t match_byte(std::size_t group_idx, std::uint8_t target) const
     {
@@ -764,13 +704,10 @@ private:
     }
 
     /**
-     * @brief SIMD group scan for insertion targets — same trick as match_byte(), but matches
-     * *either* `EMPTY` or `DELETED` in one pass so insert_impl() can reuse tombstoned slots
-     * instead of only ever landing on untouched ones.
-     * @warning Same overread footgun as match_byte() — depends on the `m_capacity + GROUP_WIDTH`
-     * padding invariant holding.
+     * @brief SIMD-scans a group for empty or deleted slots in one pass.
+     * @warning Same overread caveat as `match_byte()`.
      * @param group_idx which group of 16 control bytes to scan.
-     * @return a 16-bit mask, bit `i` set if slot `i` in the group is empty or deleted.
+     * @return a 16-bit mask, bit `i` set when slot `i` is empty or deleted.
      */
     [[nodiscard]] std::uint32_t match_empty_or_deleted(std::size_t group_idx) const
     {
@@ -793,13 +730,8 @@ private:
     }
 
     /**
-     * @brief Doubles capacity (or starts at `16 * GROUP_WIDTH`) and reinserts every live entry
-     * into the fresh table — this also has the side effect of clearing out all tombstones, since
-     * the new control array starts all-`EMPTY`.
-     * @warning Every `iterator`/`const_iterator` and any raw slot index taken before calling this
-     * is dead the instant it returns — the whole backing storage gets replaced. Hold onto an
-     * iterator across an insert() that triggers a rehash and that's a straight use-after-free
-     * waiting to happen, classic iterator-invalidation footgun, don't get cooked by it.
+     * @brief Doubles capacity, or starts at 16 groups, and reinserts every live entry.
+     * @warning Every iterator and slot index taken before this call is invalidated.
      */
     void rehash()
     {
@@ -837,19 +769,13 @@ private:
     }
 
     /**
-     * @brief Placement-constructs a new entry into the first empty-or-deleted slot found while
-     * probing from `key`'s home group forward.
-     * @warning Assumes rehash() already ran if the load factor demanded it — this has no growth
-     * logic of its own, it just throws `std::runtime_error` if it probes the *entire* table
-     * without finding room. Callers (insert()/upsert()) are the ones responsible for keeping the
-     * load factor sane before reaching here.
+     * @brief Placement-constructs a new entry into the first empty or deleted slot.
+     * @warning No growth logic; it assumes a caller rehashed when the load factor demanded it.
      * @tparam KeyArg the forwarding-reference key argument type.
      * @tparam ValueArg the forwarding-reference value argument type.
      * @param key the key to construct in place.
      * @param value the value to construct in place.
-     * @throws std::runtime_error if every slot in the table is occupied and probing wraps without
-     * finding an empty or tombstoned slot — a hard L that should be unreachable given insert()/
-     * upsert() always rehash() before this gets called.
+     * @throws std::runtime_error if probing wraps without finding a free slot.
      */
     template<typename KeyArg, typename ValueArg>
     void insert_impl(KeyArg&& key, ValueArg&& value)
@@ -905,8 +831,8 @@ class tuple_size<hashmap::swiss::Entry<K, V>> : public std::integral_constant<st
 template<std::size_t I, typename K, typename V>
 class tuple_element<I, hashmap::swiss::Entry<K, V>>
 {
-    public: // NOLINT(bugprone-std-namespace-modification) — required tuple_element specialization for
-  // structured bindings, permitted under [namespace.std]
+public: // NOLINT(bugprone-std-namespace-modification) — required tuple_element specialization for
+        // structured bindings, permitted under [namespace.std]
     // Simple swith at compile time via std::conditional_t to return the correct type based on the
     // index I
     using type = std::conditional_t<I == 0, K, V>;

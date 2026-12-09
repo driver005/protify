@@ -8,8 +8,8 @@ import :types;
 export namespace contract {
 
 /**
- * @brief Unified Node template that acts either as a Router or a Branch.
- * @tparam IsRouter If true, handles 8 child branches. If false, handles 64 individual bits.
+ * @brief Unified node that acts either as a router or as a leaf branch.
+ * @tparam IsRouter true handles 8 child branches; false handles 64 individual bits.
  */
 template<bool IsRouter>
 class Node
@@ -17,10 +17,7 @@ class Node
 public:
     using ChildType = std::conditional_t<IsRouter, Node<false>, std::monostate>;
 
-    /**
-     * @brief Builds an empty node — zeroed atomic value, and for a router, pre-allocates and
-     * default-constructs its 8 child branches.
-     */
+    /** @brief Builds an empty node, pre-allocating 8 branches when it is a router. */
     Node() noexcept :
         m_value{0}
     {
@@ -33,16 +30,12 @@ public:
         }
     }
 
-    /**
-     * @brief Default destructor — no manual cleanup needed, atomic and vector clean up
-     * themselves.
-     */
+    /** @brief Default destructor; the atomic and vector clean up themselves. */
     ~Node() = default;
 
     // Custom move semantics for atomic compatibility
     /**
-     * @brief Move ctor — atomics aren't movable by default, so this loads `other`'s value with
-     * relaxed ordering and moves the children vector over by hand.
+     * @brief Move ctor; atomics are not movable, so the value is loaded and stored.
      * @param other the node being moved from.
      */
     Node(Node&& other) noexcept :
@@ -52,8 +45,7 @@ public:
     }
 
     /**
-     * @brief Move assign — same manual-atomic-move deal as the move ctor, self-assignment
-     * guarded.
+     * @brief Move assignment; same manual atomic move, with a self-assignment guard.
      * @param other the node being moved from.
      * @return `*this`.
      */
@@ -66,20 +58,14 @@ public:
         return *this;
     }
 
-    /**
-     * @brief Deleted — atomics plus a vector of child nodes aren't something you want silently
-     * deep-copied, so copying's off the table.
-     */
+    /** @brief Deleted: a node of atomics and child nodes is not silently deep-copied. */
     Node(const Node&) = delete;
-    /**
-     * @brief Deleted, same reasoning as the copy ctor.
-     */
+    /** @brief Deleted, same reasoning as the copy constructor. */
     Node& operator=(const Node&) = delete;
 
     /**
-     * @brief Grabs this node's raw packed value — 8 branch counters for a router, or a 64-bit
-     * scheduled-bit mask for a leaf.
-     * @return the current packed value, loaded with acquire ordering.
+     * @brief Gets the packed value: 8 branch counters, or a 64-bit mask for a leaf.
+     * @return the current value, loaded with acquire ordering.
      */
     [[nodiscard]] std::uint64_t get_value() const noexcept
     {
@@ -87,10 +73,9 @@ public:
     }
 
     /**
-     * @brief Marks `local_id` as scheduled. For a router, bumps the relevant branch's 8-bit
-     * counter (capped at 64, since that's the max a leaf can hold) and recurses into that
-     * branch's child; for a leaf, just flips the matching bit.
-     * @param local_id the id to schedule, relative to this node's own bit-space.
+     * @brief Marks `local_id` as scheduled, recursing into its branch or bit.
+     * @param local_id the id to schedule, relative to this node's bit-space.
+     * @note Router counters saturate at 64 so a branch cannot bleed into its neighbour.
      */
     void schedule(std::uint32_t local_id) noexcept
     {
@@ -131,11 +116,8 @@ public:
     }
 
     /**
-     * @brief Marks `local_id` as descheduled. Mirror image of schedule() — recurses into the
-     * child first for a router (decrementing that branch's counter after), or clears the
-     * matching bit directly for a leaf. Straight up the other half of the schedule/deschedule
-     * pair.
-     * @param local_id the id to deschedule, relative to this node's own bit-space.
+     * @brief Marks `local_id` as descheduled; the mirror of schedule().
+     * @param local_id the id to deschedule, relative to this node's bit-space.
      */
     void deschedule(std::uint32_t local_id) noexcept
     {
@@ -176,20 +158,12 @@ public:
     }
 
     /**
-     * @brief Picks one scheduled id out from under this node, biasing which branch/bit gets
-     * picked so load doesn't just pile up on the same corner every call. Bet — this is the
-     * whole fairness engine behind the tree.
-     * @warning `bias` gets mutated in place as part of the bias-tracking/rotation, so this
-     * isn't a pure read — feeding the same `bias` through repeated calls is what keeps things
-     * fair over time.
-     * @param bias in/out bias state — read to pick a preferred branch/rotation point, then
-     * updated to reflect the choice made.
-     * @param accumulator the id bits accumulated from parent routers so far, shifted/OR'd
-     * together as recursion descends.
-     * @param bias_bit which bit of `bias` this node's level reads/writes; shifts right by one
-     * per level of recursion.
-     * @return the full scheduled id found under this node, or `std::nullopt` if nothing's
-     * scheduled here.
+     * @brief Picks one scheduled id from under this node, rotating the bias.
+     * @warning `bias` is mutated in place; feeding it back is what keeps scheduling fair.
+     * @param bias in/out rotation state, read then updated.
+     * @param accumulator id bits accumulated from parent routers.
+     * @param bias_bit which bit of `bias` this level reads and writes.
+     * @return the full scheduled id, or `std::nullopt` when nothing is scheduled.
      */
     [[nodiscard]] std::optional<std::uint32_t> select_child_index(
         std::uint64_t& bias,
@@ -253,18 +227,13 @@ public:
 
 private:
     /**
-     * @brief Recursive halving helper for select_child_index() — walks `val` in half-sized
-     * blocks, using `bias`/`bias_bit` to decide whether to prefer the right or left half at
-     * each level, and flips `bias` to reflect whichever way it went.
-     * @param val the packed value being searched (or the relevant half of it, on recursive
-     * calls).
-     * @param bias in/out bias state, read and updated as the recursion picks a direction.
-     * @param bias_bit which bit of `bias` the current recursion level reads/writes; shifts
-     * right by one per recursive call.
-     * @param blocks how many 8-bit blocks wide the current search window is; halves each
-     * recursive call.
-     * @param base_shift byte offset into `val` where the current search window starts.
-     * @return the index of the chosen half/branch within this level's window.
+     * @brief Recursive halving helper that picks a branch while rotating `bias`.
+     * @param val the packed value being searched.
+     * @param bias in/out bias state, updated as the recursion picks a direction.
+     * @param bias_bit which bit of `bias` this level reads and writes.
+     * @param blocks how many 8-bit blocks wide the current window is; halves per call.
+     * @param base_shift byte offset into `val` where the current window starts.
+     * @return the index of the chosen half within this level's window.
      */
     std::uint8_t calculate_bias(
         const std::uint64_t& val,
@@ -355,15 +324,13 @@ class SignalTree
     static constexpr std::size_t NUM_ROUTERS = MaxCapacity / 512;
 
 public:
-    /**
-     * @brief Default ctor — all routers zero-initialized, nothing scheduled yet.
-     */
+    /** @brief Builds a tree with every router zeroed and nothing scheduled. */
     SignalTree() = default;
 
     /**
-     * @brief Schedules `contract_id` by routing it down to the right router/branch/bit.
-     * @throws std::out_of_range if `contract_id` is >= MaxCapacity.
+     * @brief Schedules `contract_id` by routing it down to its router and bit.
      * @param contract_id the contract id to schedule.
+     * @throws std::out_of_range if `contract_id` is at or past `MaxCapacity`.
      */
     void schedule(std::uint32_t contract_id)
     {
@@ -379,9 +346,9 @@ public:
     }
 
     /**
-     * @brief Deschedules `contract_id`, mirror image of schedule().
-     * @throws std::out_of_range if `contract_id` is >= MaxCapacity.
+     * @brief Deschedules `contract_id`, the mirror of schedule().
      * @param contract_id the contract id to deschedule.
+     * @throws std::out_of_range if `contract_id` is at or past `MaxCapacity`.
      */
     void deschedule(std::uint32_t contract_id)
     {
@@ -396,10 +363,9 @@ public:
     }
 
     /**
-     * @brief Atomically claims and hands back the next free contract id.
-     * @throws std::runtime_error if MaxCapacity's already been hit — no ids left to hand out,
-     * that's an L for whoever's calling create() one too many times.
-     * @return a freshly claimed, previously-unused contract id.
+     * @brief Atomically claims and returns the next free contract id.
+     * @throws std::runtime_error once `MaxCapacity` is reached; no ids are left.
+     * @return a freshly claimed, previously unused contract id.
      */
     [[nodiscard]] std::uint32_t free_contract_id()
     {
@@ -423,12 +389,9 @@ public:
     }
 
     /**
-     * @brief Finds the next ready (scheduled) contract id across all routers, alternating
-     * which end of the router array gets checked first based on `bias` so it's not always the
-     * same router winning ties.
-     * @param bias in/out bias state threaded through to select_child_index()/calculate_bias(),
-     * flipped once a result's found so the next call favors the other side.
-     * @return the next ready contract id, or `std::nullopt` if nothing's scheduled anywhere.
+     * @brief Finds the next ready contract id, alternating which end is checked first.
+     * @param bias in/out state, passed down and flipped when a result is found.
+     * @return the next ready id, or `std::nullopt` when nothing is scheduled.
      */
     [[nodiscard]] std::optional<std::uint32_t> next(std::uint64_t& bias) const
     {

@@ -5,6 +5,7 @@ module;
 export module error:io;
 
 import std;
+
 export namespace io::error::http {
 
 // HTTP/2 Error Codes as defined in RFC 9113
@@ -102,10 +103,9 @@ class Http2Exception : public std::runtime_error
 {
 public:
     /**
-     * @brief Builds an Http2Exception tagging the RFC 9113 error code onto a plain
-     * runtime_error message.
-     * @param code the HTTP/2 error code (RFC 9113 §7) this exception represents.
-     * @param msg human-readable description, forwarded straight to `std::runtime_error`.
+     * @brief Builds an `Http2Exception` with an RFC 9113 error code and a message.
+     * @param code the HTTP/2 error code (RFC 9113 §7).
+     * @param msg human-readable description, forwarded to `std::runtime_error`.
      */
     Http2Exception(Http2ErrorCode code, const std::string& msg) :
         std::runtime_error(msg),
@@ -131,8 +131,7 @@ class StreamError : public Http2Exception
 {
 public:
     /**
-     * @brief Builds a StreamError — a per-stream HTTP/2 failure (RFC 9113 §5.4.2), scoped to
-     * one stream instead of tanking the whole connection.
+     * @brief Builds a per-stream HTTP/2 failure (RFC 9113 §5.4.2).
      * @param stream_id the stream this error is scoped to.
      * @param code the HTTP/2 error code for this failure.
      * @param msg human-readable description.
@@ -163,12 +162,11 @@ class ConnectionError : public Http2Exception
 {
 public:
     /**
-     * @brief Builds a ConnectionError — a connection-wide HTTP/2 failure (RFC 9113 §5.4.1), the
-     * whole session's cooked once one of these fires, not just a single stream.
+     * @brief Builds a connection-wide HTTP/2 failure (RFC 9113 §5.4.1).
+     * @note The whole session is done once one of these fires, not just one stream.
      * @param code the HTTP/2 error code for this failure.
      * @param msg human-readable description.
-     * @param last_stream_id the highest stream id the sender processed before bailing, defaults
-     * to `MAX_CONNECTED_STREAMS` when the caller doesn't know or care.
+     * @param last_stream_id highest stream id processed before bailing.
      */
     ConnectionError(
         Http2ErrorCode code,
@@ -181,7 +179,7 @@ public:
     }
 
     /**
-     * @brief Gets the last stream id the sender processed before the connection went down.
+     * @brief Gets the last stream id processed before the connection went down.
      * @return the last processed stream id.
      */
     [[nodiscard]] std::uint32_t get_last_stream_id() const
@@ -198,8 +196,8 @@ class DecodeError : public std::runtime_error
 {
 public:
     /**
-     * @brief Builds a bare DecodeError wrapping any HPACK decode failure message.
-     * @param msg the failure description, moved into the base `runtime_error`.
+     * @brief Builds a bare `DecodeError` around an HPACK failure message.
+     * @param msg the failure description.
      */
     explicit DecodeError(const std::string& msg) :
         std::runtime_error{msg}
@@ -213,9 +211,7 @@ class InvalidIndexError : public DecodeError
 {
 public:
     /**
-     * @brief Builds an InvalidIndexError for an HPACK index that's either 0 or past the
-     * combined static+dynamic table size — lowkey just straight out of bounds, no valid header
-     * lives there.
+     * @brief Builds an error for an HPACK index that is zero or past the table.
      * @param index the offending index.
      */
     explicit InvalidIndexError(UInt index) :
@@ -241,10 +237,7 @@ private:
 class EmptyNameError : public DecodeError
 {
 public:
-    /**
-     * @brief Builds an EmptyNameError — fires when a literal header field representation shows
-     * up with a zero-length name, which HPACK doesn't allow.
-     */
+    /** @brief Builds an error for a literal header field with an empty name. */
     EmptyNameError() :
         DecodeError{"hpack: literal header field has empty name"}
     {
@@ -256,10 +249,9 @@ class TableSizeError : public DecodeError
 {
 public:
     /**
-     * @brief Builds a TableSizeError — the peer tried to grow the HPACK dynamic table past the
-     * size limit both sides already agreed on. Straight L, that update's getting rejected.
+     * @brief Builds an error for a dynamic table resize past the agreed limit.
      * @param requested the table size the peer asked for.
-     * @param limit the acknowledged max size that got exceeded.
+     * @param limit the acknowledged maximum size that got exceeded.
      */
     TableSizeError(std::size_t requested, std::size_t limit) :
         DecodeError{std::format(
@@ -299,10 +291,7 @@ private:
 class TruncatedDataError : public DecodeError
 {
 public:
-    /**
-     * @brief Builds a TruncatedDataError — the header block ran out of bytes mid-decode, cut
-     * off before a complete field could be read.
-     */
+    /** @brief Builds an error for a header block that ends mid-decode. */
     TruncatedDataError() :
         DecodeError{"hpack: unexpected end of header block"}
     {
@@ -314,7 +303,7 @@ class HuffmanDecodeError : public DecodeError
 {
 public:
     /**
-     * @brief Builds a HuffmanDecodeError wrapping a Huffman-specific decode failure.
+     * @brief Builds an error wrapping a Huffman decode failure.
      * @param msg the failure description.
      */
     explicit HuffmanDecodeError(const std::string& msg) :
@@ -328,8 +317,7 @@ class IntegerDecodeError : public DecodeError
 {
 public:
     /**
-     * @brief Builds an IntegerDecodeError — fires on HPACK varint overflow or a malformed
-     * continuation byte sequence, bet.
+     * @brief Builds an error for HPACK integer overflow or a malformed continuation.
      * @param msg the failure description.
      */
     explicit IntegerDecodeError(const std::string& msg) :
@@ -342,7 +330,7 @@ class StringDecodeError : public DecodeError
 {
 public:
     /**
-     * @brief Builds a StringDecodeError wrapping a string-literal decode failure.
+     * @brief Builds an error wrapping a string-literal decode failure.
      * @param msg the failure description.
      */
     explicit StringDecodeError(const std::string& msg) :
@@ -355,8 +343,8 @@ class CompressionError : public std::runtime_error
 {
 public:
     /**
-     * @brief Builds a bare CompressionError wrapping any HPACK compression-context failure.
-     * @param msg the failure description, moved into the base `runtime_error`.
+     * @brief Builds a bare `CompressionError` around an HPACK compression failure.
+     * @param msg the failure description.
      */
     explicit CompressionError(const std::string& msg) :
         std::runtime_error{msg}
@@ -390,10 +378,8 @@ class TlsError : std::runtime_error
 {
 public:
     /**
-     * @brief Builds a TlsError by pulling the actual OpenSSL error off the thread-local error
-     * queue and tacking it onto `ctx` — no cap, this is why the message dynamically differs
-     * even though the ctor signature looks static.
-     * @param ctx short context string prefixed onto the pulled OpenSSL error text.
+     * @brief Builds a TLS error from the pending OpenSSL error on this thread.
+     * @param ctx short context string prefixed onto the OpenSSL error text.
      */
     explicit TlsError(std::string_view ctx) :
         std::runtime_error(make_msg(ctx))
@@ -402,11 +388,9 @@ public:
 
 private:
     /**
-     * @brief Drains the OpenSSL thread-local error queue via `ERR_get_error()`/
-     * `ERR_error_string_n()` and stitches it onto `ctx` to build the final exception message.
-     * @warning Only grabs one error off the queue — OpenSSL can stack multiple errors per
-     * operation, so if something upstream threw more than one this only surfaces the first.
-     * @param ctx short context string prefixed onto the resolved OpenSSL error text.
+     * @brief Pulls one OpenSSL error off the queue and prefixes it with `ctx`.
+     * @warning Only the first queued error is read; OpenSSL can stack several.
+     * @param ctx short context string prefixed onto the resolved error text.
      * @return the assembled `"<ctx>: <openssl error>"` message.
      */
     static std::string make_msg(std::string_view ctx)
@@ -428,10 +412,9 @@ class std::formatter<io::error::http::Http2ErrorCode>
 {
 public:
     /**
-     * @brief Parses the format spec for `Http2ErrorCode` — there isn't one, this thing only ever
-     * prints its name, so parsing is just handing back the untouched begin iterator.
+     * @brief Parses the format spec for `Http2ErrorCode`; there is none to parse.
      * @param ctx the format parse context.
-     * @return iterator to the (unconsumed) start of the format spec.
+     * @return iterator to the unconsumed start of the spec.
      */
     static constexpr auto parse(std::format_parse_context& ctx)
     {
@@ -439,8 +422,7 @@ public:
     }
 
     /**
-     * @brief Formats a `Http2ErrorCode` as its RFC 9113 name (e.g. `PROTOCOL_ERROR`), no cap
-     * falling back to `"UNKNOWN"` for anything that doesn't match a known enumerator.
+     * @brief Formats a code as its RFC 9113 name, falling back to `UNKNOWN`.
      * @tparam FormatContext the format context type, deduced by `std::format`.
      * @param error_code the error code to format.
      * @param ctx the format context to write into.

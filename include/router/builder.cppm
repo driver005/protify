@@ -28,12 +28,8 @@ class RouterContext
 {
 public:
     /**
-     * @brief Sets up an empty context — slots 0 and 1 are reserved for the root and fallback
-     * routes, so `m_router_size` starts at 2, no cap.
-     * @note Routes live on the heap, not in a fixed inline array. A `RouterSize`-sized array of
-     * `Route<>` is ~7.4 MiB at the defaults, which blew the 8 MiB thread stack the moment a
-     * `RouterContext` was constructed as a member of a stack object (see the server runtime).
-     * `RouterSize` is now only the hard registration cap.
+     * @brief Sets up an empty context, with slots 0 and 1 reserved for root and fallback.
+     * @note Routes live on the heap: an inline array would be ~7.4 MiB, blowing the stack.
      */
     RouterContext()
     {
@@ -42,11 +38,11 @@ public:
     }
 
     /**
-     * @brief Appends a route to the flat route array and bumps the base-router child count if it
-     * hangs straight off the root.
+     * @brief Appends a route to the flat array and bumps the base-router count for root routes.
      * @param route the route to store, moved into the backing array.
-     * @return the index the route landed at — that's your handle for future lookups via
-     * `operator[]`.
+     * @return the slot index the route landed at — the handle for `operator[]`.
+     * @warning Later calls reallocate the backing vector and invalidate earlier references.
+     * @throws std::length_error if the context is already at `RouterSize`.
      */
     std::size_t add_route(Route<MaxHandlerSize, MaxMiddlewareSize> route)
     {
@@ -69,8 +65,7 @@ public:
      * @brief Grabs a mutable reference to the route stored at `index`.
      * @param index position into the internal route array.
      * @return reference to the route at that slot.
-     * @throws std::out_of_range if `index` is past the currently used range — no silent clamping,
-     * you get bounced hard.
+     * @throws std::out_of_range if `index` is past the used range — no silent clamping.
      */
     Route<MaxHandlerSize, MaxMiddlewareSize>& operator[](std::size_t index)
     {
@@ -84,18 +79,8 @@ public:
 
     // TODO: figue out a way to make this function consteval
     /**
-     * @brief Compiles every registered route into a flat, matchable `RouteHandler` trie. Groups
-     * routes by their base router, hash-buckets each group by path so lookups are ~O(1), then
-     * walks the resulting table to compute per-node child offsets before handing everything off
-     * to `RouteHandler::add_route()`.
-     * @note Ordering is load-bearing here, not vibes — wildcard (`"*"`) routes always sort last
-     * within their group, and routes with the sentinel base router (`SIZE_MAX`) sort ahead of
-     * everything else in the group. Mess with the sort predicate and you'll desync match
-     * precedence at runtime with zero compile-time warning.
-     * @warning Consumes `m_routes` via `insert_route()`'s `is_build()` guard — call this twice and
-     * the second pass just skips every already-built route, silently returning a handler missing
-     * whatever you expected to be freshly rebuilt. No cap, that's an easy L if you don't know it's
-     * one-shot.
+     * @brief Compiles every registered route into a flat, matchable `RouteHandler` trie.
+     * @note Duplicate scopes merge into one node, and `flatten()` emits exact child offsets.
      * @return the fully built `RouteHandler`, moved out.
      */
     RouteHandler<> build()
@@ -151,22 +136,10 @@ public:
     }
 
     /**
-     * @brief Hands out the next free router number and advances the counter.
-     * @warning Reads like a getter but it's not — every call mutates a process-wide counter via
-     * fetch_add. Call it twice expecting the same value back and you're cooked, you'll get two
-     * different numbers.
-     * @note Drawn from a `static inline` counter shared across every `RouterContext` instance in
-     * the process (for this template instantiation), not a per-instance one — `utils::openapi::
-     * Registry` is itself a process-wide singleton that more than one `RouterContext` can feed
-     * (e.g. engine's live router plus a throwaway one built purely to register another module's
-     * routes for documentation, see `engine.cc`'s `on_load`), and Generator reconstructs full
-     * paths by walking `router_number`/`base_router` across that ENTIRE Registry, not scoped to
-     * whichever `RouterContext` produced a given entry. A per-instance counter that always
-     * restarts at 1 collides across instances — two unrelated nodes end up sharing the same
-     * `router_number`, and the path-reconstruction walk picks up the wrong parent chain for
-     * whichever entry it finds first. A shared counter makes every number unique process-wide,
-     * matching what Registry's own flat, cross-instance walk actually needs.
-     * @return the router number to claim for this call.
+     * @brief Hands out the next free router number and advances the process-wide counter.
+     * @warning It reads like a getter but mutates a shared atomic; two calls give two numbers.
+     * @note The counter is process-wide so numbers stay unique across `RouterContext` instances.
+     * @return the router number claimed by this call.
      */
     std::size_t get_highest_router_number() noexcept
     {
@@ -174,8 +147,7 @@ public:
     }
 
     /**
-     * @brief Gets how many routes (including the reserved root/fallback slots) are currently
-     * stored.
+     * @brief Gets how many routes, including the reserved root and fallback slots, are stored.
      * @return the live route count.
      */
     [[nodiscard]] constexpr std::size_t get_router_size() const noexcept
@@ -193,9 +165,8 @@ public:
     }
 
     /**
-     * @brief Decrements the base-router child count by one, guarded against underflow.
-     * @note No-ops at zero instead of wrapping — bet, that's the safe call for an unsigned
-     * counter.
+     * @brief Decrements the base-router child count, clamped at zero.
+     * @note Clamps instead of wrapping — unsigned underflow would be far worse.
      */
     constexpr void decrement_base_router_children() noexcept
     {
@@ -219,12 +190,10 @@ private:
     };
 
     /**
-     * @brief Classifies a raw path segment into its edge kind and, for literal paths, the literal
-     * text to match on.
-     * @param path the router-level path to classify — `"*"` for wildcard, a leading `:` for a
-     * param, anything else is a literal path segment.
-     * @return a pair of the detected `EdgeKind` and the literal view (empty for `Wild`/`Param`).
-     * @throws std::runtime_error if `path` is empty.
+     * @brief Classifies a path segment into an edge kind and, for literals, its text.
+     * @param path `"*"` for wildcard, a leading `:` for a param, anything else a literal.
+     * @note An empty path is the scope-root resource, merged into its parent at build time.
+     * @return pair of detected `EdgeKind` and literal view, empty for wild and param.
      */
     static constexpr std::pair<EdgeKind, std::string_view>
     determine_node_kind(std::string_view path)
@@ -251,13 +220,11 @@ private:
     }
 
     /**
-     * @brief Finds the row in `table` that a route with the given base router should land in.
+     * @brief Finds the row a route with the given base router should land in.
      * @param table the in-progress table of rows, indexed by parent router position.
-     * @param route the route being placed — its base router selects the target row.
-     * @return `0` for a sentinel-parented route (root/fallback), otherwise one past the parent
-     * router's row.
-     * @throws std::runtime_error if the parent router referenced by `route.get_base_router()`
-     * isn't found in `table` yet.
+     * @param route the route being placed; its base router selects the target row.
+     * @return `0` for a sentinel-parented route, else one past the parent router's row.
+     * @throws std::runtime_error if the parent router is not in `table` yet.
      */
     static std::size_t resolve_target_row(
         const std::vector<std::vector<RouterBuildingHelper>>& table,
@@ -299,21 +266,12 @@ private:
     }
 
     /**
-     * @brief Places one route into the intermediate build `table`, either as a router (branch)
-     * node under its parent's slot or as a leaf route hanging off whichever router it belongs to.
-     * @param route the route to place — router nodes are identified by having child routes
-     * (`get_child_routes() != 0`), everything else is treated as a leaf.
-     * @param table the in-progress table of rows, indexed by parent router position; grown with
-     * `resize()` as needed.
-     * @note Branch nodes get tagged with their own `router_number` so children can find their
-     * parent's row later; leaf routes always get tagged `0` since nothing needs to parent off a
-     * leaf.
-     * @warning Marks `route.is_build()` as a side channel — `build()` calls this once per stored
-     * route, and a route already flagged built is silently skipped, no error. Skip re-running
-     * `build()` on the same context or this quietly drops routes.
-     * @throws std::runtime_error if the router path is empty, parameterized, or wildcard (routers
-     * can't be any of those — only leaf routes can), or if the parent router referenced by
-     * `route.get_base_router()` isn't found in `table` yet.
+     * @brief Places one route into the intermediate build table, as a branch or a leaf.
+     * @param route the route to place; a nonzero child count marks it a branch node.
+     * @param table the in-progress table of rows, grown with `resize()` as needed.
+     * @note Branch nodes get their own router number; leaves are always tagged `0`.
+     * @warning Routes already flagged `is_build()` are skipped, so a second pass drops them.
+     * @throws std::runtime_error if its parent router is not in `table` yet.
      */
     constexpr void insert_route(
         Route<MaxHandlerSize, MaxMiddlewareSize>& route,
@@ -382,10 +340,7 @@ template<std::size_t MaxHandlerSize = 8, std::size_t MaxMiddlewareSize = 192>
 class Route
 {
 public:
-    /**
-     * @brief Default-constructs an empty, unbuilt route with no path, no handlers, no
-     * middleware — a blank slate.
-     */
+    /** @brief Default-constructs a blank, unbuilt route. */
     constexpr Route() :
         m_is_build{false},
         m_router_number{0},
@@ -398,10 +353,9 @@ public:
 
     /**
      * @brief Constructs a leaf route for a single path segment.
-     * @param path the segment. `""` is the scope-root resource (`web::resource("")`),
-     * `"*"` is the wildcard edge, and a leading `/` is tolerated and stripped so existing
-     * call sites keep working. Multi-segment paths are NOT leaves — they must be expressed
-     * as nested sub-routers via `Router::add_router()`.
+     * @param path the segment; `""` or `"/"` is the scope root and `"*"` is the wildcard.
+     * @note A leading `/` is stripped; multi-segment paths must be nested sub-routers.
+     * @throws std::runtime_error if `path` is neither `"*"` nor a single segment.
      */
     constexpr Route<>(std::string_view path) :
         m_path{path.size() > 1 && path.starts_with('/') ? path.substr(1) : path},
@@ -424,16 +378,11 @@ public:
     }
 
     /**
-     * @brief Constructs a route for `path` and registers each of `middlewares` against it in
-     * order.
-     * @tparam Args pack of middleware-convertible callables — each must convert to
-     * `interfaces::MiddlewareFn`.
-     * @param path the route path, validated the same way as the single-arg constructor.
-     * @param middlewares the middleware functions to attach, added in the order given — that
-     * order is also the execution order at match time.
-     * @warning Same footgun as the single-arg constructor: the error message claims the path
-     * "must start '/'" but only a `contains('/')` check actually runs.
-     * @throws std::runtime_error if `path` isn't `"*"` and contains no `/` at all.
+     * @brief Constructs a leaf route and attaches `middlewares` in order.
+     * @tparam Args pack of callables convertible to `interfaces::MiddlewareFn`.
+     * @param path the route path, validated like the single-argument constructor.
+     * @param middlewares middleware functions, added and later run in the order given.
+     * @throws std::runtime_error if `path` is neither `"*"` nor a single segment.
      */
     template<typename... Args>
         requires(std::is_convertible_v<Args, interfaces::MiddlewareFn> && ...)
@@ -461,9 +410,9 @@ public:
     }
 
     /**
-     * @brief Builder-style: appends one middleware to this route's local chain.
-     * @param mw the middleware function to append.
-     * @note Rvalue-qualified (`&&`) — chain it off a temporary/moved route, not a named lvalue.
+     * @brief Appends one middleware to this route's local chain, builder-style.
+     * @param middleware the middleware function to append.
+     * @note Rvalue-qualified — chain off a temporary, not a named lvalue.
      * @return `*this`, moved out, ready for the next chained call.
      */
     constexpr Route<> use(interfaces::MiddlewareFn middleware) &&
@@ -515,8 +464,7 @@ public:
     /**
      * @brief Builder-style: registers `handler` for `DELETE` on this route.
      * @param handler the handler function to run for `DELETE` requests.
-     * @note Named `delt` and not `delete` for the obvious reason — `delete` is a keyword, so this
-     * is the workaround. No cap, kind of a weird one to type at first.
+     * @note Named `delt` because `delete` is a keyword.
      * @return `*this`, moved out.
      */
     constexpr Route<> delt(interfaces::HandlerFn handler)
@@ -545,17 +493,11 @@ public:
     }
 
     /**
-     * @brief Registers `handler` for `method` on this route, the shared path all the verb-named
-     * builder methods (`get()`, `post()`, ...) funnel through.
-     * @param method the HTTP method to bind the handler to.
-     * @param handler the handler function to run when `method` matches.
-     * @warning At compile time (`if consteval`), a duplicate handler for `method` is silently
-     * swallowed — the `static_assert` that should catch it is commented out, so it just returns
-     * `*this` unchanged with zero diagnostic. At runtime it throws instead. That asymmetry is a
-     * real footgun: a dupe route that would blow up at runtime can slide right through a constexpr
-     * build. Straight up cooked if you're relying on compile-time checks to catch this.
-     * @throws std::runtime_error at runtime if a handler for `method` is already registered on
-     * this path.
+     * @brief Registers `handler` for `method`; the shared path behind the verb helpers.
+     * @param method the HTTP method to bind.
+     * @param handler the handler to run when `method` matches.
+     * @warning At compile time a duplicate is ignored — the `static_assert` is commented out.
+     * @throws std::runtime_error at runtime if a handler for `method` already exists.
      * @return `*this`, moved out.
      */
     constexpr Route<>
@@ -587,13 +529,10 @@ public:
     }
 
     /**
-     * @brief Registers `handler` for `method` on this route in place, without the builder-style
-     * move/return.
-     * @param method the HTTP method to bind the handler to.
-     * @param handler the handler function to run when `method` matches.
-     * @throws std::runtime_error unconditionally (both constexpr and runtime contexts) if a
-     * handler for `method` already exists on this path — no consteval carve-out here, unlike
-     * `add_handler()`.
+     * @brief Registers `handler` for `method` in place, without the builder-style move.
+     * @param method the HTTP method to bind.
+     * @param handler the handler to run when `method` matches.
+     * @throws std::runtime_error if a handler for `method` already exists, even in constexpr.
      */
     void add_handler_in_place(interfaces::io::types::Method method, interfaces::HandlerFn handler)
     {
@@ -611,7 +550,7 @@ public:
     }
 
     /**
-     * @brief Builder-style: assigns which router this route sits under.
+     * @brief Builder-style: sets which router this route sits under.
      * @param router_number the parent router's number.
      * @note Rvalue-qualified (`&&`).
      * @return `*this`, moved out.
@@ -623,8 +562,8 @@ public:
     }
 
     /**
-     * @brief Builder-style: assigns this route's own router number.
-     * @param router_number the number to identify this route/router by.
+     * @brief Builder-style: sets this route's own router number.
+     * @param router_number the number identifying this route or router.
      * @note Rvalue-qualified (`&&`).
      * @return `*this`, moved out.
      */
@@ -635,7 +574,7 @@ public:
     }
 
     /**
-     * @brief Appends one middleware to this route's local chain, in place (no move-return).
+     * @brief Appends one middleware to this route's local chain, in place.
      * @param middleware the middleware function to append.
      */
     constexpr void add_middleware(interfaces::MiddlewareFn middleware)
@@ -644,7 +583,7 @@ public:
     }
 
     /**
-     * @brief Gets this route's path (post leading-slash-stripping).
+     * @brief Gets this route's path, with any leading slash already stripped.
      * @return the stored path view.
      */
     [[nodiscard]] constexpr std::string_view get_path() const noexcept
@@ -653,8 +592,8 @@ public:
     }
 
     /**
-     * @brief Checks whether this route has already been folded into a built `RouteHandler`.
-     * @return `true` if `set_build()` has been called on this route.
+     * @brief Checks whether this route was already folded into a built `RouteHandler`.
+     * @return true if `set_build()` has been called on this route.
      */
     [[nodiscard]] constexpr bool is_build() const noexcept
     {
@@ -662,7 +601,7 @@ public:
     }
 
     /**
-     * @brief Gets the number of child routes/routers hanging off this one.
+     * @brief Gets the number of child routes hanging off this one.
      * @return the child route count.
      */
     [[nodiscard]] constexpr std::size_t get_child_routes() const noexcept
@@ -680,7 +619,7 @@ public:
     }
 
     /**
-     * @brief Gets this route's own router number (only meaningful for router/branch nodes).
+     * @brief Gets this route's own router number, meaningful only for branch nodes.
      * @return the router number.
      */
     [[nodiscard]] constexpr std::size_t get_router_number() const noexcept
@@ -718,9 +657,6 @@ public:
     /**
      * @brief Overwrites this route's child-route count.
      * @param number the new child-route count.
-     * @warning `m_child_routes` is a `std::uint8_t` but this takes a `std::size_t` — feed it
-     * anything above 255 and it truncates on assignment, silently, no warning, no throw. Straight
-     * L waiting to happen on a big fan-out router.
      */
     constexpr void update_child_routes(const std::size_t& number) noexcept
     {
@@ -736,20 +672,13 @@ public:
         m_router_number = number;
     }
 
-    /**
-     * @brief Marks this route as folded into a built `RouteHandler`, so future `build()` passes
-     * skip it.
-     */
+    /** @brief Marks this route as folded into a built `RouteHandler`, so later passes skip it. */
     constexpr void set_build() noexcept
     {
         m_is_build = true;
     }
 
-    /**
-     * @brief Bumps the child-route count by one.
-     * @note Same narrow-type territory as `update_child_routes()` — `m_child_routes` is a
-     * `std::uint8_t`, so this wraps at 256 rather than throwing.
-     */
+    /** @brief Bumps the child-route count by one. */
     constexpr void increment_child_routes() noexcept
     {
         ++m_child_routes;
@@ -772,10 +701,14 @@ public:
     // constexpr Router() : m_ctx{}, m_router_number{0}, m_router_index{0} {}
 
 private:
-    /** Register a scope path (bare segments, possibly '/'-separated) as a chain of nested
-     * router nodes, returning the index of the deepest node. Each segment is its own node;
-     * the deepest keeps this Router's own number. Nodes with the same literal under the same
-     * parent are coalesced so duplicate scopes share one branch. */
+    /**
+     * @brief Registers a scope path as a chain of nested router nodes.
+     * @param ctx the shared context the nodes are added to.
+     * @param path bare segments, possibly `/`-separated.
+     * @param router_number the number kept by the deepest node.
+     * @param chain appended with every node index, root segment first.
+     * @return the index of the deepest node.
+     */
     static constexpr std::size_t register_path(
         RouterContext<>& ctx,
         std::string_view path,
@@ -818,10 +751,8 @@ private:
 
 public:
     /**
-     * @brief Registers a new root-level route for this router against `ctx` and claims a fresh
-     * router number.
-     * @param ctx the shared router context this router lives in — kept as a reference, must
-     * outlive the router.
+     * @brief Registers this router's path under `ctx` and claims a fresh router number.
+     * @param ctx the shared context this router lives in; must outlive the router.
      * @param path the router's own path segment.
      */
     constexpr Router(RouterContext<>& ctx, std::string_view path) :
@@ -837,13 +768,11 @@ public:
     }
 
     /**
-     * @brief Registers a new root-level route for this router against `ctx`, with `middlewares`
-     * attached from the start.
-     * @tparam Args pack of middleware-convertible callables.
-     * @param ctx the shared router context this router lives in — kept as a reference, must
-     * outlive the router.
+     * @brief Registers this router's path under `ctx` with `middlewares` attached up front.
+     * @tparam Args pack of callables convertible to `interfaces::MiddlewareFn`.
+     * @param ctx the shared context this router lives in; must outlive the router.
      * @param path the router's own path segment.
-     * @param middlewares middleware functions to attach up front, in order.
+     * @param middlewares middleware functions to attach, in order.
      */
     template<typename... Args>
         requires(std::is_convertible_v<Args, interfaces::MiddlewareFn> && ...)
@@ -858,7 +787,7 @@ public:
     }
 
     /**
-     * @brief Builder-style: appends a middleware to this router's underlying route.
+     * @brief Builder-style: appends a middleware to this router's own route.
      * @param middleware the middleware function to append.
      * @note Rvalue-qualified (`&&`).
      * @return `*this`, moved out.
@@ -875,8 +804,7 @@ public:
      * @brief Builder-style: registers `handler` for `GET` on this router's own route.
      * @param handler the handler function to run for `GET` requests.
      * @note Rvalue-qualified (`&&`).
-     * @throws std::runtime_error if a `GET` handler is already registered (via
-     * `add_handler_in_place()`).
+     * @throws std::runtime_error if a `GET` handler is already registered.
      * @return `*this`, moved out.
      */
     Router<> get(interfaces::HandlerFn handler) &&
@@ -958,12 +886,9 @@ public:
     }
 
     /**
-     * @brief Nests `sub` under this router: reparents it to this router's number, and syncs the
-     * base-router child bookkeeping on the shared context.
-     * @param sub the sub-router to nest, consumed by value.
-     * @note `sub` must have been built against the same `RouterContext` as this router, or
-     * `m_ctx.get()[sub.get_router_index()]` indexes into the wrong table entirely. No motion if
-     * you cross contexts here.
+     * @brief Nests `sub` under this router and reparents every segment of its chain.
+     * @param sub the sub-router to nest; it must share this router's context.
+     * @note Sharing the context matters, or the chain indices hit the wrong table.
      * @return `*this`, moved out.
      */
     constexpr Router<> add_router(Router<> sub) &&
@@ -987,8 +912,7 @@ public:
 
     /**
      * @brief Adds a standalone `Route` as a child of this router.
-     * @param sub the route to add, reparented to this router's number before being pushed into
-     * the shared context.
+     * @param sub the route, reparented to this router before being stored.
      * @return `*this`, moved out.
      */
     constexpr Router<> add_route(Route<> sub) &&
@@ -1031,28 +955,17 @@ private:
 struct RouterCompiler
 {
     /**
-     * @brief Compiles `ctx` into a dispatchable route handler.
-     *
-     * Installs the scope-root (`"/"`) and wildcard-fallback (`"*"`) sentinel routes into the
-     * two reserved slots of `ctx`, syncs the root node's child count from the context's
-     * tracked base-router children, then delegates to `RouterContext::build()`.
-     * @param ctx the router context to build from, consumed by move.
+     * @brief Compiles `ctx` into a dispatchable handler, installing both sentinel routes.
+     * @param ctx the context to build from, consumed by move.
      * @return the fully built `RouteHandler`.
      */
     [[nodiscard]] static router::RouteHandler<> build(RouterContext<>&& ctx);
 };
 
 /**
- * @brief Compiles `ctx` into a dispatchable route handler.
- *
- * Installs the scope-root (`"/"`) and wildcard-fallback (`"*"`) sentinel routes into the two
- * reserved slots of `ctx`, syncs the root node's child count from the context's tracked
- * base-router children, then delegates to `RouterContext::build()`.
- *
- * This is the low-level build step shared by the HTTP/2 server and the `protify` SDK route
- * builder. The user-facing `RouteBuilder` now lives in the SDK; this helper stays in the core
- * router so `io_layer_http2` does not need to depend on the SDK.
- * @param ctx the router context to build from, consumed by move.
+ * @brief Compiles `ctx` into a dispatchable handler.
+ * @note Low-level step shared by the HTTP/2 server and the SDK route builder.
+ * @param ctx the context to build from, consumed by move.
  * @return the fully built `RouteHandler`.
  */
 inline router::RouteHandler<> RouterCompiler::build(RouterContext<>&& ctx)

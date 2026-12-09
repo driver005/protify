@@ -13,10 +13,8 @@ export namespace protify {
 
 /**
  * @brief HTTP/2 client for SDK users.
- *
- * Construction connects and waits for the TLS handshake. Requests are asynchronous: pass a
- * callback to `get()`/`post()`/... and it runs exactly once on a contract worker thread when the
- * response arrives.
+ * @note Construction connects and waits for the TLS handshake; failure throws.
+ * @note `request()` callbacks run exactly once, on a contract worker thread.
  */
 class Client
 {
@@ -89,13 +87,14 @@ public:
     Client& operator=(Client&&) = delete;
 
     /**
-     * @brief Sends an HTTP request. The callback runs once when the response arrives.
+     * @brief Sends an HTTP request; the callback runs once when the response arrives.
      * @param method the HTTP method.
-     * @param path the request path (query string included).
+     * @param path the request path, query string included.
      * @param body the request body; empty for no body.
      * @param headers extra request headers.
-     * @param callback the response callback; may be empty to fire-and-forget.
-     * @return success once the request was framed and handed to the transport, or an error.
+     * @param callback the response callback; may be empty to fire and forget.
+     * @note Fires the callback on the calling thread if the response already arrived.
+     * @return success once the request was framed and sent, or an error.
      */
     std::expected<void, std::string> request(
         Method method,
@@ -204,9 +203,7 @@ public:
         return request(Method::HEAD, path, {}, {}, std::move(callback));
     }
 
-    /**
-     * @brief Tears the connection down and fails every pending callback with "client closed".
-     */
+    /** @brief Tears down the connection and fails every pending callback with `client closed`. */
     void close() noexcept
     {
         std::unique_ptr<io::layer::http2::Client> client;
@@ -231,7 +228,7 @@ public:
 
     /**
      * @brief Whether the connection is up.
-     * @return true once the TLS handshake has completed.
+     * @return true once the TLS handshake completed and close() has not run.
      */
     [[nodiscard]] bool connected() const noexcept
     {
@@ -240,6 +237,7 @@ public:
     }
 
 private:
+    /** @brief Marks the connection up and wakes the constructor's wait. */
     void mark_connected() noexcept
     {
         {
@@ -249,6 +247,7 @@ private:
         m_connect_cv.notify_all();
     }
 
+    /** @brief Copies a response and hands it to the matching pending callback. */
     void on_response(interfaces::io::IRequest&, interfaces::io::IResponse& response)
     {
         ResponseData data = copy_response(response);
@@ -274,6 +273,7 @@ private:
         }
     }
 
+    /** @brief Deep-copies a live protocol response into owned `ResponseData`. */
     static ResponseData copy_response(const interfaces::io::IResponse& response)
     {
         ResponseData data;
@@ -292,7 +292,9 @@ private:
                         std::is_same_v<Field, std::shared_ptr<interfaces::io::HeaderField<true>>>
                     ) {
                         data.headers.emplace_back(
-                            std::string{interfaces::io::types::TokenCodec::to_string(field->get_name())},
+                            std::string{
+                                interfaces::io::types::TokenCodec::to_string(field->get_name())
+                            },
                             field->get_value()
                         );
                     } else {
