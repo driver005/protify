@@ -1,0 +1,34 @@
+load("//third_party/toolchain:build_defs.bzl", "congelado_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+congelado_cc_test(
+    name = "atomic_list",
+    srcs = ["atomic_list_test.cc"],
+    deps = [
+        "//include/utils/queue:atomic_list",
+        "//include/utils/queue:node",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "pager",
+    srcs = ["pager_test.cc"],
+    deps = [
+        "//include/utils/queue:atomic_list",
+        "//include/utils/queue:consts",
+        "//include/utils/queue:pager",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
+    name = "queue",
+    srcs = ["queue_test.cc"],
+    deps = [
+        "//include/utils/queue:atomic_list",
+        "//include/utils/queue:queue",
+        "@googletest//:gtest_main",
+    ],
+)
