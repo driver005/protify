@@ -44,6 +44,16 @@ congelado_cc_test(
 )
 
 congelado_cc_test(
+    name = "sql",
+    srcs = ["sql_test.cc"],
+    deps = [
+        "//include/serde:serde",
+        "@googletest//:gtest_main",
+        "@reflect_cpp//:reflect-cpp",
+    ],
+)
+
+congelado_cc_test(
     name = "serde",
     srcs = ["serde_test.cc"],
     copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],

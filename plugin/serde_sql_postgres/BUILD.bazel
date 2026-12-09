@@ -1,0 +1,31 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//third_party/toolchain:build_defs.bzl", "congelado_cc_test", "congelado_cxx26_copts")
+
+cc_library(
+    name = "serde_sql_postgres_plugin",
+    module_interfaces = ["c_plugin.cppm"],
+    hdrs = ["c_plugin.cppm"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "//include/plugin:plugin_cpp",
+        "@reflect_cpp//:reflect-cpp",
+        "@system_libstdcxx//:std",
+    ],
+    features = ["cpp_modules"],
+    visibility = ["//visibility:public"],
+)
+
+congelado_cc_test(
+    name = "serde_sql_postgres_load",
+    srcs = ["loader_test.cc"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
+    data = [":serde_sql_postgres_plugin"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "//include/plugin:plugin_loader",
+        "//include/serde:serde",
+        "@reflect_cpp//:reflect-cpp",
+    ],
+    linkopts = ["-rdynamic"],
+)

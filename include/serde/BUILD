@@ -11,6 +11,7 @@ congelado_module_library(
         "error_kind.cppm",
         "error.cppm",
         "format/serde_facade.cppm",
+        "sql.cppm",
         "format/serializer.cppm",
         "cache/cache.cppm",
     ],
