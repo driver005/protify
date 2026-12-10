@@ -5,8 +5,6 @@
   </picture>
 </p>
 
-<p align="center"><sub>Sunrise in light mode. Sunset in dark mode.</sub></p>
-
 # protify
 
 `protify` is a C++26 HTTP/2 server stack built as a Bazel workspace.
