@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/panda-sunset.jpg">
-    <img src="docs/images/panda-sunrise.jpg" alt="Panda sitting on a bench at the beach, watching the sun over the sea" width="360">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/panda-sunset.gif">
+    <img src="docs/images/panda-sunrise.gif" alt="Panda sitting on a bench at the beach, watching the sun over the sea" width="360">
   </picture>
 </p>
 
