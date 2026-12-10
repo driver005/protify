@@ -27,58 +27,26 @@ bazel run //include/sdk:hello_server -- 127.0.0.1 8443
 - HTTP/2 + TLS, HPACK/QPACK, flow control
 - Router + middleware
 - Runtime plugin ABI
-- JSON and SQL serde formats
+- JSON serde format
 - Postgres backend
 - Server and client SDK
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    Client["HTTP/2 client"] -->|TLS| Socket["include/io<br/>sockets + TLS"]
-    Socket --> HTTP2["include/io/layer/http2"]
-    HTTP2 --> Router["include/router"]
-    Router --> Handler["include/sdk handler"]
-    Handler --> Serde["serde format"]
-    Serde --> JSON["plugin/serde_json"]
-    Serde --> SQL["plugin/serde_sql_postgres"]
-    SQL --> DB["plugin/database_postgres"]
-    Plugins["plugin runtime"] -. loads .so .-> HTTP2
-    Plugins -. loads .so .-> JSON
-    Plugins -. loads .so .-> SQL
-    Plugins -. loads .so .-> DB
-```
+<p align="center">
+  <img src="docs/images/architecture.svg" alt="protify architecture" width="420">
+</p>
 
 Transport lives in `include/io`. Routing in `include/router`. Contracts in
 `include/interfaces`. Everything else is a plugin.
 
 ## Plugins
 
-```mermaid
-flowchart TB
-    Register["plugin::PluginRegister"]
-    JSON["serde_json.so"]
-    SQL["serde_sql_postgres.so"]
-    DB["database_postgres.so"]
-    HTTP2["http2.so"]
-    JSON --> Register
-    SQL --> Register
-    DB --> Register
-    HTTP2 --> Register
-    Register --> Ser["Ser facade"]
-    Register --> Service["CONGELADO_SERVICE_DATABASE"]
-```
+<p align="center">
+  <img src="docs/images/plugins.svg" alt="protify plugin model" width="760">
+</p>
 
 `PluginRegister` is the only registry.
-
-## SQL
-
-```text
-serde::Sql -> SQL text -> database_postgres -> Postgres
-```
-
-`plugin/database_postgres` implements `IDatabase`: `create`, `query`, `insert`,
-`update`, `remove`. It links libpq through Bazel.
 
 ## Layout
 
@@ -86,13 +54,13 @@ serde::Sql -> SQL text -> database_postgres -> Postgres
 include/io/                 sockets, HTTP/2, HPACK/QPACK, QUIC
 include/router/             route tree, middleware, dispatch
 include/interfaces/         request, response, serde, database
-include/serde/              metadata, serializers, SQL builders
+include/serde/              metadata and serializers
 include/sdk/                server and client SDK
 include/plugin/             plugin ABI and runtime
-plugin/                     http2, serde, SQL, Postgres plugins
+plugin/                     http2, serde, and database plugins
 test/                       unit and e2e tests
 ```
 
 ## Status
 
-Working core. HTTP/2 and serde are the most complete. SQL and Postgres are early.
+Working core. HTTP/2 and serde are the most complete. Postgres is early.
