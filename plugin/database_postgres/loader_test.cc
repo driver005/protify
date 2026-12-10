@@ -25,7 +25,7 @@ int main()
 
     const CongeladoStr NAME = vtable->name();
     assert(std::string_view{NAME.data, NAME.size} == "database_postgres");
-    assert(vtable->capabilities() == CONGELADO_CAP_STORAGE);
+    assert(vtable->capabilities() == CONGELADO_CAP_DATABASE);
 
     constexpr std::string_view CONNECTION =
         "host='127.0.0.1' port='1' dbname='nope' user='nope' connect_timeout='1'";

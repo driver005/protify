@@ -62,7 +62,7 @@ public:
 
     static std::uint32_t plugin_capabilities()
     {
-        return CONGELADO_CAP_STORAGE;
+        return CONGELADO_CAP_DATABASE;
     }
 
     std::string_view name() const override

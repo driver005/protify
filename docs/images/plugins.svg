@@ -78,7 +78,7 @@
 <title>DB&#45;&gt;Register</title>
 <path fill="none" stroke="#5b6b7a" stroke-width="1.3" d="M465.61,-195.85C447.37,-180.31 420.68,-157.58 400.7,-140.55"/>
 <polygon fill="#5b6b7a" stroke="#5b6b7a" stroke-width="1.3" points="402.35,-138.74 395.43,-136.07 399.17,-142.47 402.35,-138.74"/>
-<text xml:space="preserve" text-anchor="middle" x="480.1" y="-161.1" font-family="DejaVu Sans" font-size="12.00" fill="#9fb0c0">CAP_STORAGE</text>
+<text xml:space="preserve" text-anchor="middle" x="483.1" y="-161.1" font-family="DejaVu Sans" font-size="12.00" fill="#9fb0c0">CAP_DATABASE</text>
 </g>
 <!-- Protocol -->
 <g id="node5" class="node">
@@ -89,9 +89,9 @@
 <!-- Protocol&#45;&gt;Register -->
 <g id="edge4" class="edge">
 <title>Protocol&#45;&gt;Register</title>
-<path fill="none" stroke="#5b6b7a" stroke-width="1.3" d="M628.46,-195.88C600.78,-184.32 563.23,-169.35 529.34,-158.25 505.87,-150.57 480.06,-143.31 456.31,-137.1"/>
-<polygon fill="#5b6b7a" stroke="#5b6b7a" stroke-width="1.3" points="456.96,-134.74 449.57,-135.36 455.73,-139.48 456.96,-134.74"/>
-<text xml:space="preserve" text-anchor="middle" x="617.06" y="-161.1" font-family="DejaVu Sans" font-size="12.00" fill="#9fb0c0">CAP_PROTOCOL</text>
+<path fill="none" stroke="#5b6b7a" stroke-width="1.3" d="M630.61,-195.8C604.14,-184.14 568.06,-169.08 535.34,-158.25 511.56,-150.38 485.4,-143.16 461.16,-137.04"/>
+<polygon fill="#5b6b7a" stroke="#5b6b7a" stroke-width="1.3" points="461.97,-134.72 454.59,-135.4 460.79,-139.47 461.97,-134.72"/>
+<text xml:space="preserve" text-anchor="middle" x="621.51" y="-161.1" font-family="DejaVu Sans" font-size="12.00" fill="#9fb0c0">CAP_PROTOCOL</text>
 </g>
 </g>
 </svg>
