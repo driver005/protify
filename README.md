@@ -44,6 +44,22 @@ The server generates a local TLS certificate on first run.
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    Client["HTTP/2 client"] -->|TLS| Socket["include/io<br/>sockets + TLS"]
+    Socket --> HTTP2["include/io/layer/http2"]
+    HTTP2 --> Router["include/router"]
+    Router --> Handler["include/sdk handler"]
+    Handler --> Serde["serde format"]
+    Serde --> JSON["plugin/serde_json"]
+    Serde --> SQL["plugin/serde_sql_postgres"]
+    SQL --> DB["plugin/database_postgres"]
+    Plugins["plugin runtime"] -. loads .so .-> HTTP2
+    Plugins -. loads .so .-> JSON
+    Plugins -. loads .so .-> SQL
+    Plugins -. loads .so .-> DB
+```
+
 Requests move through four broad pieces:
 
 1. `include/io/` owns sockets, buffering, TLS, HTTP/2 frames, and the wire.
@@ -56,6 +72,22 @@ SDK edge, it lives in `include/interfaces/`.
 
 ## Request path
 
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant H as HTTP/2
+    participant R as Router
+    participant S as Handler
+    participant F as Serde
+    C->>H: HEADERS + DATA
+    H->>R: dispatch
+    R->>S: handler
+    S->>F: serialize(accept, value)
+    F-->>S: bytes
+    S-->>H: response
+    H-->>C: HEADERS + DATA
+```
+
 A request is parsed by the HTTP/2 layer, dispatched through the router, handled
 by application code, serialized through the selected serde format, and framed
 back onto the connection.
@@ -64,6 +96,21 @@ No JSON fallback is compiled into the host. If the requested format plugin is
 not loaded, the request fails instead of quietly guessing.
 
 ## Plugins
+
+```mermaid
+flowchart TB
+    Register["plugin::PluginRegister"]
+    JSON["serde_json.so"]
+    SQL["serde_sql_postgres.so"]
+    DB["database_postgres.so"]
+    HTTP2["http2.so"]
+    JSON --> Register
+    SQL --> Register
+    DB --> Register
+    HTTP2 --> Register
+    Register --> Ser["Ser facade"]
+    Register --> Service["CONGELADO_SERVICE_DATABASE"]
+```
 
 Plugins implement one capability and register with the host:
 
