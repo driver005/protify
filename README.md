@@ -7,7 +7,7 @@
 
 # protify
 
-C++26 HTTP/2 server stack. Bazel build. Small modules, clear seams.
+C++26 protocol server stack. Bazel build. Small modules, clear seams.
 
 ## Build
 
@@ -24,7 +24,7 @@ bazel run //include/sdk:hello_server -- 127.0.0.1 8443
 
 ## What it does
 
-- HTTP/2 + TLS, HPACK/QPACK, flow control
+- Protocol + TLS, HPACK/QPACK, flow control
 - Router + middleware
 - Runtime plugin ABI
 - JSON serde format
@@ -57,16 +57,16 @@ Transport lives in `include/io`. Routing in `include/router`. Contracts in
 ## Layout
 
 ```text
-include/io/                 sockets, HTTP/2, HPACK/QPACK, QUIC
+include/io/                 sockets, protocol, HPACK/QPACK, QUIC
 include/router/             route tree, middleware, dispatch
 include/interfaces/         request, response, serde, database
 include/serde/              metadata and serializers
 include/sdk/                server and client SDK
 include/plugin/             plugin ABI and runtime
-plugin/                     http2, serde, and database plugins
+plugin/                     protocol, serde, and database plugins
 test/                       unit and e2e tests
 ```
 
 ## Status
 
-Working core. HTTP/2 and serde are the most complete. Postgres is early.
+Working core. Protocol and serde are the most complete. Postgres is early.

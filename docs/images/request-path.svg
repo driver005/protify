@@ -21,7 +21,7 @@
     </g>
     <g fill="#F4F7FA">
       <text x="105" y="59">Client</text>
-      <text x="305" y="59">HTTP/2</text>
+      <text x="305" y="59">Protocol</text>
       <text x="505" y="59">Router</text>
       <text x="715" y="59">Handler</text>
       <text x="935" y="59">Serde</text>
