@@ -40,7 +40,13 @@ bazel run //include/sdk:hello_server -- 127.0.0.1 8443
 Transport lives in `include/io`. Routing in `include/router`. Contracts in
 `include/interfaces`. Everything else is a plugin.
 
-## Plugins
+## Request path
+
+<p align="center">
+  <img src="docs/images/request-path.svg" alt="protify request path" width="760">
+</p>
+
+## Plugin model
 
 <p align="center">
   <img src="docs/images/plugins.svg" alt="protify plugin model" width="760">
