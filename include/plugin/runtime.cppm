@@ -128,7 +128,7 @@ public:
         }
 
         if (auto* database = handle(CONGELADO_CAP_DATABASE); database != nullptr) {
-            m_host->bind_handle(CONGELADO_SERVICE_DATABASE, database);
+            m_host->bind_handle(SERVICE_DATABASE, database);
         }
 
         // Route-registering plugins must run before protocol plugins, because the
@@ -166,7 +166,7 @@ public:
                 loaded.loader.vtable()->on_shutdown(loaded.instance);
             }
         }
-        m_host->bind_handle(CONGELADO_SERVICE_DATABASE, nullptr);
+        m_host->bind_handle(SERVICE_DATABASE, nullptr);
 
         for (std::size_t i = m_loaded.size(); i-- > 0;) {
             auto& loaded = *m_loaded[i];

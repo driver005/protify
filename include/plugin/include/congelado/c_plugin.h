@@ -36,7 +36,8 @@ extern "C"
 #define CONGELADO_SERVICE_CONTRACT_REGISTRY 102u
 #define CONGELADO_SERVICE_LEVERAGER         103u
 #define CONGELADO_SERVICE_CONFIG            104u
-#define CONGELADO_SERVICE_DATABASE          105u
+#define SERVICE_DATABASE                    105u
+#define CONGELADO_SERVICE_DATABASE          SERVICE_DATABASE // legacy alias
 #define CONGELADO_SERVICE_CACHE             106u
 #define CONGELADO_SERVICE_QUEUE             107u
 #define CONGELADO_SERVICE_SEARCH            108u
