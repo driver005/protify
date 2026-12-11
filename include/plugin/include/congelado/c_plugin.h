@@ -12,8 +12,9 @@ extern "C"
 
 #define CONGELADO_CAP_LOGGER                1u
 #define CONGELADO_CAP_PROTOCOL              2u
-#define CONGELADO_CAP_DATABASE              4u
-#define CONGELADO_CAP_STORAGE               CONGELADO_CAP_DATABASE // legacy alias
+#define CAP_DATABASE                        4u
+#define CONGELADO_CAP_DATABASE              CAP_DATABASE // legacy alias
+#define CONGELADO_CAP_STORAGE               CAP_DATABASE // legacy alias
 #define CONGELADO_CAP_CUSTOM                8u
 #define CONGELADO_CAP_SERDE                 16u
 #define CONGELADO_CAP_BRIDGE                32u

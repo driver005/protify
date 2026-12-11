@@ -127,7 +127,7 @@ public:
             register_loaded(m_plugins[i], loaded);
         }
 
-        if (auto* database = handle(CONGELADO_CAP_DATABASE); database != nullptr) {
+        if (auto* database = handle(CAP_DATABASE); database != nullptr) {
             m_host->bind_handle(SERVICE_DATABASE, database);
         }
 
