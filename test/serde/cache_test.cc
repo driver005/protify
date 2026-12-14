@@ -27,6 +27,12 @@ private:
 
 } // namespace serde::test_support
 
+class CacheTest : public ::testing::Test
+{
+protected:
+    serde::Store store{};
+};
+
 template<>
 class serde::Serializable<serde::test_support::CacheTestRecord>
 {
@@ -48,35 +54,35 @@ public:
     }
 };
 
-TEST(Cache, PkStringExtractsStringifiedPrimaryKeyField)
+TEST_F(CacheTest, PkStringExtractsStringifiedPrimaryKeyField)
 {
     serde::test_support::CacheTestRecord record;
     record.set_id("abc123");
 
-    EXPECT_EQ(serde::Cache::pk_string(record), "abc123");
+    EXPECT_EQ(store.pk_string(record), "abc123");
 }
 
-TEST(Cache, CacheKeyFromInstanceJoinsTableNameAndPkString)
+TEST_F(CacheTest, CacheKeyFromInstanceJoinsTableNameAndPkString)
 {
     serde::test_support::CacheTestRecord record;
     record.set_id("abc123");
 
-    EXPECT_EQ(serde::Cache::cache_key(record), "core_test_records:abc123");
+    EXPECT_EQ(store.cache_key(record), "core_test_records:abc123");
 }
 
-TEST(Cache, CacheKeyFromPkValueJoinsTableNameAndRawPk)
+TEST_F(CacheTest, CacheKeyFromPkValueJoinsTableNameAndRawPk)
 {
     EXPECT_EQ(
-        serde::Cache::cache_key<serde::test_support::CacheTestRecord>("xyz789"),
+        store.cache_key<serde::test_support::CacheTestRecord>("xyz789"),
         "core_test_records:xyz789"
     );
 }
 
-TEST(Cache, CacheValueJsonEncodesTheInstance)
+TEST_F(CacheTest, CacheValueJsonEncodesTheInstance)
 {
     serde::test_support::CacheTestRecord record;
     record.set_id("abc123");
 
-    const std::string json = serde::Cache::cache_value(record);
+    const std::string json = store.cache_value(record);
     EXPECT_TRUE(json.contains("abc123"));
 }

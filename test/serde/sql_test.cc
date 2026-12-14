@@ -40,6 +40,12 @@ private:
 
 } // namespace
 
+class SqlTest : public ::testing::Test
+{
+protected:
+    serde::Store store{};
+};
+
 template<>
 class serde::Serializable<SqlRecord>
 {
@@ -66,24 +72,24 @@ public:
     }
 };
 
-TEST(Sql, MapsEveryValueKind)
+TEST_F(SqlTest, MapsEveryValueKind)
 {
-    EXPECT_EQ(serde::Sql::postgres_type(0), "TEXT");
-    EXPECT_EQ(serde::Sql::postgres_type(1), "BOOLEAN");
-    EXPECT_EQ(serde::Sql::postgres_type(2), "BIGINT");
-    EXPECT_EQ(serde::Sql::postgres_type(3), "BIGINT");
-    EXPECT_EQ(serde::Sql::postgres_type(4), "INTEGER");
-    EXPECT_EQ(serde::Sql::postgres_type(5), "INTEGER");
-    EXPECT_EQ(serde::Sql::postgres_type(6), "DOUBLE PRECISION");
-    EXPECT_EQ(serde::Sql::postgres_type(7), "REAL");
-    EXPECT_EQ(serde::Sql::postgres_type(8), "BIGINT");
-    EXPECT_EQ(serde::Sql::postgres_type(9), "UUID");
-    EXPECT_EQ(serde::Sql::postgres_type(10), "JSONB");
+    EXPECT_EQ(store.postgres_type(0), "TEXT");
+    EXPECT_EQ(store.postgres_type(1), "BOOLEAN");
+    EXPECT_EQ(store.postgres_type(2), "BIGINT");
+    EXPECT_EQ(store.postgres_type(3), "BIGINT");
+    EXPECT_EQ(store.postgres_type(4), "INTEGER");
+    EXPECT_EQ(store.postgres_type(5), "INTEGER");
+    EXPECT_EQ(store.postgres_type(6), "DOUBLE PRECISION");
+    EXPECT_EQ(store.postgres_type(7), "REAL");
+    EXPECT_EQ(store.postgres_type(8), "BIGINT");
+    EXPECT_EQ(store.postgres_type(9), "UUID");
+    EXPECT_EQ(store.postgres_type(10), "JSONB");
 }
 
-TEST(Sql, DescribeBuildsTheGenericRequest)
+TEST_F(SqlTest, DescribeBuildsTheGenericRequest)
 {
-    const auto REQUEST = serde::Sql::describe<SqlRecord>("create_table");
+    const auto REQUEST = store.describe<SqlRecord>("create_table");
 
     EXPECT_EQ(REQUEST.op, "create_table");
     EXPECT_EQ(REQUEST.table_name, "records");
@@ -96,54 +102,54 @@ TEST(Sql, DescribeBuildsTheGenericRequest)
     EXPECT_FALSE(REQUEST.columns[1].nullable);
 }
 
-TEST(Sql, CreateTable)
+TEST_F(SqlTest, CreateTable)
 {
-    const auto SQL = serde::Sql::build_create_sql<SqlRecord>();
+    const auto SQL = store.build_create_sql<SqlRecord>();
 
     EXPECT_TRUE(SQL.contains("CREATE TABLE IF NOT EXISTS records"));
     EXPECT_TRUE(SQL.contains("id INTEGER PRIMARY KEY"));
     EXPECT_TRUE(SQL.contains("name TEXT NOT NULL"));
 }
 
-TEST(Sql, SelectByKey)
+TEST_F(SqlTest, SelectByKey)
 {
-    const auto SQL = serde::Sql::build_select_sql<SqlRecord>("42");
+    const auto SQL = store.build_select_sql<SqlRecord>("42");
 
     EXPECT_TRUE(SQL.contains("SELECT row_to_json(row)"));
     EXPECT_TRUE(SQL.contains("WHERE id = '42'"));
 }
 
-TEST(Sql, SelectManyByKey)
+TEST_F(SqlTest, SelectManyByKey)
 {
     const std::array<std::string, 2> KEYS{"1", "2"};
-    const auto SQL = serde::Sql::build_select_many_sql<SqlRecord>(KEYS);
+    const auto SQL = store.build_select_many_sql<SqlRecord>(KEYS);
 
     EXPECT_TRUE(SQL.contains("json_agg(row_to_json(row))"));
     EXPECT_TRUE(SQL.contains("WHERE id IN ('1','2')"));
 }
 
-TEST(Sql, SelectAll)
+TEST_F(SqlTest, SelectAll)
 {
-    const auto SQL = serde::Sql::build_select_all_sql<SqlRecord>();
+    const auto SQL = store.build_select_all_sql<SqlRecord>();
 
     EXPECT_TRUE(SQL.contains("json_agg(row_to_json(row))"));
     EXPECT_TRUE(SQL.contains("FROM records row"));
 }
 
-TEST(Sql, InsertUsesJsonPayload)
+TEST_F(SqlTest, InsertUsesJsonPayload)
 {
     SqlRecord record;
     record.set_id(1);
     record.set_name("alice");
 
-    const auto SQL = serde::Sql::build_insert_sql(record);
+    const auto SQL = store.build_insert_sql(record);
 
     EXPECT_TRUE(SQL.contains("INSERT INTO records"));
     EXPECT_TRUE(SQL.contains("json_populate_record"));
     EXPECT_TRUE(SQL.contains("alice"));
 }
 
-TEST(Sql, InsertManyUsesJsonArray)
+TEST_F(SqlTest, InsertManyUsesJsonArray)
 {
     SqlRecord first;
     first.set_id(1);
@@ -153,57 +159,57 @@ TEST(Sql, InsertManyUsesJsonArray)
     second.set_name("bob");
 
     const std::array<SqlRecord, 2> VALUES{first, second};
-    const auto SQL = serde::Sql::build_insert_many_sql<SqlRecord>(VALUES);
+    const auto SQL = store.build_insert_many_sql<SqlRecord>(VALUES);
 
     EXPECT_TRUE(SQL.contains("json_populate_recordset"));
     EXPECT_TRUE(SQL.contains("alice"));
     EXPECT_TRUE(SQL.contains("bob"));
 }
 
-TEST(Sql, UpdateSkipsPrimaryKey)
+TEST_F(SqlTest, UpdateSkipsPrimaryKey)
 {
     SqlRecord record;
     record.set_id(1);
     record.set_name("alice");
 
-    const auto SQL = serde::Sql::build_update_sql(record);
+    const auto SQL = store.build_update_sql(record);
 
     EXPECT_TRUE(SQL.contains("SET name = src.name"));
     EXPECT_FALSE(SQL.contains("SET id = src.id"));
     EXPECT_TRUE(SQL.contains("WHERE target.id = src.id"));
 }
 
-TEST(Sql, UpsertUpdatesNonPrimaryColumns)
+TEST_F(SqlTest, UpsertUpdatesNonPrimaryColumns)
 {
     SqlRecord record;
     record.set_id(1);
     record.set_name("alice");
 
-    const auto SQL = serde::Sql::build_upsert_sql(record);
+    const auto SQL = store.build_upsert_sql(record);
 
     EXPECT_TRUE(SQL.contains("ON CONFLICT (id) DO UPDATE SET"));
     EXPECT_TRUE(SQL.contains("name = EXCLUDED.name"));
     EXPECT_FALSE(SQL.contains("id = EXCLUDED.id"));
 }
 
-TEST(Sql, DeleteByKey)
+TEST_F(SqlTest, DeleteByKey)
 {
-    const auto SQL = serde::Sql::build_delete_sql<SqlRecord>("42");
+    const auto SQL = store.build_delete_sql<SqlRecord>("42");
 
     EXPECT_TRUE(SQL.contains("DELETE FROM records"));
     EXPECT_TRUE(SQL.contains("WHERE id = '42'"));
 }
 
-TEST(Sql, DeleteManyByKey)
+TEST_F(SqlTest, DeleteManyByKey)
 {
     const std::array<std::string, 2> KEYS{"1", "2"};
-    const auto SQL = serde::Sql::build_delete_many_sql<SqlRecord>(KEYS);
+    const auto SQL = store.build_delete_many_sql<SqlRecord>(KEYS);
 
     EXPECT_TRUE(SQL.contains("DELETE FROM records"));
     EXPECT_TRUE(SQL.contains("WHERE id IN ('1','2')"));
 }
 
-TEST(Sql, QueryOptionsComposeSelect)
+TEST_F(SqlTest, QueryOptionsComposeSelect)
 {
     serde::QueryOptions options;
     options.add_join("JOIN other ON other.id = records.id")
@@ -211,7 +217,7 @@ TEST(Sql, QueryOptionsComposeSelect)
         .add_order_by("records.id", false)
         .set_limit(5);
 
-    const auto SQL = serde::Sql::build_query_sql<SqlRecord>(options);
+    const auto SQL = store.build_query_sql<SqlRecord>(options);
 
     EXPECT_TRUE(SQL.contains("SELECT records.* FROM records"));
     EXPECT_TRUE(SQL.contains("JOIN other ON other.id = records.id"));
@@ -220,18 +226,18 @@ TEST(Sql, QueryOptionsComposeSelect)
     EXPECT_TRUE(SQL.contains("LIMIT 5"));
 }
 
-TEST(Sql, QueryFirstForcesLimitOne)
+TEST_F(SqlTest, QueryFirstForcesLimitOne)
 {
     serde::QueryOptions options;
     options.set_limit(10);
 
-    const auto SQL = serde::Sql::build_query_first_sql<SqlRecord>(options);
+    const auto SQL = store.build_query_first_sql<SqlRecord>(options);
 
     EXPECT_TRUE(SQL.contains("LIMIT 1"));
     EXPECT_FALSE(SQL.contains("LIMIT 10"));
 }
 
-TEST(Sql, QueryOptionsExposeTheirState)
+TEST_F(SqlTest, QueryOptionsExposeTheirState)
 {
     serde::QueryOptions options;
     options.add_join("JOIN x").add_where("x = 1").add_order_by("x").set_limit(3);

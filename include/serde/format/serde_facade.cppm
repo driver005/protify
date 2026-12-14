@@ -240,19 +240,6 @@ public:
     }
 
     /**
-     * @brief JSON-encodes `value` directly, no plugin lookup and no `accept`.
-     * @note For internal storage uses that need JSON specifically, not content negotiation.
-     * @tparam T the type being encoded.
-     * @param value the instance to encode.
-     * @return the JSON-encoded string.
-     */
-    template<typename T>
-    [[nodiscard]] static std::string encode_json(const T& value)
-    {
-        return rfl::json::write(value);
-    }
-
-    /**
      * @brief Wraps an error message as a minimal `{"error":"..."}` JSON payload.
      * @note Hand-formatted so it works even when no format plugin is loaded.
      * @param message the error text to embed.

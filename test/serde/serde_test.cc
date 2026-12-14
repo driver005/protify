@@ -228,9 +228,10 @@ TEST(Ser, FromValueDecodesValueViaRflFromGeneric)
     EXPECT_EQ(*result, "hi");
 }
 
-TEST(Ser, EncodeJsonEncodesDirectlyBypassingRegistry)
+TEST(Store, EncodeJsonEncodesDirectlyBypassingRegistry)
 {
-    EXPECT_EQ(serde::Ser::encode_json(std::string{"hi"}), R"("hi")");
+    serde::Store store;
+    EXPECT_EQ(store.encode_json(std::string{"hi"}), R"("hi")");
 }
 
 TEST(Ser, SerializeErrorWrapsMessageInMinimalErrorPayload)
