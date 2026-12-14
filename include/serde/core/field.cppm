@@ -143,22 +143,35 @@ struct ValueKindRules
 {
     template<typename VT>
     static constexpr ValueKind of();
+
+private:
+    template<typename VT>
+    static constexpr ValueKind of_inner();
 };
 
 template<typename VT>
 constexpr ValueKind ValueKindRules::of()
 {
-    if constexpr (
-        std::same_as<VT, std::string> || std::same_as<VT, std::optional<std::string>> ||
-        std::is_enum_v<VT>
-    ) {
+    if constexpr (requires { typename VT::value_type; }) {
+        using V = typename VT::value_type;
+        if constexpr (std::same_as<VT, std::optional<V>>) {
+            return of<V>();
+        } else {
+            return of_inner<VT>();
+        }
+    } else {
+        return of_inner<VT>();
+    }
+}
+
+template<typename VT>
+constexpr ValueKind ValueKindRules::of_inner()
+{
+    if constexpr (std::same_as<VT, std::string> || std::is_enum_v<VT>) {
         return ValueKind::STRING;
     } else if constexpr (std::same_as<VT, bool>) {
         return ValueKind::BOOLEAN;
-    } else if constexpr (
-        std::same_as<VT, std::chrono::system_clock::time_point> ||
-        std::same_as<VT, std::optional<std::chrono::system_clock::time_point>>
-    ) {
+    } else if constexpr (std::same_as<VT, std::chrono::system_clock::time_point>) {
         return ValueKind::TIMESTAMP;
     } else if constexpr (std::same_as<VT, std::int64_t>) {
         return ValueKind::INT64;
@@ -172,9 +185,7 @@ constexpr ValueKind ValueKindRules::of()
         return ValueKind::DOUBLE;
     } else if constexpr (std::same_as<VT, float>) {
         return ValueKind::FLOAT;
-    } else if constexpr (
-        std::same_as<VT, uuids::uuid> || std::same_as<VT, std::optional<uuids::uuid>>
-    ) {
+    } else if constexpr (std::same_as<VT, uuids::uuid>) {
         return ValueKind::UUID;
     } else {
         return ValueKind::OTHER;

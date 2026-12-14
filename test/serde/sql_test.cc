@@ -97,6 +97,7 @@ TEST_F(SqlTest, MapsEnumsToText)
 {
     EXPECT_EQ(store.postgres_type<SqlStatus>(), "TEXT");
     EXPECT_EQ(store.postgres_type<std::optional<SqlStatus>>(), "TEXT");
+    EXPECT_EQ(serde::ValueKindRules::of<std::optional<SqlStatus>>(), serde::ValueKind::STRING);
     EXPECT_EQ(store.postgres_type(serde::ValueKind::STRING), "TEXT");
 }
 
