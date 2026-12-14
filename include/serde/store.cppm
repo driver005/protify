@@ -114,6 +114,13 @@ public:
     {
         if constexpr (std::is_enum_v<T>) {
             return "TEXT";
+        } else if constexpr (requires { typename T::value_type; }) {
+            using V = typename T::value_type;
+            if constexpr (std::same_as<T, std::optional<V>>) {
+                return postgres_type<V>();
+            } else {
+                return postgres_type(ValueKindRules::of<T>());
+            }
         } else {
             return postgres_type(ValueKindRules::of<T>());
         }
