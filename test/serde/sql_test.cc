@@ -87,6 +87,18 @@ TEST_F(SqlTest, MapsEveryValueKind)
     EXPECT_EQ(store.postgres_type(10), "JSONB");
 }
 
+enum class SqlStatus
+{
+    ACTIVE,
+    DISABLED,
+};
+
+TEST_F(SqlTest, MapsEnumsToText)
+{
+    EXPECT_EQ(store.postgres_type<SqlStatus>(), "TEXT");
+    EXPECT_EQ(store.postgres_type(serde::ValueKind::STRING), "TEXT");
+}
+
 TEST_F(SqlTest, DescribeBuildsTheGenericRequest)
 {
     const auto REQUEST = store.describe<SqlRecord>("create_table");

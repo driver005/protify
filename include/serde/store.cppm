@@ -6,46 +6,9 @@ export module serde:store;
 import std;
 import serde_core;
 import serde_model;
+import :types;
 
 export namespace serde {
-
-/** @brief Generic column description crossing the plugin boundary. */
-struct SqlColumnDesc
-{
-    std::string name{};
-    std::uint8_t kind{0};
-    bool primary_key{false};
-    bool nullable{true};
-    bool unique{false};
-    bool skip_update{false};
-    std::string ref_table{};
-    std::string ref_column{};
-};
-
-/** @brief Generic query options crossing the plugin boundary. */
-struct SqlQueryOptions
-{
-    std::vector<std::string> joins{};
-    std::vector<std::string> where_conditions{};
-    std::vector<std::pair<std::string, bool>> order_by_clauses{};
-    std::optional<std::size_t> limit{};
-};
-
-/** @brief Generic SQL request the dialect plugin turns into SQL text. */
-struct SqlRequest
-{
-    std::string op{};
-    std::string table_name{};
-    std::vector<SqlColumnDesc> columns{};
-    std::string pk_column{};
-    std::string key{};
-    std::vector<std::string> keys{};
-    std::string json_payload{};
-    std::string json_array_payload{};
-    std::vector<std::string> set_columns{};
-    std::vector<std::string> update_columns{};
-    SqlQueryOptions options{};
-};
 
 /** @brief Fluent query options for the generic SELECT path. */
 class QueryOptions
@@ -113,9 +76,9 @@ class Store
 {
 public:
     /** @brief Maps a generic value kind to a Postgres column type. */
-    [[nodiscard]] std::string_view postgres_type(std::uint8_t kind) const noexcept
+    [[nodiscard]] std::string_view postgres_type(ValueKind kind) const noexcept
     {
-        switch (static_cast<ValueKind>(kind)) {
+        switch (kind) {
             case ValueKind::STRING:
                 return "TEXT";
             case ValueKind::BOOLEAN:
@@ -137,6 +100,23 @@ public:
                 return "JSONB";
         }
         return "JSONB";
+    }
+
+    /** @brief Maps a raw kind byte to a Postgres column type. */
+    [[nodiscard]] std::string_view postgres_type(std::uint8_t kind) const noexcept
+    {
+        return postgres_type(static_cast<ValueKind>(kind));
+    }
+
+    /** @brief Maps a C++ field type to a Postgres column type. */
+    template<typename T>
+    [[nodiscard]] std::string_view postgres_type() const noexcept
+    {
+        if constexpr (std::is_enum_v<T>) {
+            return "TEXT";
+        } else {
+            return postgres_type(ValueKindRules::of<T>());
+        }
     }
 
     /** @brief Builds the generic request shape for a model and operation. */
@@ -199,8 +179,7 @@ public:
 
                         columns += fields.name.string_view();
                         columns += ' ';
-                        columns +=
-                            postgres_type(static_cast<std::uint8_t>(ValueKindRules::of<VT>()));
+                        columns += postgres_type<VT>();
 
                         if (DB.m_primary_key) {
                             columns += " PRIMARY KEY";
