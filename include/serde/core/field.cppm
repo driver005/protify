@@ -133,6 +133,32 @@ enum class ValueKind : std::uint8_t
     OTHER
 };
 
+/** @brief Maps a dialect type name to a generic value kind using a plugin mapping. */
+[[nodiscard]] inline std::optional<ValueKind> to_value_kind(
+    std::string_view type_name,
+    std::span<const interfaces::TypeMappingRule> mapping
+) noexcept
+{
+    for (const auto& rule: mapping) {
+        if (rule.type_name == type_name) {
+            return static_cast<ValueKind>(rule.kind);
+        }
+    }
+    return std::nullopt;
+}
+
+/** @brief Maps a generic value kind to a dialect type name using a plugin mapping. */
+[[nodiscard]] inline std::string_view
+from_value_kind(ValueKind kind, std::span<const interfaces::TypeMappingRule> mapping) noexcept
+{
+    for (const auto& rule: mapping) {
+        if (rule.kind == static_cast<std::uint8_t>(kind)) {
+            return rule.type_name;
+        }
+    }
+    return {};
+}
+
 /**
  * @brief Classifies a reflected field's C++ value type into a generic kind tag.
  * @tparam VT the field's declared value type.

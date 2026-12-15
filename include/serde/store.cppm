@@ -76,34 +76,6 @@ private:
 class Store
 {
 public:
-    /** @brief Finds the dialect type name for a value kind. */
-    [[nodiscard]] std::string_view from_value_kind(
-        ValueKind kind,
-        std::span<const interfaces::TypeMappingRule> mapping
-    ) const noexcept
-    {
-        for (const auto& rule: mapping) {
-            if (rule.kind == static_cast<std::uint8_t>(kind)) {
-                return rule.type_name;
-            }
-        }
-        return {};
-    }
-
-    /** @brief Finds the value kind for a dialect type name. */
-    [[nodiscard]] std::optional<ValueKind> to_value_kind(
-        std::string_view type_name,
-        std::span<const interfaces::TypeMappingRule> mapping
-    ) const noexcept
-    {
-        for (const auto& rule: mapping) {
-            if (rule.type_name == type_name) {
-                return static_cast<ValueKind>(rule.kind);
-            }
-        }
-        return std::nullopt;
-    }
-
     /** @brief Builds the generic request shape for a model and operation. */
     template<IConnectable T>
     [[nodiscard]] SqlRequest describe(std::string op) const
@@ -165,7 +137,7 @@ public:
 
                         columns += fields.name.string_view();
                         columns += ' ';
-                        columns += from_value_kind(ValueKindRules::of<VT>(), mapping);
+                        columns += serde::from_value_kind(ValueKindRules::of<VT>(), mapping);
 
                         if (DB.m_primary_key) {
                             columns += " PRIMARY KEY";

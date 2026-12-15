@@ -89,25 +89,25 @@ public:
 
 TEST_F(SqlTest, MapsEveryValueKind)
 {
-    EXPECT_EQ(store.from_value_kind(serde::ValueKind::STRING, POSTGRES_MAPPING), "TEXT");
-    EXPECT_EQ(store.from_value_kind(serde::ValueKind::BOOLEAN, POSTGRES_MAPPING), "BOOLEAN");
-    EXPECT_EQ(store.from_value_kind(serde::ValueKind::INT64, POSTGRES_MAPPING), "BIGINT");
-    EXPECT_EQ(store.from_value_kind(serde::ValueKind::UINT64, POSTGRES_MAPPING), "BIGINT");
-    EXPECT_EQ(store.from_value_kind(serde::ValueKind::INT32, POSTGRES_MAPPING), "INTEGER");
-    EXPECT_EQ(store.from_value_kind(serde::ValueKind::UINT32, POSTGRES_MAPPING), "INTEGER");
+    EXPECT_EQ(serde::from_value_kind(serde::ValueKind::STRING, POSTGRES_MAPPING), "TEXT");
+    EXPECT_EQ(serde::from_value_kind(serde::ValueKind::BOOLEAN, POSTGRES_MAPPING), "BOOLEAN");
+    EXPECT_EQ(serde::from_value_kind(serde::ValueKind::INT64, POSTGRES_MAPPING), "BIGINT");
+    EXPECT_EQ(serde::from_value_kind(serde::ValueKind::UINT64, POSTGRES_MAPPING), "BIGINT");
+    EXPECT_EQ(serde::from_value_kind(serde::ValueKind::INT32, POSTGRES_MAPPING), "INTEGER");
+    EXPECT_EQ(serde::from_value_kind(serde::ValueKind::UINT32, POSTGRES_MAPPING), "INTEGER");
     EXPECT_EQ(
-        store.from_value_kind(serde::ValueKind::DOUBLE, POSTGRES_MAPPING),
+        serde::from_value_kind(serde::ValueKind::DOUBLE, POSTGRES_MAPPING),
         "DOUBLE PRECISION"
     );
-    EXPECT_EQ(store.from_value_kind(serde::ValueKind::FLOAT, POSTGRES_MAPPING), "REAL");
-    EXPECT_EQ(store.from_value_kind(serde::ValueKind::TIMESTAMP, POSTGRES_MAPPING), "BIGINT");
-    EXPECT_EQ(store.from_value_kind(serde::ValueKind::UUID, POSTGRES_MAPPING), "UUID");
-    EXPECT_EQ(store.from_value_kind(serde::ValueKind::OTHER, POSTGRES_MAPPING), "JSONB");
+    EXPECT_EQ(serde::from_value_kind(serde::ValueKind::FLOAT, POSTGRES_MAPPING), "REAL");
+    EXPECT_EQ(serde::from_value_kind(serde::ValueKind::TIMESTAMP, POSTGRES_MAPPING), "BIGINT");
+    EXPECT_EQ(serde::from_value_kind(serde::ValueKind::UUID, POSTGRES_MAPPING), "UUID");
+    EXPECT_EQ(serde::from_value_kind(serde::ValueKind::OTHER, POSTGRES_MAPPING), "JSONB");
 
-    EXPECT_EQ(store.to_value_kind("TEXT", POSTGRES_MAPPING), serde::ValueKind::STRING);
-    EXPECT_EQ(store.to_value_kind("BIGINT", POSTGRES_MAPPING), serde::ValueKind::INT64);
-    EXPECT_EQ(store.to_value_kind("INTEGER", POSTGRES_MAPPING), serde::ValueKind::INT32);
-    EXPECT_FALSE(store.to_value_kind("UNKNOWN", POSTGRES_MAPPING).has_value());
+    EXPECT_EQ(serde::to_value_kind("TEXT", POSTGRES_MAPPING), serde::ValueKind::STRING);
+    EXPECT_EQ(serde::to_value_kind("BIGINT", POSTGRES_MAPPING), serde::ValueKind::INT64);
+    EXPECT_EQ(serde::to_value_kind("INTEGER", POSTGRES_MAPPING), serde::ValueKind::INT32);
+    EXPECT_FALSE(serde::to_value_kind("UNKNOWN", POSTGRES_MAPPING).has_value());
 }
 
 enum class SqlStatus
@@ -121,11 +121,11 @@ TEST_F(SqlTest, MapsEnumsToText)
     EXPECT_EQ(serde::ValueKindRules::of<SqlStatus>(), serde::ValueKind::STRING);
     EXPECT_EQ(serde::ValueKindRules::of<std::optional<SqlStatus>>(), serde::ValueKind::STRING);
     EXPECT_EQ(
-        store.from_value_kind(serde::ValueKindRules::of<SqlStatus>(), POSTGRES_MAPPING),
+        serde::from_value_kind(serde::ValueKindRules::of<SqlStatus>(), POSTGRES_MAPPING),
         "TEXT"
     );
     EXPECT_EQ(
-        store.from_value_kind(
+        serde::from_value_kind(
             serde::ValueKindRules::of<std::optional<SqlStatus>>(),
             POSTGRES_MAPPING
         ),
