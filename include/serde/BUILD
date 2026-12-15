@@ -31,6 +31,7 @@ congelado_module_library(
         "error.cppm",
         "format/serde_facade.cppm",
         "store.cppm",
+        "format/support.cppm",
         "format/serializer.cppm",
     ],
     copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
