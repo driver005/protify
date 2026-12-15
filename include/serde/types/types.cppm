@@ -9,6 +9,16 @@ import interfaces;
 
 export namespace serde {
 
+/** @brief Cardinality relation between two serializable models. */
+enum class Relation
+{
+    none,
+    one_to_one,
+    one_to_many,
+    many_to_one,
+    many_to_many,
+};
+
 /** @brief One loaded serde format and its plugin-provided metadata. */
 struct SerdeFormatEntry
 {

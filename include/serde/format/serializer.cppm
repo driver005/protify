@@ -5,20 +5,12 @@ export module serde:serializer;
 import std;
 import interfaces;
 import serde_core;
+import serde_types;
 import :serde_facade;
 import :error;
 import :support;
 
 export namespace serde {
-
-enum class Relation
-{
-    none,
-    one_to_one,
-    one_to_many,
-    many_to_one,
-    many_to_many,
-};
 
 template<class T>
 class Serializer
