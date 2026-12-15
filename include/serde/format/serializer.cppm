@@ -306,7 +306,7 @@ public:
         if constexpr (serializer_detail::IHasValidate<T>) {
             if (!object.validate()) {
                 return std::unexpected{error::AppErrorBuilder{}(
-                    error::AppErrorKind::VALIDATION_FAILED,
+                    serde::AppErrorKind::VALIDATION_FAILED,
                     "validation failed"
                 )};
             }
@@ -327,14 +327,14 @@ public:
                         {
                             if (Fd::options.m_required && !serializer_detail::present(value)) {
                                 outcome = std::unexpected{error::AppErrorBuilder{}(
-                                    error::AppErrorKind::VALIDATION_FAILED,
+                                    serde::AppErrorKind::VALIDATION_FAILED,
                                     std::format("required field '{}' is missing", name)
                                 )};
                                 return;
                             }
                             if (Fd::options.m_non_empty && serializer_detail::empty(value)) {
                                 outcome = std::unexpected{error::AppErrorBuilder{}(
-                                    error::AppErrorKind::VALIDATION_FAILED,
+                                    serde::AppErrorKind::VALIDATION_FAILED,
                                     std::format("field '{}' must not be empty", name)
                                 )};
                                 return;
@@ -345,7 +345,7 @@ public:
                                     value
                                 )) {
                                 outcome = std::unexpected{error::AppErrorBuilder{}(
-                                    error::AppErrorKind::VALIDATION_FAILED,
+                                    serde::AppErrorKind::VALIDATION_FAILED,
                                     std::format("field '{}' failed pattern validation", name)
                                 )};
                                 return;
@@ -355,7 +355,7 @@ public:
                                     static_cast<const void*>(std::addressof(value))
                                 )) {
                                 outcome = std::unexpected{error::AppErrorBuilder{}(
-                                    error::AppErrorKind::VALIDATION_FAILED,
+                                    serde::AppErrorKind::VALIDATION_FAILED,
                                     std::format("field '{}' failed validation", name)
                                 )};
                             }
@@ -380,13 +380,13 @@ public:
     {
         if (data.empty()) {
             return std::unexpected{
-                error::AppErrorBuilder{}(error::AppErrorKind::EMPTY_REQUEST, "empty request")
+                error::AppErrorBuilder{}(serde::AppErrorKind::EMPTY_REQUEST, "empty request")
             };
         }
         auto parsed = Ser::deserialize<T>(type.empty() ? content_type : type, data);
         if (!parsed) {
             return std::unexpected{
-                error::AppErrorBuilder{}(error::AppErrorKind::INVALID_JSON, parsed.error())
+                error::AppErrorBuilder{}(serde::AppErrorKind::INVALID_JSON, parsed.error())
             };
         }
         T model = std::move(*parsed);
@@ -437,7 +437,7 @@ public:
         const auto body = req.body_as_string();
         if (body.empty()) {
             return std::unexpected{
-                error::AppErrorBuilder{}(error::AppErrorKind::EMPTY_REQUEST, "empty request")
+                error::AppErrorBuilder{}(serde::AppErrorKind::EMPTY_REQUEST, "empty request")
             };
         }
         const auto ct = req.get_content_type();
@@ -588,14 +588,14 @@ public:
     {
         const auto body = req.body_as_string();
         if (body.empty()) {
-            error::AppErrorBuilder{}(error::AppErrorKind::EMPTY_REQUEST, "empty request")
+            error::AppErrorBuilder{}(serde::AppErrorKind::EMPTY_REQUEST, "empty request")
                 .send(sink);
             return std::nullopt;
         }
         const auto ct = req.get_content_type();
         auto parsed = Ser::deserialize<std::vector<T>>(ct.empty() ? content_type : ct, body);
         if (!parsed) {
-            error::AppErrorBuilder{}(error::AppErrorKind::INVALID_JSON, parsed.error()).send(sink);
+            error::AppErrorBuilder{}(serde::AppErrorKind::INVALID_JSON, parsed.error()).send(sink);
             return std::nullopt;
         }
         return std::move(*parsed);

@@ -13,12 +13,12 @@ export namespace error {
 class AppError
 {
 public:
-    void set_kind(AppErrorKind value)
+    void set_kind(serde::AppErrorKind value)
     {
         kind = std::move(value);
     }
 
-    [[nodiscard]] const AppErrorKind& get_kind() const noexcept
+    [[nodiscard]] const serde::AppErrorKind& get_kind() const noexcept
     {
         return kind;
     }
@@ -45,7 +45,7 @@ public:
 
     [[nodiscard]] interfaces::io::types::Status get_status() const noexcept
     {
-        return to_status(kind);
+        return serde::to_status(kind);
     }
 
     void send(interfaces::io::IResponse& res, std::function<void()> send) const
@@ -62,7 +62,7 @@ public:
         sink.send();
     }
 
-    AppErrorKind kind{AppErrorKind::INTERNAL};
+    serde::AppErrorKind kind{serde::AppErrorKind::INTERNAL};
     std::string kind_name{};
     std::string message{};
 };
@@ -71,7 +71,7 @@ public:
 class AppErrorBuilder
 {
 public:
-    [[nodiscard]] AppError operator()(AppErrorKind kind, std::string message) const
+    [[nodiscard]] AppError operator()(serde::AppErrorKind kind, std::string message) const
     {
         AppError error;
         error.set_kind(kind);

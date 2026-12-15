@@ -10,7 +10,7 @@ import serde;
 int main()
 {
     const auto error =
-        error::AppErrorBuilder{}.operator()(error::AppErrorKind::INVALID_JSON, "invalid JSON");
+        error::AppErrorBuilder{}.operator()(serde::AppErrorKind::INVALID_JSON, "invalid JSON");
     MockJsonFormat json;
     plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &json);
 

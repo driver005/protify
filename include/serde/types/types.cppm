@@ -127,10 +127,6 @@ struct SqlRequest
     SqlQueryOptions options{};
 };
 
-} // namespace serde
-
-export namespace error {
-
 enum class AppErrorKind : std::uint8_t
 {
     EMPTY_REQUEST,
@@ -191,7 +187,7 @@ enum class AppErrorKind : std::uint8_t
     return Status::INTERNAL_SERVER_ERROR;
 }
 
-} // namespace error
+} // namespace serde
 
 template<>
 struct std::formatter<serde::ValueKindName, char> : std::formatter<std::string_view, char>
@@ -210,56 +206,56 @@ struct std::formatter<serde::ValueKindName, char> : std::formatter<std::string_v
 };
 
 template<>
-struct std::formatter<error::AppErrorKind, char> : std::formatter<std::string_view, char>
+struct std::formatter<serde::AppErrorKind, char> : std::formatter<std::string_view, char>
 {
     template<typename Context>
-    auto format(error::AppErrorKind kind, Context& ctx) const
+    auto format(serde::AppErrorKind kind, Context& ctx) const
     {
         std::string_view name = "INTERNAL";
         switch (kind) {
-            case error::AppErrorKind::EMPTY_REQUEST:
+            case serde::AppErrorKind::EMPTY_REQUEST:
                 name = "EMPTY_REQUEST";
                 break;
-            case error::AppErrorKind::INVALID_JSON:
+            case serde::AppErrorKind::INVALID_JSON:
                 name = "INVALID_JSON";
                 break;
-            case error::AppErrorKind::NOT_FOUND:
+            case serde::AppErrorKind::NOT_FOUND:
                 name = "NOT_FOUND";
                 break;
-            case error::AppErrorKind::UNAUTHORIZED:
+            case serde::AppErrorKind::UNAUTHORIZED:
                 name = "UNAUTHORIZED";
                 break;
-            case error::AppErrorKind::FORBIDDEN:
+            case serde::AppErrorKind::FORBIDDEN:
                 name = "FORBIDDEN";
                 break;
-            case error::AppErrorKind::INTERNAL:
+            case serde::AppErrorKind::INTERNAL:
                 name = "INTERNAL";
                 break;
-            case error::AppErrorKind::ALREADY_EXISTS:
+            case serde::AppErrorKind::ALREADY_EXISTS:
                 name = "ALREADY_EXISTS";
                 break;
-            case error::AppErrorKind::PRECONDITION_FAILED:
+            case serde::AppErrorKind::PRECONDITION_FAILED:
                 name = "PRECONDITION_FAILED";
                 break;
-            case error::AppErrorKind::INVALID_REQUEST:
+            case serde::AppErrorKind::INVALID_REQUEST:
                 name = "INVALID_REQUEST";
                 break;
-            case error::AppErrorKind::INTERNAL_ERROR:
+            case serde::AppErrorKind::INTERNAL_ERROR:
                 name = "INTERNAL_ERROR";
                 break;
-            case error::AppErrorKind::DUPLICATE_REQUEST:
+            case serde::AppErrorKind::DUPLICATE_REQUEST:
                 name = "DUPLICATE_REQUEST";
                 break;
-            case error::AppErrorKind::CONNECTOR_ERROR:
+            case serde::AppErrorKind::CONNECTOR_ERROR:
                 name = "CONNECTOR_ERROR";
                 break;
-            case error::AppErrorKind::VALIDATION_FAILED:
+            case serde::AppErrorKind::VALIDATION_FAILED:
                 name = "VALIDATION_FAILED";
                 break;
-            case error::AppErrorKind::RATE_LIMITED:
+            case serde::AppErrorKind::RATE_LIMITED:
                 name = "RATE_LIMITED";
                 break;
-            case error::AppErrorKind::TIMEOUT:
+            case serde::AppErrorKind::TIMEOUT:
                 name = "TIMEOUT";
                 break;
         }
