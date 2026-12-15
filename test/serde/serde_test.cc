@@ -272,3 +272,26 @@ TEST(Serde, SerializeRawPassesTextStraightThrough)
 
     EXPECT_EQ(text, "raw-text");
 }
+
+TEST(Serde, ModelCodecRoundTripsAndValidatesModel)
+{
+    serde::test_support::MockJsonFormat format;
+    serde::SerdeRuntime runtime;
+    ASSERT_TRUE(runtime.add(format, {}));
+    serde::Serde service{runtime};
+    serde::ModelCodec<serde::test_support::CoreTestRecord> codec{service};
+
+    serde::test_support::CoreTestRecord record;
+    record.set_id("abc123");
+
+    const auto encoded = codec.serialize(record);
+    ASSERT_TRUE(encoded.has_value());
+    EXPECT_TRUE(encoded->contains("abc123"));
+
+    const auto decoded = codec.to_model("application/json", *encoded);
+    ASSERT_TRUE(decoded.has_value());
+    EXPECT_EQ(decoded->get_id(), "abc123");
+
+    EXPECT_TRUE(codec.validate(record).has_value());
+    EXPECT_EQ(serde::ModelSchema<serde::test_support::CoreTestRecord>::field_count(), 1U);
+}

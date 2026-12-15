@@ -60,7 +60,7 @@ public:
                 "id",
                 &serde::test_support::CacheTestRecord::get_id,
                 &serde::test_support::CacheTestRecord::set_id,
-                serde::FieldOptions::init().with_db(serde::FieldOptionsDb::init().pk())>{},
+                serde::FieldOptions{}.with_db(serde::FieldOptionsDb{}.pk())>{},
         };
     }
 

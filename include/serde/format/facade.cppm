@@ -37,11 +37,47 @@ public:
     }
 
     /**
-     * @brief Runs every `FieldOptions` validation rule on `value`.
-     * @note Deduced return type; the definition lives in :serializer to avoid importing :error.
+     * @brief Rejects requests whose content types no registered format can handle.
+     * @note Inbound body: unregistered `Content-Type` gets 415.
+     * @note Outbound: unregistered `Accept` gets 406; wildcard `* / *` also fails.
+     * @param req the inbound request; headers and body are read.
+     * @param res set to 415/406 with an error body on rejection.
+     * @param next continuation into dispatch; called only on the accept path.
+     * @param send response-completion callback; called only on a rejection.
      */
-    template<typename T>
-    [[nodiscard]] auto validate(const T& value) const;
+    void negotiate_content(
+        interfaces::io::IRequest& req,
+        interfaces::io::IResponse& res,
+        interfaces::NextFn&& next,
+        std::function<void()> send
+    ) const
+    {
+        // inbound body format — only meaningful when there actually is a body to parse
+        auto content_type = req.find_header("content-type");
+        if (!req.get_body().empty() && !supports(content_type)) {
+            res.set_body(serialize_error(
+                content_type,
+                std::format("no serde format registered for Content-Type '{}'", content_type)
+            ));
+            res.set_status(interfaces::io::types::Status::UNSUPPORTED_MEDIA_TYPE);
+            send();
+            return;
+        }
+
+        // outbound response format
+        auto accept = req.find_header("accept");
+        if (!supports(accept)) {
+            res.set_body(serialize_error(
+                accept,
+                std::format("no serde format registered for Accept '{}'", accept)
+            ));
+            res.set_status(interfaces::io::types::Status::NOT_ACCEPTABLE);
+            send();
+            return;
+        }
+
+        next(req, res, std::move(send));
+    }
 
     /**
      * @brief Serializes a value to bytes via the loaded format for `accept`.
@@ -129,7 +165,7 @@ public:
                             );
                             return;
                         }
-                        serde::FieldAccess::set<Fd>(value, std::move(*parsed));
+                        serde::FieldAccess<Fd>{}.set(value, std::move(*parsed));
                     }(),
                     ...);
             },
@@ -176,6 +212,36 @@ public:
         return format->decode(data);
     }
 
+    /** @brief Converts text into transport bytes. */
+    [[nodiscard]] std::vector<std::byte> to_bytes(std::string_view text) const
+    {
+        std::vector<std::byte> bytes(text.size());
+        std::ranges::transform(
+            text,
+            bytes.begin(),
+            [](char character) noexcept
+            {
+                return std::byte(character);
+            }
+        );
+        return bytes;
+    }
+
+    /** @brief Converts transport bytes into text. */
+    [[nodiscard]] std::string to_text(std::span<const std::byte> bytes) const
+    {
+        std::string text(bytes.size(), '\0');
+        std::ranges::transform(
+            bytes,
+            text.begin(),
+            [](std::byte byte) noexcept
+            {
+                return static_cast<char>(byte);
+            }
+        );
+        return text;
+    }
+
     /**
      * @brief Wraps an error message as a minimal `{"error":"..."}` JSON payload.
      * @note Hand-formatted so it works even when no format plugin is loaded.
@@ -207,21 +273,6 @@ private:
     {
         const auto* entry = m_runtime.find(content_type);
         return entry != nullptr ? entry->plugin : nullptr;
-    }
-
-    /** @brief Converts a string into the byte vector the transport layer wants. */
-    [[nodiscard]] std::vector<std::byte> to_bytes(std::string_view str) const
-    {
-        std::vector<std::byte> bytes(str.size());
-        std::ranges::transform(
-            str,
-            bytes.begin(),
-            [](char character) noexcept
-            {
-                return std::byte(character);
-            }
-        );
-        return bytes;
     }
 
     /**
@@ -260,50 +311,5 @@ private:
 
     const SerdeRuntime& m_runtime;
 };
-
-/**
- * @brief Rejects requests whose content types no registered format can handle.
- * @note Inbound body: unregistered `Content-Type` gets 415.
- * @note Outbound: unregistered `Accept` gets 406; wildcard `* / *` also fails.
- * @param service the serde service used to check and format errors.
- * @param req the inbound request; headers and body are read.
- * @param res set to 415/406 with an error body on rejection.
- * @param next continuation into dispatch; called only on the accept path.
- * @param send response-completion callback; called only on a rejection.
- */
-inline void content_negotiation_middleware(
-    const Serde& service,
-    interfaces::io::IRequest& req,
-    interfaces::io::IResponse& res,
-    interfaces::NextFn&& next,
-    std::function<void()> send
-)
-{
-    // inbound body format — only meaningful when there actually is a body to parse
-    auto content_type = req.find_header("content-type");
-    if (!req.get_body().empty() && !service.supports(content_type)) {
-        res.set_body(service.serialize_error(
-            content_type,
-            std::format("no serde format registered for Content-Type '{}'", content_type)
-        ));
-        res.set_status(interfaces::io::types::Status::UNSUPPORTED_MEDIA_TYPE);
-        send();
-        return;
-    }
-
-    // outbound response format
-    auto accept = req.find_header("accept");
-    if (!service.supports(accept)) {
-        res.set_body(service.serialize_error(
-            accept,
-            std::format("no serde format registered for Accept '{}'", accept)
-        ));
-        res.set_status(interfaces::io::types::Status::NOT_ACCEPTABLE);
-        send();
-        return;
-    }
-
-    next(req, res, std::move(send));
-}
 
 } // namespace serde

@@ -8,7 +8,7 @@ import serde;
 
 namespace serde::test_support {
 
-// Minimal IConnectable fixture for ModelInfo::pk_column_name<T>() — one field, flagged as the PK.
+// Minimal IConnectable fixture for ModelSchema<T>::pk_column_name() — one field flagged as PK.
 class CoreTestRecord
 {
 public:
@@ -39,11 +39,11 @@ public:
     static constexpr auto field_metadata()
     {
         return std::tuple{
-            FieldMeta<"code", &GeneratedTestRecord::code, FieldOptions::init().required()>{},
+            FieldMeta<"code", &GeneratedTestRecord::code, FieldOptions{}.required()>{},
             FieldMeta<
                 "count",
                 &GeneratedTestRecord::count,
-                FieldOptions::init().only({WireOp::create, WireOp::read})>{},
+                FieldOptions{}.only({WireOp::create, WireOp::read})>{},
         };
     }
 };
@@ -61,7 +61,7 @@ public:
                 "id",
                 &serde::test_support::CoreTestRecord::get_id,
                 &serde::test_support::CoreTestRecord::set_id,
-                serde::FieldOptions::init().with_db(serde::FieldOptionsDb::init().pk())>{},
+                serde::FieldOptions{}.with_db(serde::FieldOptionsDb{}.pk())>{},
         };
     }
 
@@ -105,7 +105,7 @@ TEST(StringLiteral, DifferentLengthLiteralsCompareUnequal)
 
 TEST(FieldOptionsDb, InitDefaultsToNullableWithNoFlags)
 {
-    constexpr auto options = serde::FieldOptionsDb::init();
+    constexpr auto options = serde::FieldOptionsDb{};
 
     EXPECT_FALSE(options.m_primary_key);
     EXPECT_FALSE(options.m_unique);
@@ -116,7 +116,7 @@ TEST(FieldOptionsDb, InitDefaultsToNullableWithNoFlags)
 
 TEST(FieldOptionsDb, MutatorsChainWithoutMutatingTheOriginal)
 {
-    constexpr auto base = serde::FieldOptionsDb::init();
+    constexpr auto base = serde::FieldOptionsDb{};
     constexpr auto derived = base.pk().not_null().no_insert().no_update();
 
     EXPECT_TRUE(derived.m_primary_key);
@@ -130,7 +130,7 @@ TEST(FieldOptionsDb, MutatorsChainWithoutMutatingTheOriginal)
 
 TEST(FieldOptionsDb, ReferencesStoresReferencedTableAndColumn)
 {
-    constexpr auto derived = serde::FieldOptionsDb::init().references("users", "id");
+    constexpr auto derived = serde::FieldOptionsDb{}.references("users", "id");
 
     EXPECT_EQ(std::string_view{derived.m_ref_table}, "users");
     EXPECT_EQ(std::string_view{derived.m_ref_column}, "id");
@@ -138,15 +138,15 @@ TEST(FieldOptionsDb, ReferencesStoresReferencedTableAndColumn)
 
 TEST(FieldOptions, WithDbAttachesTheDbOptionsBlock)
 {
-    constexpr auto db_options = serde::FieldOptionsDb::init().pk();
-    constexpr auto options = serde::FieldOptions::init().with_db(db_options);
+    constexpr auto db_options = serde::FieldOptionsDb{}.pk();
+    constexpr auto options = serde::FieldOptions{}.with_db(db_options);
 
     EXPECT_TRUE(options.m_db.m_primary_key);
 }
 
 TEST(FieldOptions, QueryMetadataDefaultsToNoneAndAnd)
 {
-    constexpr auto options = serde::FieldOptions::init();
+    constexpr auto options = serde::FieldOptions{};
 
     EXPECT_EQ(options.m_query_role, serde::QueryRole::none);
     EXPECT_EQ(options.m_query_join, serde::QueryJoin::And);
@@ -160,7 +160,7 @@ TEST(FieldOptions, QueryMetadataDefaultsToNoneAndAnd)
 
 TEST(FieldOptions, QueryCacheTimestampWrappersReturnCopies)
 {
-    constexpr auto base = serde::FieldOptions::init();
+    constexpr auto base = serde::FieldOptions{};
     constexpr auto filtered = base.query_filter_or()
                                   .cache_key()
                                   .ttl(30)
@@ -184,22 +184,16 @@ TEST(FieldOptions, QueryCacheTimestampWrappersReturnCopies)
 
 TEST(FieldOptions, EveryQueryRoleWrapperMapsToItsQueryRole)
 {
-    EXPECT_EQ(
-        serde::FieldOptions::init().query_filter_and().m_query_role,
-        serde::QueryRole::filter
-    );
-    EXPECT_EQ(serde::FieldOptions::init().query_limit().m_query_role, serde::QueryRole::limit);
-    EXPECT_EQ(serde::FieldOptions::init().query_offset().m_query_role, serde::QueryRole::offset);
-    EXPECT_EQ(
-        serde::FieldOptions::init().query_order_by().m_query_role,
-        serde::QueryRole::order
-    );
-    EXPECT_EQ(serde::FieldOptions::init().query_ignore().m_query_role, serde::QueryRole::ignore);
+    EXPECT_EQ(serde::FieldOptions{}.query_filter_and().m_query_role, serde::QueryRole::filter);
+    EXPECT_EQ(serde::FieldOptions{}.query_limit().m_query_role, serde::QueryRole::limit);
+    EXPECT_EQ(serde::FieldOptions{}.query_offset().m_query_role, serde::QueryRole::offset);
+    EXPECT_EQ(serde::FieldOptions{}.query_order_by().m_query_role, serde::QueryRole::order);
+    EXPECT_EQ(serde::FieldOptions{}.query_ignore().m_query_role, serde::QueryRole::ignore);
 }
 
 TEST(FieldOptions, WireOptionsDefaultToAllOpsAndNoPattern)
 {
-    constexpr auto options = serde::FieldOptions::init();
+    constexpr auto options = serde::FieldOptions{};
 
     EXPECT_EQ(options.m_wire_ops, 0xFF);
     EXPECT_TRUE(options.m_pattern.empty());
@@ -210,24 +204,27 @@ TEST(FieldOptions, WireOpWrappersComposeWithoutMutatingTheOriginal)
     using Descriptor = serde::DataFieldDesc<
         "count",
         &serde::test_support::GeneratedTestRecord::count,
-        serde::FieldOptions::init().only({serde::WireOp::create, serde::WireOp::read})>;
+        serde::FieldOptions{}.only({serde::WireOp::create, serde::WireOp::read})>;
 
-    constexpr auto base = serde::FieldOptions::init();
+    constexpr auto base = serde::FieldOptions{};
     constexpr auto enabled = base.only({serde::WireOp::create, serde::WireOp::read});
     constexpr auto narrowed = enabled.not_on({serde::WireOp::create});
 
-    EXPECT_TRUE(serde::WireOps::enabled<Descriptor>(serde::WireOp::create));
-    EXPECT_TRUE(serde::WireOps::enabled<Descriptor>(serde::WireOp::read));
-    EXPECT_FALSE(serde::WireOps::enabled<Descriptor>(serde::WireOp::update));
-    EXPECT_EQ(narrowed.m_wire_ops, serde::WireOps::op_bit(serde::WireOp::read));
+    EXPECT_TRUE(Descriptor::options.enabled(serde::WireOp::create));
+    EXPECT_TRUE(Descriptor::options.enabled(serde::WireOp::read));
+    EXPECT_FALSE(Descriptor::options.enabled(serde::WireOp::update));
+    EXPECT_EQ(
+        narrowed.m_wire_ops,
+        static_cast<std::uint8_t>(1u << static_cast<unsigned>(serde::WireOp::read))
+    );
     EXPECT_EQ(base.m_wire_ops, 0xFF);
-    EXPECT_EQ(serde::FieldOptions::init().none_on_wire().m_wire_ops, 0);
+    EXPECT_EQ(serde::FieldOptions{}.none_on_wire().m_wire_ops, 0);
 }
 
 TEST(MetadataBuilder, GeneratedFieldsBecomeUsableDataMemberDescriptors)
 {
-    using Fields =
-        decltype(serde::MetadataBuilder::generated_fields<serde::test_support::GeneratedTestRecord>());
+    using Fields = decltype(serde::MetadataBuilder::generated_fields<
+                            serde::test_support::GeneratedTestRecord>());
     using First = std::tuple_element_t<0, Fields>;
     using Second = std::tuple_element_t<1, Fields>;
 
@@ -235,9 +232,9 @@ TEST(MetadataBuilder, GeneratedFieldsBecomeUsableDataMemberDescriptors)
     static_assert(std::same_as<Second::ValueType, std::int64_t>);
 
     serde::test_support::GeneratedTestRecord record{"ok", 7};
-    EXPECT_EQ(serde::FieldAccess::value<First>(record), "ok");
+    EXPECT_EQ(serde::FieldAccess<First>{}.value(record), "ok");
 
-    serde::FieldAccess::set<First>(record, std::string{"changed"});
+    serde::FieldAccess<First>{}.set(record, std::string{"changed"});
     EXPECT_EQ(record.code, "changed");
 }
 
@@ -263,10 +260,7 @@ TEST(ValueKindRules, UnrecognizedTypeFallsBackToOther)
     EXPECT_EQ(serde::ValueKindRules::of<std::vector<int>>(), serde::ValueKind::OTHER);
 }
 
-TEST(ModelInfo, FindsFieldFlaggedPrimaryKey)
+TEST(ModelSchema, FindsFieldFlaggedPrimaryKey)
 {
-    EXPECT_EQ(
-        serde::ModelInfo::pk_column_name<serde::test_support::CoreTestRecord>(),
-        "id"
-    );
+    EXPECT_EQ(serde::ModelSchema<serde::test_support::CoreTestRecord>::pk_column_name(), "id");
 }

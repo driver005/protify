@@ -6,6 +6,8 @@ import serde_model;
 import interfaces;
 import :facade;
 import serde_types;
+import :serializer;
+import :store_sql_renderer;
 
 export namespace serde {
 
@@ -70,13 +72,17 @@ private:
     std::optional<std::size_t> m_limit{};
 };
 
-/** @brief Postgres SQL text builder for reflected connectable models. */
+/** @brief Model-facing SQL/cache facade backed by `Serde` and `SqlRenderer`. */
 class Store
 {
 public:
-    /** @brief Binds SQL/cache helpers to the serde service used for JSON payloads. */
-    explicit Store(const Serde& service) noexcept :
-        m_serde(service)
+    /** @brief Binds SQL/cache helpers to the serde service and dialect mapping. */
+    explicit Store(
+        const Serde& service,
+        std::span<const interfaces::TypeMappingRule> mapping = {}
+    ) noexcept :
+        m_serde(service),
+        m_sql(mapping)
     {
     }
 
@@ -87,19 +93,20 @@ public:
         SqlRequest request{};
         request.op = std::move(op);
         request.table_name = std::string{Serializable<T>::table_name()};
-        request.pk_column = std::string{ModelInfo::pk_column_name<T>()};
+        request.pk_column = std::string{ModelSchema<T>::pk_column_name()};
 
         std::apply(
-            [&](auto... fields)
+            [&](const auto&... field)
             {
                 (
                     [&]
                     {
-                        using VT = typename decltype(fields)::ValueType;
-                        const auto& DB = fields.options.m_db;
+                        using Field = std::remove_cvref_t<decltype(field)>;
+                        using VT = typename Field::ValueType;
+                        const auto& DB = field.options.m_db;
                         request.columns.push_back(
                             SqlColumnDesc{
-                                .name = std::string{fields.name.string_view()},
+                                .name = std::string{field.name.string_view()},
                                 .kind = static_cast<std::uint8_t>(ValueKindRules::of<VT>()),
                                 .primary_key = DB.m_primary_key,
                                 .nullable = DB.m_nullable,
@@ -120,109 +127,43 @@ public:
 
     /** @brief Generates `CREATE TABLE IF NOT EXISTS` for `T`. */
     template<IConnectable T>
-    [[nodiscard]] std::string
-    build_create_sql(std::span<const interfaces::TypeMappingRule> mapping) const
+    [[nodiscard]] std::string build_create_sql() const
     {
-        std::string columns;
-        std::size_t index = 0;
-
-        std::apply(
-            [&](auto... fields)
-            {
-                (
-                    [&]
-                    {
-                        using VT = typename decltype(fields)::ValueType;
-                        const auto& DB = fields.options.m_db;
-
-                        if (index++ > 0) {
-                            columns += ", ";
-                        }
-
-                        columns += fields.name.string_view();
-                        columns += ' ';
-                        columns +=
-                            std::format("{}", ValueKindName{ValueKindRules::of<VT>(), mapping});
-
-                        if (DB.m_primary_key) {
-                            columns += " PRIMARY KEY";
-                        } else if (!DB.m_nullable) {
-                            columns += " NOT NULL";
-                        }
-
-                        if (DB.m_unique && !DB.m_primary_key) {
-                            columns += " UNIQUE";
-                        }
-
-                        if (DB.m_ref_table != nullptr) {
-                            columns +=
-                                std::format(" REFERENCES {}({})", DB.m_ref_table, DB.m_ref_column);
-                        }
-                    }(),
-                    ...);
-            },
-            Serializable<T>::fields()
-        );
-
-        return std::format(
-            "CREATE TABLE IF NOT EXISTS {} ({})",
-            Serializable<T>::table_name(),
-            columns
-        );
+        return m_sql.create(describe<T>("create"));
     }
 
     /** @brief Generates a single-row select by primary key. */
     template<IConnectable T>
     [[nodiscard]] std::string build_select_sql(std::string_view key) const
     {
-        return std::format(
-            "SELECT row_to_json(row) FROM (SELECT * FROM {} WHERE {} = '{}') row",
-            Serializable<T>::table_name(),
-            ModelInfo::pk_column_name<T>(),
-            key
-        );
+        auto request = describe<T>("select");
+        request.key = std::string{key};
+        return m_sql.select(request);
     }
 
     /** @brief Generates a select by many primary keys. */
     template<IConnectable T>
     [[nodiscard]] std::string build_select_many_sql(std::span<const std::string> keys) const
     {
-        std::string list;
-        for (std::size_t i = 0; i < keys.size(); ++i) {
-            if (i > 0) {
-                list += ',';
-            }
-            list += std::format("'{}'", keys[i]);
-        }
-
-        return std::format(
-            "SELECT json_agg(row_to_json(row)) FROM (SELECT * FROM {} WHERE {} IN ({})) row",
-            Serializable<T>::table_name(),
-            ModelInfo::pk_column_name<T>(),
-            list
-        );
+        auto request = describe<T>("select_many");
+        request.keys.assign(keys.begin(), keys.end());
+        return m_sql.select_many(request);
     }
 
     /** @brief Generates a select-all query. */
     template<IConnectable T>
     [[nodiscard]] std::string build_select_all_sql() const
     {
-        return std::format(
-            "SELECT json_agg(row_to_json(row)) FROM {} row",
-            Serializable<T>::table_name()
-        );
+        return m_sql.select_all(describe<T>("select_all"));
     }
 
     /** @brief Generates an insert using `json_populate_record`. */
     template<IConnectable T>
     [[nodiscard]] std::string build_insert_sql(const T& value) const
     {
-        return std::format(
-            "INSERT INTO {} SELECT * FROM json_populate_record(NULL::{}, '{}')",
-            Serializable<T>::table_name(),
-            Serializable<T>::table_name(),
-            encode_json(value)
-        );
+        auto request = describe<T>("insert");
+        request.json_payload = encode_json(value);
+        return m_sql.insert(request);
     }
 
     /** @brief Generates a bulk insert using `json_populate_recordset`. */
@@ -237,137 +178,52 @@ public:
             rows += encode_json(values[i]);
         }
 
-        return std::format(
-            "INSERT INTO {} SELECT * FROM json_populate_recordset(NULL::{}, '[{}]')",
-            Serializable<T>::table_name(),
-            Serializable<T>::table_name(),
-            rows
-        );
+        auto request = describe<T>("insert_many");
+        request.json_array_payload = std::format("[{}]", rows);
+        return m_sql.insert_many(request);
     }
 
     /** @brief Generates an update matched by primary key. */
     template<IConnectable T>
     [[nodiscard]] std::string build_update_sql(const T& value) const
     {
-        std::string set_list;
-        std::size_t index = 0;
-
-        std::apply(
-            [&](auto... fields)
-            {
-                (
-                    [&]
-                    {
-                        const auto& DB = fields.options.m_db;
-                        if (DB.m_primary_key || DB.m_skip_update) {
-                            return;
-                        }
-
-                        if (index++ > 0) {
-                            set_list += ", ";
-                        }
-
-                        const auto COLUMN = fields.name.string_view();
-                        set_list += std::format("{} = src.{}", COLUMN, COLUMN);
-                    }(),
-                    ...);
-            },
-            Serializable<T>::fields()
-        );
-
-        return std::format(
-            "UPDATE {} AS target SET {} FROM json_populate_record(NULL::{}, '{}') AS src "
-            "WHERE target.{} = src.{}",
-            Serializable<T>::table_name(),
-            set_list,
-            Serializable<T>::table_name(),
-            encode_json(value),
-            ModelInfo::pk_column_name<T>(),
-            ModelInfo::pk_column_name<T>()
-        );
+        auto request = describe<T>("update");
+        request.json_payload = encode_json(value);
+        return m_sql.update(request);
     }
 
     /** @brief Generates an upsert matched by primary key. */
     template<IConnectable T>
     [[nodiscard]] std::string build_upsert_sql(const T& value) const
     {
-        std::string update_list;
-        std::size_t index = 0;
-
-        std::apply(
-            [&](auto... fields)
-            {
-                (
-                    [&]
-                    {
-                        const auto& DB = fields.options.m_db;
-                        if (DB.m_primary_key) {
-                            return;
-                        }
-
-                        if (index++ > 0) {
-                            update_list += ", ";
-                        }
-
-                        const auto COLUMN = fields.name.string_view();
-                        update_list += std::format("{} = EXCLUDED.{}", COLUMN, COLUMN);
-                    }(),
-                    ...);
-            },
-            Serializable<T>::fields()
-        );
-
-        return std::format(
-            "INSERT INTO {} SELECT * FROM json_populate_record(NULL::{}, '{}') "
-            "ON CONFLICT ({}) DO UPDATE SET {}",
-            Serializable<T>::table_name(),
-            Serializable<T>::table_name(),
-            encode_json(value),
-            ModelInfo::pk_column_name<T>(),
-            update_list
-        );
+        auto request = describe<T>("upsert");
+        request.json_payload = encode_json(value);
+        return m_sql.upsert(request);
     }
 
     /** @brief Generates a delete matched by primary key. */
     template<IConnectable T>
     [[nodiscard]] std::string build_delete_sql(std::string_view key) const
     {
-        return std::format(
-            "DELETE FROM {} WHERE {} = '{}'",
-            Serializable<T>::table_name(),
-            ModelInfo::pk_column_name<T>(),
-            key
-        );
+        auto request = describe<T>("delete");
+        request.key = std::string{key};
+        return m_sql.remove(request);
     }
 
     /** @brief Generates a delete matching many primary keys. */
     template<IConnectable T>
     [[nodiscard]] std::string build_delete_many_sql(std::span<const std::string> keys) const
     {
-        std::string list;
-        for (std::size_t i = 0; i < keys.size(); ++i) {
-            if (i > 0) {
-                list += ',';
-            }
-            list += std::format("'{}'", keys[i]);
-        }
-
-        return std::format(
-            "DELETE FROM {} WHERE {} IN ({})",
-            Serializable<T>::table_name(),
-            ModelInfo::pk_column_name<T>(),
-            list
-        );
+        auto request = describe<T>("delete_many");
+        request.keys.assign(keys.begin(), keys.end());
+        return m_sql.remove_many(request);
     }
 
     /** @brief Generates a generic select from `QueryOptions`. */
     template<IConnectable T>
     [[nodiscard]] std::string build_query_sql(const QueryOptions& options) const
     {
-        return std::format(
-            "SELECT json_agg(row_to_json(row)) FROM ({}) row",
-            build_inner_query<T>(options)
-        );
+        return m_sql.query(query_request<T>(options));
     }
 
     /** @brief Generates the first row of a generic select. */
@@ -376,24 +232,14 @@ public:
     {
         QueryOptions first = options;
         first.clear_limit();
-
-        return std::format(
-            "SELECT row_to_json(row) FROM ({} LIMIT 1) row",
-            build_inner_query<T>(first)
-        );
+        return m_sql.query_first(query_request<T>(first));
     }
 
     /** @brief JSON-encodes a value through the loaded JSON serde plugin. */
     template<typename T>
     [[nodiscard]] std::string encode_json(const T& value) const
     {
-        const auto BYTES = m_serde.serialize("application/json", value);
-        std::string text;
-        text.reserve(BYTES.size());
-        for (const std::byte byte: BYTES) {
-            text.push_back(static_cast<char>(byte));
-        }
-        return text;
+        return m_serde.to_text(m_serde.serialize("application/json", value));
     }
 
     /** @brief Extracts and stringifies the primary-key field. */
@@ -403,17 +249,17 @@ public:
         std::string result;
 
         std::apply(
-            [&](auto... fields)
+            [&](const auto&... field)
             {
                 (
-                    [&](auto field)
+                    [&]
                     {
-                        if constexpr (decltype(field)::options.m_db.m_primary_key) {
-                            result = field_value_to_string(
-                                serde::FieldAccess::value<decltype(field)>(value)
-                            );
+                        using Field = std::remove_cvref_t<decltype(field)>;
+                        if constexpr (Field::options.m_db.m_primary_key) {
+                            result =
+                                field_value_to_string(serde::FieldAccess<Field>{}.value(value));
                         }
-                    }(fields),
+                    }(),
                     ...);
             },
             Serializable<T>::fields()
@@ -444,7 +290,17 @@ public:
     }
 
 private:
-    const Serde& m_serde;
+    /** @brief Converts `QueryOptions` into a generic SQL request. */
+    template<IConnectable T>
+    [[nodiscard]] SqlRequest query_request(const QueryOptions& options) const
+    {
+        auto request = describe<T>("query");
+        request.options.joins = options.get_joins();
+        request.options.where_conditions = options.get_where_conditions();
+        request.options.order_by_clauses = options.get_order_by_clauses();
+        request.options.limit = options.get_limit();
+        return request;
+    }
 
     /** @brief Stringifies one field through its converter representation. */
     template<typename VT>
@@ -460,38 +316,8 @@ private:
         }
     }
 
-    /** @brief Builds `SELECT ... FROM ... [JOIN] [WHERE] [ORDER BY] [LIMIT]`. */
-    template<IConnectable T>
-    [[nodiscard]] std::string build_inner_query(const QueryOptions& options) const
-    {
-        const auto TABLE = Serializable<T>::table_name();
-        std::string inner = std::format("SELECT {}.* FROM {}", TABLE, TABLE);
-
-        for (const auto& join: options.get_joins()) {
-            inner += " " + join;
-        }
-
-        bool first_where = true;
-        for (const auto& condition: options.get_where_conditions()) {
-            inner += first_where ? " WHERE " : " AND ";
-            inner += condition;
-            first_where = false;
-        }
-
-        bool first_order = true;
-        for (const auto& [column, ascending]: options.get_order_by_clauses()) {
-            inner += first_order ? " ORDER BY " : ", ";
-            inner += column;
-            inner += ascending ? " ASC" : " DESC";
-            first_order = false;
-        }
-
-        if (options.get_limit()) {
-            inner += std::format(" LIMIT {}", *options.get_limit());
-        }
-
-        return inner;
-    }
+    const Serde& m_serde;
+    SqlRenderer m_sql;
 };
 
 } // namespace serde

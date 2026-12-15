@@ -54,8 +54,7 @@ TEST(ContentNegotiationMiddleware, RejectsUnregisteredContentTypeAs415)
 
     bool next_called = false;
     bool send_called = false;
-    serde::content_negotiation_middleware(
-        service,
+    service.negotiate_content(
         req,
         res,
         [&](interfaces::io::IRequest&, interfaces::io::IResponse&, std::function<void()>) noexcept
@@ -86,8 +85,7 @@ TEST(ContentNegotiationMiddleware, RejectsUnregisteredAcceptAs406)
 
     bool next_called = false;
     bool send_called = false;
-    serde::content_negotiation_middleware(
-        service,
+    service.negotiate_content(
         req,
         res,
         [&](interfaces::io::IRequest&, interfaces::io::IResponse&, std::function<void()>) noexcept
@@ -117,8 +115,7 @@ TEST(ContentNegotiationMiddleware, CallsNextWhenBodylessRequestHasRegisteredAcce
     req.set_header("accept", "application/json");
 
     bool next_called = false;
-    serde::content_negotiation_middleware(
-        service,
+    service.negotiate_content(
         req,
         res,
         [&](interfaces::io::IRequest&, interfaces::io::IResponse&, std::function<void()>) noexcept

@@ -50,7 +50,7 @@ simdjson::error_code extract_simdjson_field(
         inner_error_code) {
         return inner_error_code;
     }
-    serde::FieldAccess::set<Fd>(out, std::move(value));
+    serde::FieldAccess<Fd>{}.set(out, std::move(value));
     return simdjson::SUCCESS;
 }
 
@@ -73,7 +73,7 @@ extract_toml_field(const toml::table& table, typename Fd::ClassType& out, Fd fie
     if (!result) {
         return std::unexpected{result.error()};
     }
-    serde::FieldAccess::set<Fd>(out, std::move(*result));
+    serde::FieldAccess<Fd>{}.set(out, std::move(*result));
     return {};
 }
 

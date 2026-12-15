@@ -9,80 +9,38 @@ import :facade;
 
 export namespace error {
 
-/** @brief Typed operation error; serializes to `{"error":KIND,"message":TEXT}`. */
-class AppError
+/** @brief Writes `AppError` payloads through HTTP response abstractions. */
+class ErrorResponder
 {
 public:
-    void set_kind(serde::AppErrorKind value)
+    /** @brief Binds the responder to the serde service used for error payloads. */
+    explicit ErrorResponder(const serde::Serde& service) noexcept :
+        m_serde(service)
     {
-        kind = std::move(value);
     }
 
-    [[nodiscard]] const serde::AppErrorKind& get_kind() const noexcept
-    {
-        return kind;
-    }
-
-    void set_kind_name(std::string value)
-    {
-        kind_name = std::move(value);
-    }
-
-    [[nodiscard]] const std::string& get_kind_name() const noexcept
-    {
-        return kind_name;
-    }
-
-    void set_message(std::string value)
-    {
-        message = std::move(value);
-    }
-
-    [[nodiscard]] const std::string& get_message() const noexcept
-    {
-        return message;
-    }
-
-    [[nodiscard]] interfaces::io::types::Status get_status() const noexcept
-    {
-        return serde::to_status(kind);
-    }
-
+    /** @brief Sends `error` as a response and invokes `send`. */
     void send(
-        const serde::Serde& service,
+        const AppError& error,
         interfaces::io::IResponse& res,
         std::function<void()> send
     ) const
     {
-        res.set_status(get_status());
-        res.set_body(service.serialize(serde::json_content_type, *this));
+        res.set_status(error.get_status());
+        res.set_body(m_serde.serialize(serde::json_content_type, error));
         send();
     }
 
-    void send(const serde::Serde& service, interfaces::io::ResponseSink& sink) const
+    /** @brief Sends `error` through a response sink. */
+    void send(const AppError& error, interfaces::io::ResponseSink& sink) const
     {
-        sink.set_status(get_status());
-        sink.set_body(service.serialize(serde::json_content_type, *this));
+        sink.set_status(error.get_status());
+        sink.set_body(m_serde.serialize(serde::json_content_type, error));
         sink.send();
     }
 
-    serde::AppErrorKind kind{serde::AppErrorKind::INTERNAL};
-    std::string kind_name{};
-    std::string message{};
-};
-
-/** @brief Builds `AppError` instances as a stateless functor. */
-class AppErrorBuilder
-{
-public:
-    [[nodiscard]] AppError operator()(serde::AppErrorKind kind, std::string message) const
-    {
-        AppError error;
-        error.set_kind(kind);
-        error.set_kind_name(std::format("{}", kind));
-        error.set_message(std::move(message));
-        return error;
-    }
+private:
+    const serde::Serde& m_serde;
 };
 
 } // namespace error

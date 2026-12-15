@@ -61,7 +61,7 @@ class SqlTest : public ::testing::Test
 protected:
     SqlTest() :
         service{runtime},
-        store{service}
+        store{service, POSTGRES_MAPPING}
     {
     }
 
@@ -168,7 +168,7 @@ TEST_F(SqlTest, DescribeBuildsTheGenericRequest)
 
 TEST_F(SqlTest, CreateTable)
 {
-    const auto SQL = store.build_create_sql<SqlRecord>(POSTGRES_MAPPING);
+    const auto SQL = store.build_create_sql<SqlRecord>();
 
     EXPECT_TRUE(SQL.contains("CREATE TABLE IF NOT EXISTS records"));
     EXPECT_TRUE(SQL.contains("id INTEGER PRIMARY KEY"));

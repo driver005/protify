@@ -43,8 +43,8 @@ auto NamedTupleBridge::build(const T& object, std::tuple<Fds...> field_descripto
             return rfl::NamedTuple(
                 rfl::make_field<decltype(fields)::name>(
                     FieldConverter<std::remove_cvref_t<
-                        decltype(serde::FieldAccess::value<decltype(fields)>(object))>>::
-                        to_rfl(serde::FieldAccess::value<decltype(fields)>(object))
+                        decltype(serde::FieldAccess<decltype(fields)>{}.value(object))>>::
+                        to_rfl(serde::FieldAccess<decltype(fields)>{}.value(object))
                 )...
             );
         },
@@ -68,7 +68,7 @@ void NamedTupleBridge::apply(T& object, const NT& named_tuple, std::tuple<Fds...
     std::apply(
         [&](auto... fields)
         {
-            (serde::FieldAccess::set<decltype(fields)>(
+            (serde::FieldAccess<decltype(fields)>{}.set(
                  object,
                  FieldConverter<typename decltype(fields)::ValueType>::from_rfl(
                      rfl::get<decltype(fields)::name>(named_tuple)
