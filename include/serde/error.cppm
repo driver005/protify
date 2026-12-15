@@ -5,7 +5,7 @@ import std;
 import interfaces;
 import serde_types;
 import serde_core;
-import :serde_facade;
+import :facade;
 
 export namespace error {
 

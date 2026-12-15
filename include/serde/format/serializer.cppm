@@ -6,7 +6,7 @@ import std;
 import interfaces;
 import serde_core;
 import serde_types;
-import :serde_facade;
+import :facade;
 import :error;
 import :support;
 
@@ -364,7 +364,7 @@ public:
 };
 
 // ─── Ser facade validation ────────────────────────────────────────────────────
-// Declared in :serde_facade with a deduced return type (that partition cannot import
+// Declared in :facade with a deduced return type (that partition cannot import
 // :error without a cycle); defined here where AppError is reachable.
 
 template<typename T>

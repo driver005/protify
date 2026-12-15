@@ -1,6 +1,6 @@
 module;
 #include <rfl/json.hpp>
-export module serde:serde_facade;
+export module serde:facade;
 
 import std;
 import interfaces;

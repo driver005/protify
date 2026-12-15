@@ -8,7 +8,7 @@ export module serde:support_definitions;
 import std;
 import serde_core;
 import serde_model;
-import :serde_facade;
+import :facade;
 import :error;
 import :support_functions;
 

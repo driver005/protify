@@ -29,7 +29,7 @@ congelado_module_library(
     primary_interface = "serde.cppm",
     partitions = [
         "error.cppm",
-        "format/serde_facade.cppm",
+        "format/facade.cppm",
         "store.cppm",
         "format/support.cppm",
         "format/support/functions.cppm",

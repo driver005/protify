@@ -4,7 +4,7 @@ import std;
 import serde_core;
 import serde_model;
 import interfaces;
-import :serde_facade;
+import :facade;
 import serde_types;
 
 export namespace serde {
