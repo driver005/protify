@@ -1,12 +1,11 @@
 module;
-#include <congelado/c_plugin.h>
 #include <rfl/json.hpp>
 export module serde:serde_facade;
 
 import std;
 import interfaces;
 import serde_core;
-import plugin_register;
+import serde_runtime;
 
 export namespace serde {
 
@@ -17,97 +16,35 @@ export namespace serde {
 using Value = interfaces::Value;
 
 /**
- * @brief Finds the serde-format handle for `content_type` in the global registry.
- * @param content_type the wire content-type to match, e.g. `"application/json"`.
- * @return the matching format, or `nullptr` when no loaded plugin registered for it.
+ * @brief Runtime wire-format service backed by the loaded `SerdeRuntime` map.
+ *
+ * No global plugin lookup: the service resolves content types through the runtime it was
+ * constructed with, so tests and servers share explicit ownership of loaded formats.
  */
-[[nodiscard]] inline interfaces::ISerdeFormat*
-find_serde_format(std::string_view content_type) noexcept
+class Serde
 {
-    for (void* handle:
-         plugin::PluginRegister::instance().all_with_capability(CONGELADO_CAP_SERDE)) {
-        auto* format = static_cast<interfaces::ISerdeFormat*>(handle);
-        if (format != nullptr && format->content_type() == content_type) {
-            return format;
-        }
-    }
-    return nullptr;
-}
-
-// ─── SerBase / Ser ────────────────────────────────────────────────────────────
-//
-// Runtime wire-format dispatch. Reads the Accept / Content-Type header value and dispatches
-// to whatever format plugin is registered in the global plugin::PluginRegister for it — no plugin
-// loaded for that content-type means the format genuinely isn't available, no silent fallback.
-//
-// To add a new wire format: ship a plugin implementing interfaces::ISerdeFormat; nothing to
-// change here.
-
-class Ser
-{
-    /**
-     * @brief Converts a string into the byte vector the transport layer actually wants.
-     * @param str the string to convert.
-     * @return `str`'s bytes, one `std::byte` per char, in order.
-     */
-    [[nodiscard]] static std::vector<std::byte> to_bytes(std::string_view str)
-    {
-        std::vector<std::byte> bytes(str.size());
-        std::ranges::transform(
-            str,
-            bytes.begin(),
-            [](char character) noexcept
-            {
-                return std::byte(character);
-            }
-        );
-        return bytes;
-    }
-
-    /**
-     * @brief Parses text into a field's `VT`, one primitive at a time.
-     * @note Strings pass through, bools accept "true"/"1", integrals use `std::from_chars`.
-     * @tparam VT the field's declared value type.
-     * @param text the raw string to parse.
-     * @return the parsed value, or an error if `text` does not parse as `VT`.
-     */
-    template<typename VT>
-    [[nodiscard]] static std::expected<VT, std::string> field_from_string(std::string_view text)
-    {
-        if constexpr (std::same_as<VT, std::string>) {
-            return std::string{text};
-        } else if constexpr (std::same_as<VT, bool>) {
-            return text == "true" || text == "1";
-        } else if constexpr (std::is_integral_v<VT>) {
-            VT parsed{};
-            auto result = std::from_chars(text.data(), text.data() + text.size(), parsed);
-            if (result.ec != std::errc{}) {
-                return std::unexpected{std::format("cannot parse '{}' as a number", text)};
-            }
-            return parsed;
-        } else if constexpr (requires {
-                                 typename VT::value_type;
-                             } && std::same_as<VT, std::optional<typename VT::value_type>>) {
-            auto inner = field_from_string<typename VT::value_type>(text);
-            if (!inner) {
-                return std::unexpected{inner.error()};
-            }
-            return VT{std::move(*inner)};
-        } else {
-            return std::unexpected{"unsupported field type for from_map"};
-        }
-    }
-
 public:
+    /** @brief Binds the service to the runtime whose formats it serves. */
+    explicit Serde(const SerdeRuntime& runtime) noexcept :
+        m_runtime(runtime)
+    {
+    }
+
+    /** @brief Returns true when a format is registered for `content_type`. */
+    [[nodiscard]] bool supports(std::string_view content_type) const noexcept
+    {
+        return format_for(content_type) != nullptr;
+    }
+
     /**
      * @brief Runs every `FieldOptions` validation rule on `value`.
      * @note Deduced return type; the definition lives in :serializer to avoid importing :error.
      */
     template<typename T>
-    [[nodiscard]] static auto validate(const T& value);
+    [[nodiscard]] auto validate(const T& value) const;
 
     /**
-     * @brief Serializes a value to bytes via the format plugin registered for `accept`.
+     * @brief Serializes a value to bytes via the loaded format for `accept`.
      * @note Any `T` works: `rfl::to_generic` reduces it before the plugin's `encode` sees it.
      * @tparam T the type being encoded.
      * @param accept the requested content-type, e.g. an Accept header value.
@@ -116,9 +53,9 @@ public:
      * @return the encoded bytes, or an error payload if no format matches or `encode` fails.
      */
     template<typename T>
-    [[nodiscard]] static std::vector<std::byte> serialize(std::string_view accept, const T& value)
+    [[nodiscard]] std::vector<std::byte> serialize(std::string_view accept, const T& value) const
     {
-        auto* format = find_serde_format(accept);
+        const auto* format = format_for(accept);
         if (format == nullptr) {
             return serialize_error(accept, std::format("no format plugin loaded for '{}'", accept));
         }
@@ -138,10 +75,10 @@ public:
      * @return the decoded `T`, or an error describing the failure.
      */
     template<typename T>
-    [[nodiscard]] static std::expected<T, std::string>
-    deserialize(std::string_view content_type, std::string_view data)
+    [[nodiscard]] std::expected<T, std::string>
+    deserialize(std::string_view content_type, std::string_view data) const
     {
-        auto* format = find_serde_format(content_type);
+        const auto* format = format_for(content_type);
         if (format == nullptr) {
             return std::unexpected{std::format("no format plugin loaded for '{}'", content_type)};
         }
@@ -164,8 +101,8 @@ public:
      * @return the populated `T`, or the first field-parse error.
      */
     template<ISerializable T>
-    [[nodiscard]] static std::expected<T, std::string>
-    from_map(const std::unordered_map<std::string, std::string>& input)
+    [[nodiscard]] std::expected<T, std::string>
+    from_map(const std::unordered_map<std::string, std::string>& input) const
     {
         T value{};
         std::string error;
@@ -212,7 +149,7 @@ public:
      * @return the populated `T`, or an error if the shape does not match.
      */
     template<typename T>
-    [[nodiscard]] static std::expected<T, std::string> from_value(const Value& value)
+    [[nodiscard]] std::expected<T, std::string> from_value(const Value& value) const
     {
         auto result = rfl::from_generic<T>(value);
         if (!result) {
@@ -229,10 +166,10 @@ public:
      * @warning Same no-fallback rule as `deserialize`: an unloaded plugin is an error.
      * @return the decoded tree, or an error if no format matches or `decode` fails.
      */
-    [[nodiscard]] static std::expected<Value, std::string>
-    decode_generic(std::string_view content_type, std::string_view data)
+    [[nodiscard]] std::expected<Value, std::string>
+    decode_generic(std::string_view content_type, std::string_view data) const
     {
-        auto* format = find_serde_format(content_type);
+        const auto* format = format_for(content_type);
         if (format == nullptr) {
             return std::unexpected{std::format("no format plugin loaded for '{}'", content_type)};
         }
@@ -246,8 +183,8 @@ public:
      * @warning No escaping: a quote or control character in `message` breaks the JSON.
      * @return the encoded error payload as bytes.
      */
-    [[nodiscard]] static std::vector<std::byte>
-    serialize_error(std::string_view /*accept*/, std::string_view message)
+    [[nodiscard]] std::vector<std::byte>
+    serialize_error(std::string_view /*accept*/, std::string_view message) const
     {
         return to_bytes(std::format(R"({{"error":"{}"}})", message));
     }
@@ -257,24 +194,85 @@ public:
      * @param data the pre-encoded text to pass through untouched.
      * @return `data`'s bytes, unchanged.
      */
-    [[nodiscard]] static std::vector<std::byte>
-    serialize_raw(std::string_view /*accept*/, std::string_view data)
+    [[nodiscard]] std::vector<std::byte>
+    serialize_raw(std::string_view /*accept*/, std::string_view data) const
     {
         return to_bytes(data);
     }
+
+private:
+    /** @brief Resolves a content type through the injected runtime map. */
+    [[nodiscard]] const interfaces::ISerdeFormat*
+    format_for(std::string_view content_type) const noexcept
+    {
+        const auto* entry = m_runtime.find(content_type);
+        return entry != nullptr ? entry->plugin : nullptr;
+    }
+
+    /** @brief Converts a string into the byte vector the transport layer wants. */
+    [[nodiscard]] std::vector<std::byte> to_bytes(std::string_view str) const
+    {
+        std::vector<std::byte> bytes(str.size());
+        std::ranges::transform(
+            str,
+            bytes.begin(),
+            [](char character) noexcept
+            {
+                return std::byte(character);
+            }
+        );
+        return bytes;
+    }
+
+    /**
+     * @brief Parses text into a field's `VT`, one primitive at a time.
+     * @note Strings pass through, bools accept "true"/"1", integrals use `std::from_chars`.
+     * @tparam VT the field's declared value type.
+     * @param text the raw string to parse.
+     * @return the parsed value, or an error if `text` does not parse as `VT`.
+     */
+    template<typename VT>
+    [[nodiscard]] std::expected<VT, std::string> field_from_string(std::string_view text) const
+    {
+        if constexpr (std::same_as<VT, std::string>) {
+            return std::string{text};
+        } else if constexpr (std::same_as<VT, bool>) {
+            return text == "true" || text == "1";
+        } else if constexpr (std::is_integral_v<VT>) {
+            VT parsed{};
+            auto result = std::from_chars(text.data(), text.data() + text.size(), parsed);
+            if (result.ec != std::errc{}) {
+                return std::unexpected{std::format("cannot parse '{}' as a number", text)};
+            }
+            return parsed;
+        } else if constexpr (requires {
+                                 typename VT::value_type;
+                             } && std::same_as<VT, std::optional<typename VT::value_type>>) {
+            auto inner = field_from_string<typename VT::value_type>(text);
+            if (!inner) {
+                return std::unexpected{inner.error()};
+            }
+            return VT{std::move(*inner)};
+        } else {
+            return std::unexpected{"unsupported field type for from_map"};
+        }
+    }
+
+    const SerdeRuntime& m_runtime;
 };
 
 /**
  * @brief Rejects requests whose content types no registered format can handle.
  * @note Inbound body: unregistered `Content-Type` gets 415.
  * @note Outbound: unregistered `Accept` gets 406; wildcard `* / *` also fails.
- * @note Must be a plain function pointer; it reads the global registry.
+ * @param service the serde service used to check and format errors.
  * @param req the inbound request; headers and body are read.
  * @param res set to 415/406 with an error body on rejection.
  * @param next continuation into dispatch; called only on the accept path.
  * @param send response-completion callback; called only on a rejection.
  */
 inline void content_negotiation_middleware(
+    const Serde& service,
     interfaces::io::IRequest& req,
     interfaces::io::IResponse& res,
     interfaces::NextFn&& next,
@@ -283,13 +281,11 @@ inline void content_negotiation_middleware(
 {
     // inbound body format — only meaningful when there actually is a body to parse
     auto content_type = req.find_header("content-type");
-    if (!req.get_body().empty() && find_serde_format(content_type) == nullptr) {
-        res.set_body(
-            Ser::serialize_error(
-                content_type,
-                std::format("no serde format registered for Content-Type '{}'", content_type)
-            )
-        );
+    if (!req.get_body().empty() && !service.supports(content_type)) {
+        res.set_body(service.serialize_error(
+            content_type,
+            std::format("no serde format registered for Content-Type '{}'", content_type)
+        ));
         res.set_status(interfaces::io::types::Status::UNSUPPORTED_MEDIA_TYPE);
         send();
         return;
@@ -297,13 +293,11 @@ inline void content_negotiation_middleware(
 
     // outbound response format
     auto accept = req.find_header("accept");
-    if (find_serde_format(accept) == nullptr) {
-        res.set_body(
-            Ser::serialize_error(
-                accept,
-                std::format("no serde format registered for Accept '{}'", accept)
-            )
-        );
+    if (!service.supports(accept)) {
+        res.set_body(service.serialize_error(
+            accept,
+            std::format("no serde format registered for Accept '{}'", accept)
+        ));
         res.set_status(interfaces::io::types::Status::NOT_ACCEPTABLE);
         send();
         return;

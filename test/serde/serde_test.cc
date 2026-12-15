@@ -149,81 +149,93 @@ TEST(PluginRegister, RemoveDropsEntry)
     );
 }
 
-TEST(Ser, SerializeReturnsErrorPayloadWhenNoFormatRegistered)
+TEST(Serde, SerializeReturnsErrorPayloadWhenNoFormatRegistered)
 {
-    plugin::PluginRegister::instance().clear();
+    serde::SerdeRuntime runtime;
+    serde::Serde service{runtime};
 
-    auto bytes = serde::Ser::serialize("application/json", std::string{"hi"});
+    auto bytes = service.serialize("application/json", std::string{"hi"});
     std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 
     EXPECT_TRUE(text.contains("error"));
     EXPECT_TRUE(text.contains("no format plugin loaded"));
 }
 
-TEST(Ser, SerializeDispatchesToRegisteredFormatEncode)
+TEST(Serde, SerializeDispatchesToRegisteredFormatEncode)
 {
-    plugin::PluginRegister::instance().clear();
     serde::test_support::MockJsonFormat format;
-    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
+    serde::SerdeRuntime runtime;
+    ASSERT_TRUE(runtime.add(format, {}));
+    serde::Serde service{runtime};
 
-    auto bytes = serde::Ser::serialize("application/json", std::string{"hi"});
+    auto bytes = service.serialize("application/json", std::string{"hi"});
     std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 
     EXPECT_EQ(text, R"("hi")");
-    plugin::PluginRegister::instance().clear();
 }
 
-TEST(Ser, DeserializeReturnsErrorWhenNoFormatRegistered)
+TEST(Serde, DeserializeReturnsErrorWhenNoFormatRegistered)
 {
-    plugin::PluginRegister::instance().clear();
+    serde::SerdeRuntime runtime;
+    serde::Serde service{runtime};
 
-    auto result = serde::Ser::deserialize<std::string>("application/json", R"("hi")");
+    auto result = service.deserialize<std::string>("application/json", R"("hi")");
 
     EXPECT_FALSE(result.has_value());
 }
 
-TEST(Ser, DeserializeDispatchesToRegisteredFormatDecode)
+TEST(Serde, DeserializeDispatchesToRegisteredFormatDecode)
 {
-    plugin::PluginRegister::instance().clear();
     serde::test_support::MockJsonFormat format;
-    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
+    serde::SerdeRuntime runtime;
+    ASSERT_TRUE(runtime.add(format, {}));
+    serde::Serde service{runtime};
 
-    auto result = serde::Ser::deserialize<std::string>("application/json", R"("hi")");
+    auto result = service.deserialize<std::string>("application/json", R"("hi")");
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(*result, "hi");
-
-    plugin::PluginRegister::instance().clear();
 }
 
-TEST(Ser, FromMapPopulatesFieldsPresentInInputMap)
+TEST(Serde, FromMapPopulatesFieldsPresentInInputMap)
 {
-    auto result = serde::Ser::from_map<serde::test_support::CoreTestRecord>({{"id", "abc123"}});
+    serde::SerdeRuntime runtime;
+    serde::Serde service{runtime};
+
+    auto result = service.from_map<serde::test_support::CoreTestRecord>({{"id", "abc123"}});
 
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->get_id(), "abc123");
 }
 
-TEST(Ser, FromMapLeavesAbsentFieldsAtTheirDefault)
+TEST(Serde, FromMapLeavesAbsentFieldsAtTheirDefault)
 {
-    auto result = serde::Ser::from_map<serde::test_support::CoreTestRecord>({});
+    serde::SerdeRuntime runtime;
+    serde::Serde service{runtime};
+
+    auto result = service.from_map<serde::test_support::CoreTestRecord>({});
 
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result->get_id().empty());
 }
 
-TEST(Ser, FromMapFailsOnUnparseableField)
+TEST(Serde, FromMapFailsOnUnparseableField)
 {
+    serde::SerdeRuntime runtime;
+    serde::Serde service{runtime};
+
     auto result =
-        serde::Ser::from_map<serde::test_support::NumericTestRecord>({{"count", "not-a-number"}});
+        service.from_map<serde::test_support::NumericTestRecord>({{"count", "not-a-number"}});
 
     EXPECT_FALSE(result.has_value());
 }
 
-TEST(Ser, FromValueDecodesValueViaRflFromGeneric)
+TEST(Serde, FromValueDecodesValueViaRflFromGeneric)
 {
+    serde::SerdeRuntime runtime;
+    serde::Serde service{runtime};
     serde::Value value = rfl::json::read<rfl::Generic>(R"("hi")").value();
 
-    auto result = serde::Ser::from_value<std::string>(value);
+    auto result = service.from_value<std::string>(value);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(*result, "hi");
 }
@@ -231,25 +243,31 @@ TEST(Ser, FromValueDecodesValueViaRflFromGeneric)
 TEST(Store, EncodeJsonUsesLoadedJsonPlugin)
 {
     serde::test_support::MockJsonFormat format;
-    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
+    serde::SerdeRuntime runtime;
+    ASSERT_TRUE(runtime.add(format, {}));
+    serde::Serde service{runtime};
 
-    serde::Store store;
+    serde::Store store{service};
     EXPECT_EQ(store.encode_json(std::string{"hi"}), R"("hi")");
-
-    plugin::PluginRegister::instance().clear();
 }
 
-TEST(Ser, SerializeErrorWrapsMessageInMinimalErrorPayload)
+TEST(Serde, SerializeErrorWrapsMessageInMinimalErrorPayload)
 {
-    auto bytes = serde::Ser::serialize_error("application/json", "boom");
+    serde::SerdeRuntime runtime;
+    serde::Serde service{runtime};
+
+    auto bytes = service.serialize_error("application/json", "boom");
     std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 
     EXPECT_EQ(text, R"({"error":"boom"})");
 }
 
-TEST(Ser, SerializeRawPassesTextStraightThrough)
+TEST(Serde, SerializeRawPassesTextStraightThrough)
 {
-    auto bytes = serde::Ser::serialize_raw("application/json", "raw-text");
+    serde::SerdeRuntime runtime;
+    serde::Serde service{runtime};
+
+    auto bytes = service.serialize_raw("application/json", "raw-text");
     std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 
     EXPECT_EQ(text, "raw-text");

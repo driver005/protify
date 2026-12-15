@@ -66,7 +66,7 @@ public:
      * @param object the model instance to read fields from.
      * @param fields declared names to include; empty means all, in declaration order.
      * @param op optional wire op that masks fields disabled for it.
-     * @return a `serde::Value::Object`, ready for `Ser::serialize`.
+     * @return a `serde::Value::Object`, ready for `Serde::serialize`.
      */
     [[nodiscard]] static serde::Value build_value(
         const T& object,
@@ -86,9 +86,9 @@ public:
      * @return the encoded document.
      */
     [[nodiscard]] std::expected<std::string, error::AppError>
-    serialize(std::span<const std::string_view> fields = {}) const
+    serialize(const Serde& service, std::span<const std::string_view> fields = {}) const
     {
-        return support::as_text(Ser::serialize(content_type, build_value(model(), fields)));
+        return support::as_text(service.serialize(content_type, build_value(model(), fields)));
     }
 
     /**
@@ -97,10 +97,13 @@ public:
      * @param fields additional name filter; empty means every eligible field.
      * @return the encoded document.
      */
-    [[nodiscard]] std::expected<std::string, error::AppError>
-    serialize_for(WireOp op, std::span<const std::string_view> fields = {}) const
+    [[nodiscard]] std::expected<std::string, error::AppError> serialize_for(
+        const Serde& service,
+        WireOp op,
+        std::span<const std::string_view> fields = {}
+    ) const
     {
-        return support::as_text(Ser::serialize(content_type, build_value(model(), fields, op)));
+        return support::as_text(service.serialize(content_type, build_value(model(), fields, op)));
     }
 
     /**
@@ -129,9 +132,10 @@ public:
      * @return the validated model, or an `AppError` describing the failure.
      */
     [[nodiscard]] static std::expected<T, error::AppError>
-    to_model(std::string_view type, std::string_view data)
+    to_model(const Serde& service, std::string_view type, std::string_view data)
     {
         auto parsed = support::ModelSupport<T>::decode(
+            service,
             support::content_type_or_default(type, content_type),
             data
         );
@@ -151,10 +155,10 @@ public:
      * @return the encoded text.
      */
     [[nodiscard]] std::expected<std::string, error::AppError>
-    from_model(std::string_view type) const
+    from_model(const Serde& service, std::string_view type) const
     {
         return support::as_text(
-            Ser::serialize(support::content_type_or_default(type, content_type), model())
+            service.serialize(support::content_type_or_default(type, content_type), model())
         );
     }
 
@@ -164,15 +168,13 @@ public:
      * @return the encoded text.
      */
     [[nodiscard]] std::expected<std::string, error::AppError>
-    from_model_view(std::string_view type) const
+    from_model_view(const Serde& service, std::string_view type) const
     {
         constexpr auto fields = wire_fields<T, T::wire_view>();
-        return support::as_text(
-            Ser::serialize(
-                support::content_type_or_default(type, content_type),
-                build_value(model(), fields)
-            )
-        );
+        return support::as_text(service.serialize(
+            support::content_type_or_default(type, content_type),
+            build_value(model(), fields)
+        ));
     }
 
     /**
@@ -181,9 +183,9 @@ public:
      * @return the validated model, or an `AppError` describing the failure.
      */
     [[nodiscard]] static std::expected<T, error::AppError>
-    from_request(interfaces::io::IRequest& req)
+    from_request(const Serde& service, interfaces::io::IRequest& req)
     {
-        return to_model(req.get_content_type(), req.body_as_string());
+        return to_model(service, req.get_content_type(), req.body_as_string());
     }
 
     /**
@@ -192,11 +194,15 @@ public:
      * @param res the response to populate.
      * @param send the completion callback, invoked exactly once.
      */
-    void to_response(interfaces::io::IResponse& res, std::function<void()> send) const
+    void to_response(
+        const Serde& service,
+        interfaces::io::IResponse& res,
+        std::function<void()> send
+    ) const
     {
-        auto ready = prepare_ok_response(res);
+        auto ready = prepare_ok_response(service, res);
         if (!ready) {
-            ready.error().send(res, std::move(send));
+            ready.error().send(service, res, std::move(send));
             return;
         }
         send();
@@ -207,11 +213,11 @@ public:
      * @note On validation or encoding failure, the sink receives the error response.
      * @param sink the response sink to populate and flush.
      */
-    void to_response(interfaces::io::ResponseSink& sink) const
+    void to_response(const Serde& service, interfaces::io::ResponseSink& sink) const
     {
-        auto ready = prepare_ok_response(sink);
+        auto ready = prepare_ok_response(service, sink);
         if (!ready) {
-            ready.error().send(sink);
+            ready.error().send(service, sink);
             return;
         }
         sink.send();
@@ -225,11 +231,11 @@ public:
      * @return the model, or `nullopt` when the caller should stop.
      */
     [[nodiscard]] static std::optional<T>
-    pass(interfaces::io::IRequest& req, interfaces::io::ResponseSink& sink)
+    pass(const Serde& service, interfaces::io::IRequest& req, interfaces::io::ResponseSink& sink)
     {
-        auto parsed = from_request(req);
+        auto parsed = from_request(service, req);
         if (!parsed) {
-            parsed.error().send(sink);
+            parsed.error().send(service, sink);
             return std::nullopt;
         }
         return std::move(*parsed);
@@ -243,27 +249,29 @@ private:
     }
 
     /** @brief Encodes the model using its wire view when one is declared. */
-    [[nodiscard]] std::expected<std::string, error::AppError> encode_for_response() const
+    [[nodiscard]] std::expected<std::string, error::AppError>
+    encode_for_response(const Serde& service) const
     {
         if constexpr (requires {
                           T::field_metadata();
                           T::wire_view;
                       }) {
-            return from_model_view(content_type);
+            return from_model_view(service, content_type);
         } else {
-            return from_model(content_type);
+            return from_model(service, content_type);
         }
     }
 
     /** @brief Validates and fills `response` with a 200 body on success. */
     template<class Response>
-    [[nodiscard]] std::expected<void, error::AppError> prepare_ok_response(Response& response) const
+    [[nodiscard]] std::expected<void, error::AppError>
+    prepare_ok_response(const Serde& service, Response& response) const
     {
         auto validated = validate_value(model());
         if (!validated) {
             return std::unexpected{std::move(validated.error())};
         }
-        auto text = encode_for_response();
+        auto text = encode_for_response(service);
         if (!text) {
             return std::unexpected{std::move(text.error())};
         }
@@ -289,9 +297,9 @@ public:
      * @return the encoded array document.
      */
     [[nodiscard]] std::expected<std::string, error::AppError>
-    serialize(std::span<const std::string_view> fields = {}) const
+    serialize(const Serde& service, std::span<const std::string_view> fields = {}) const
     {
-        return serialize_values(static_cast<const std::vector<T>&>(*this), fields);
+        return serialize_values(service, static_cast<const std::vector<T>&>(*this), fields);
     }
 
     /**
@@ -300,10 +308,13 @@ public:
      * @param fields additional name filter; empty means every eligible field.
      * @return the encoded array document.
      */
-    [[nodiscard]] std::expected<std::string, error::AppError>
-    serialize_for(WireOp op, std::span<const std::string_view> fields = {}) const
+    [[nodiscard]] std::expected<std::string, error::AppError> serialize_for(
+        const Serde& service,
+        WireOp op,
+        std::span<const std::string_view> fields = {}
+    ) const
     {
-        return serialize_values(static_cast<const std::vector<T>&>(*this), fields, op);
+        return serialize_values(service, static_cast<const std::vector<T>&>(*this), fields, op);
     }
 
     /**
@@ -314,14 +325,15 @@ public:
      * @return the elements, or `nullopt` when the caller should stop.
      */
     [[nodiscard]] static std::optional<std::vector<T>>
-    pass(interfaces::io::IRequest& req, interfaces::io::ResponseSink& sink)
+    pass(const Serde& service, interfaces::io::IRequest& req, interfaces::io::ResponseSink& sink)
     {
         auto parsed = support::ModelSupport<std::vector<T>>::decode(
+            service,
             support::content_type_or_default(req.get_content_type(), content_type),
             req.body_as_string()
         );
         if (!parsed) {
-            parsed.error().send(sink);
+            parsed.error().send(service, sink);
             return std::nullopt;
         }
         return std::move(*parsed);
@@ -335,6 +347,7 @@ public:
      * @return the encoded array document.
      */
     [[nodiscard]] static std::expected<std::string, error::AppError> serialize_values(
+        const Serde& service,
         const std::vector<T>& elements,
         std::span<const std::string_view> fields = {},
         std::optional<WireOp> op = std::nullopt
@@ -346,7 +359,7 @@ public:
             // round-trip is needed before the whole array is encoded.
             array.emplace_back(Serializer<T>::build_value(element, fields, op));
         }
-        return support::as_text(Ser::serialize(content_type, serde::Value{std::move(array)}));
+        return support::as_text(service.serialize(content_type, serde::Value{std::move(array)}));
     }
 };
 
@@ -355,7 +368,7 @@ public:
 // :error without a cycle); defined here where AppError is reachable.
 
 template<typename T>
-auto Ser::validate(const T& object)
+auto Serde::validate(const T& object) const
 {
     return Serializer<T>::validate_value(object);
 }

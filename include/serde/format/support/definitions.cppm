@@ -230,12 +230,12 @@ struct ModelSupport
 
     /** @brief Decodes a request body into `T`, mapping empty/invalid input to `AppError`. */
     [[nodiscard]] static std::expected<T, error::AppError>
-    decode(std::string_view content_type, std::string_view data)
+    decode(const Serde& service, std::string_view content_type, std::string_view data)
     {
         if (data.empty()) {
             return std::unexpected{empty_request_error()};
         }
-        auto parsed = serde::Ser::deserialize<T>(content_type, data);
+        auto parsed = service.deserialize<T>(content_type, data);
         if (!parsed) {
             return std::unexpected{invalid_json_error(parsed.error())};
         }

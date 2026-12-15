@@ -48,12 +48,9 @@ congelado_cc_test(
 congelado_cc_test(
     name = "cache",
     srcs = ["cache_test.cc"],
-    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
         ":mock_json_format",
         "//include/interfaces:interfaces",
-        "//include/plugin:plugin_abi",
-        "//include/plugin:plugin_register",
         "//include/serde:serde",
         "@googletest//:gtest_main",
     ],
@@ -72,12 +69,9 @@ congelado_cc_test(
 congelado_cc_test(
     name = "sql",
     srcs = ["sql_test.cc"],
-    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
         ":mock_json_format",
         "//include/interfaces:interfaces",
-        "//include/plugin:plugin_abi",
-        "//include/plugin:plugin_register",
         "//include/serde:serde",
         "@googletest//:gtest_main",
         "@reflect_cpp//:reflect-cpp",
@@ -90,6 +84,7 @@ congelado_cc_test(
     copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
         "//include/interfaces:interfaces",
+        "//include/plugin:plugin_abi",
         "//include/plugin:plugin_register",
         "//include/serde:serde",
         "@googletest//:gtest_main",
@@ -100,11 +95,9 @@ congelado_cc_test(
 congelado_cc_test(
     name = "serde_middleware",
     srcs = ["serde_middleware_test.cc"],
-    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
         "//include/interfaces:interfaces",
         "//include/io/layer/http2:io_layer_http2",
-        "//include/plugin:plugin_register",
         "//include/serde:serde",
         "@googletest//:gtest_main",
         "@openssl//:crypto",

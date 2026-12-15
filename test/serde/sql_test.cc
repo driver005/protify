@@ -1,10 +1,8 @@
-#include <congelado/c_plugin.h>
 #include <gtest/gtest.h>
 
 import std;
 import interfaces;
 import mock_json_format;
-import plugin_register;
 import serde;
 
 namespace {
@@ -61,18 +59,21 @@ private:
 class SqlTest : public ::testing::Test
 {
 protected:
-    void SetUp() override
+    SqlTest() :
+        service{runtime},
+        store{service}
     {
-        plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &json);
     }
 
-    void TearDown() override
+    void SetUp() override
     {
-        plugin::PluginRegister::instance().clear();
+        ASSERT_TRUE(runtime.add(json, {}));
     }
 
     MockJsonFormat json{};
-    serde::Store store{};
+    serde::SerdeRuntime runtime{};
+    serde::Serde service;
+    serde::Store store;
 };
 
 template<>

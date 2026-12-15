@@ -1,11 +1,9 @@
-#include <congelado/c_plugin.h>
 #include <gtest/gtest.h>
 #include <rfl/json.hpp>
 
 import std;
 import interfaces;
 import io_layer_http2;
-import plugin_register;
 import serde;
 
 namespace serde::test_support {
@@ -45,7 +43,8 @@ public:
 
 TEST(ContentNegotiationMiddleware, RejectsUnregisteredContentTypeAs415)
 {
-    plugin::PluginRegister::instance().clear();
+    serde::SerdeRuntime runtime;
+    serde::Serde service{runtime};
 
     io::layer::http2::HttpRequest req{1};
     io::layer::http2::HttpResponse res{1};
@@ -56,6 +55,7 @@ TEST(ContentNegotiationMiddleware, RejectsUnregisteredContentTypeAs415)
     bool next_called = false;
     bool send_called = false;
     serde::content_negotiation_middleware(
+        service,
         req,
         res,
         [&](interfaces::io::IRequest&, interfaces::io::IResponse&, std::function<void()>) noexcept
@@ -75,9 +75,10 @@ TEST(ContentNegotiationMiddleware, RejectsUnregisteredContentTypeAs415)
 
 TEST(ContentNegotiationMiddleware, RejectsUnregisteredAcceptAs406)
 {
-    plugin::PluginRegister::instance().clear();
     serde::test_support::MockJsonFormat format;
-    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
+    serde::SerdeRuntime runtime;
+    ASSERT_TRUE(runtime.add(format, {}));
+    serde::Serde service{runtime};
 
     io::layer::http2::HttpRequest req{1};
     io::layer::http2::HttpResponse res{1};
@@ -86,6 +87,7 @@ TEST(ContentNegotiationMiddleware, RejectsUnregisteredAcceptAs406)
     bool next_called = false;
     bool send_called = false;
     serde::content_negotiation_middleware(
+        service,
         req,
         res,
         [&](interfaces::io::IRequest&, interfaces::io::IResponse&, std::function<void()>) noexcept
@@ -101,15 +103,14 @@ TEST(ContentNegotiationMiddleware, RejectsUnregisteredAcceptAs406)
     EXPECT_FALSE(next_called);
     EXPECT_TRUE(send_called);
     EXPECT_EQ(res.get_status(), interfaces::io::types::Status::NOT_ACCEPTABLE);
-
-    plugin::PluginRegister::instance().clear();
 }
 
 TEST(ContentNegotiationMiddleware, CallsNextWhenBodylessRequestHasRegisteredAccept)
 {
-    plugin::PluginRegister::instance().clear();
     serde::test_support::MockJsonFormat format;
-    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
+    serde::SerdeRuntime runtime;
+    ASSERT_TRUE(runtime.add(format, {}));
+    serde::Serde service{runtime};
 
     io::layer::http2::HttpRequest req{1};
     io::layer::http2::HttpResponse res{1};
@@ -117,6 +118,7 @@ TEST(ContentNegotiationMiddleware, CallsNextWhenBodylessRequestHasRegisteredAcce
 
     bool next_called = false;
     serde::content_negotiation_middleware(
+        service,
         req,
         res,
         [&](interfaces::io::IRequest&, interfaces::io::IResponse&, std::function<void()>) noexcept
@@ -127,6 +129,4 @@ TEST(ContentNegotiationMiddleware, CallsNextWhenBodylessRequestHasRegisteredAcce
     );
 
     EXPECT_TRUE(next_called);
-
-    plugin::PluginRegister::instance().clear();
 }

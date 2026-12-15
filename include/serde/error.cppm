@@ -48,17 +48,21 @@ public:
         return serde::to_status(kind);
     }
 
-    void send(interfaces::io::IResponse& res, std::function<void()> send) const
+    void send(
+        const serde::Serde& service,
+        interfaces::io::IResponse& res,
+        std::function<void()> send
+    ) const
     {
         res.set_status(get_status());
-        res.set_body(serde::Ser::serialize(serde::json_content_type, *this));
+        res.set_body(service.serialize(serde::json_content_type, *this));
         send();
     }
 
-    void send(interfaces::io::ResponseSink& sink) const
+    void send(const serde::Serde& service, interfaces::io::ResponseSink& sink) const
     {
         sink.set_status(get_status());
-        sink.set_body(serde::Ser::serialize(serde::json_content_type, *this));
+        sink.set_body(service.serialize(serde::json_content_type, *this));
         sink.send();
     }
 

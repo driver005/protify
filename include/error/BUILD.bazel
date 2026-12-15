@@ -1,4 +1,4 @@
-load("//third_party/toolchain:build_defs.bzl", "congelado_cc_test", "congelado_cxx26_copts", "congelado_module_library")
+load("//third_party/toolchain:build_defs.bzl", "congelado_cc_test", "congelado_module_library")
 
 congelado_module_library(
     name = "error",
@@ -15,11 +15,8 @@ congelado_module_library(
 congelado_cc_test(
     name = "error",
     srcs = ["test.cc"],
-    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
         ":error",
-        "//include/plugin:plugin_abi",
-        "//include/plugin:plugin_register",
         "//include/serde:serde",
         "//include/interfaces:interfaces",
         "//test/serde:mock_json_format",

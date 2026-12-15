@@ -74,6 +74,12 @@ private:
 class Store
 {
 public:
+    /** @brief Binds SQL/cache helpers to the serde service used for JSON payloads. */
+    explicit Store(const Serde& service) noexcept :
+        m_serde(service)
+    {
+    }
+
     /** @brief Builds the generic request shape for a model and operation. */
     template<IConnectable T>
     [[nodiscard]] SqlRequest describe(std::string op) const
@@ -381,7 +387,7 @@ public:
     template<typename T>
     [[nodiscard]] std::string encode_json(const T& value) const
     {
-        const auto BYTES = Ser::serialize("application/json", value);
+        const auto BYTES = m_serde.serialize("application/json", value);
         std::string text;
         text.reserve(BYTES.size());
         for (const std::byte byte: BYTES) {
@@ -438,6 +444,8 @@ public:
     }
 
 private:
+    const Serde& m_serde;
+
     /** @brief Stringifies one field through its converter representation. */
     template<typename VT>
     [[nodiscard]] std::string field_value_to_string(const VT& value) const

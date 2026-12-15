@@ -36,11 +36,9 @@ congelado_module_library(
         "format/support/definitions.cppm",
         "format/serializer.cppm",
     ],
-    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
+    copts = congelado_cxx26_copts(),
     deps = [
         "//include/interfaces:interfaces",
-        "//include/plugin:plugin_abi",
-        "//include/plugin:plugin_register",
         ":serde_runtime",
         ":serde_types",
         "//include/serde/core:serde_core",
