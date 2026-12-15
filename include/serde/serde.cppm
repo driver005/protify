@@ -8,7 +8,6 @@ export import :serde_facade;
 export import serde_runtime;
 export import serde_types;
 export import :store;
-export import :error_kind;
 export import :error;
 export import :serializer;
 

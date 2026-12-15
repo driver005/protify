@@ -3,7 +3,7 @@ export module serde:error;
 
 import std;
 import interfaces;
-import :error_kind;
+import serde_types;
 import serde_core;
 import :serde_facade;
 

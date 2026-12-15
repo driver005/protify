@@ -32,31 +32,8 @@ enum class ValueKind : std::uint8_t
     OTHER
 };
 
-/** @brief Maps a dialect type name to a generic value kind using a plugin mapping. */
-[[nodiscard]] inline std::optional<ValueKind> to_value_kind(
-    std::string_view type_name,
-    std::span<const interfaces::TypeMappingRule> mapping
-) noexcept
-{
-    for (const auto& rule: mapping) {
-        if (rule.type_name == type_name) {
-            return static_cast<ValueKind>(rule.kind);
-        }
-    }
-    return std::nullopt;
-}
-
-/** @brief Maps a generic value kind to a dialect type name using a plugin mapping. */
-[[nodiscard]] inline std::string_view
-from_value_kind(ValueKind kind, std::span<const interfaces::TypeMappingRule> mapping) noexcept
-{
-    for (const auto& rule: mapping) {
-        if (rule.kind == static_cast<std::uint8_t>(kind)) {
-            return rule.type_name;
-        }
-    }
-    return {};
-}
+/** @brief A value kind paired with the plugin mapping needed to name it. */
+using ValueKindName = std::tuple<ValueKind, std::span<const interfaces::TypeMappingRule>>;
 
 /** @brief Classifies a reflected field C++ type into a generic value kind. */
 struct ValueKindRules
@@ -151,3 +128,141 @@ struct SqlRequest
 };
 
 } // namespace serde
+
+export namespace error {
+
+enum class AppErrorKind : std::uint8_t
+{
+    EMPTY_REQUEST,
+    INVALID_JSON,
+    NOT_FOUND,
+    UNAUTHORIZED,
+    FORBIDDEN,
+    INTERNAL,
+
+    ALREADY_EXISTS,
+    PRECONDITION_FAILED,
+    INVALID_REQUEST,
+    INTERNAL_ERROR,
+    DUPLICATE_REQUEST,
+    CONNECTOR_ERROR,
+    VALIDATION_FAILED,
+    RATE_LIMITED,
+    TIMEOUT,
+};
+
+/** @brief HTTP status for an error kind. */
+[[nodiscard]] inline interfaces::io::types::Status to_status(AppErrorKind kind) noexcept
+{
+    using interfaces::io::types::Status;
+
+    switch (kind) {
+        case AppErrorKind::EMPTY_REQUEST:
+            return Status::BAD_REQUEST;
+        case AppErrorKind::INVALID_JSON:
+            return Status::BAD_REQUEST;
+        case AppErrorKind::NOT_FOUND:
+            return Status::NOT_FOUND;
+        case AppErrorKind::UNAUTHORIZED:
+            return Status::UNAUTHORIZED;
+        case AppErrorKind::FORBIDDEN:
+            return Status::FORBIDDEN;
+        case AppErrorKind::INTERNAL:
+            return Status::INTERNAL_SERVER_ERROR;
+        case AppErrorKind::ALREADY_EXISTS:
+            return Status::CONFLICT;
+        case AppErrorKind::PRECONDITION_FAILED:
+            return Status::CONFLICT;
+        case AppErrorKind::INVALID_REQUEST:
+            return Status::BAD_REQUEST;
+        case AppErrorKind::INTERNAL_ERROR:
+            return Status::INTERNAL_SERVER_ERROR;
+        case AppErrorKind::DUPLICATE_REQUEST:
+            return Status::CONFLICT;
+        case AppErrorKind::CONNECTOR_ERROR:
+            return Status::BAD_GATEWAY;
+        case AppErrorKind::VALIDATION_FAILED:
+            return Status::UNPROCESSABLE_CONTENT;
+        case AppErrorKind::RATE_LIMITED:
+            return Status::TOO_MANY_REQUESTS;
+        case AppErrorKind::TIMEOUT:
+            return Status::GATEWAY_TIMEOUT;
+    }
+    return Status::INTERNAL_SERVER_ERROR;
+}
+
+} // namespace error
+
+template<>
+struct std::formatter<serde::ValueKindName, char> : std::formatter<std::string_view, char>
+{
+    template<typename Context>
+    auto format(const serde::ValueKindName& value, Context& ctx) const
+    {
+        const auto& [kind, mapping] = value;
+        for (const auto& rule: mapping) {
+            if (rule.kind == static_cast<std::uint8_t>(kind)) {
+                return std::formatter<std::string_view, char>::format(rule.type_name, ctx);
+            }
+        }
+        return std::formatter<std::string_view, char>::format(std::string_view{}, ctx);
+    }
+};
+
+template<>
+struct std::formatter<error::AppErrorKind, char> : std::formatter<std::string_view, char>
+{
+    template<typename Context>
+    auto format(error::AppErrorKind kind, Context& ctx) const
+    {
+        std::string_view name = "INTERNAL";
+        switch (kind) {
+            case error::AppErrorKind::EMPTY_REQUEST:
+                name = "EMPTY_REQUEST";
+                break;
+            case error::AppErrorKind::INVALID_JSON:
+                name = "INVALID_JSON";
+                break;
+            case error::AppErrorKind::NOT_FOUND:
+                name = "NOT_FOUND";
+                break;
+            case error::AppErrorKind::UNAUTHORIZED:
+                name = "UNAUTHORIZED";
+                break;
+            case error::AppErrorKind::FORBIDDEN:
+                name = "FORBIDDEN";
+                break;
+            case error::AppErrorKind::INTERNAL:
+                name = "INTERNAL";
+                break;
+            case error::AppErrorKind::ALREADY_EXISTS:
+                name = "ALREADY_EXISTS";
+                break;
+            case error::AppErrorKind::PRECONDITION_FAILED:
+                name = "PRECONDITION_FAILED";
+                break;
+            case error::AppErrorKind::INVALID_REQUEST:
+                name = "INVALID_REQUEST";
+                break;
+            case error::AppErrorKind::INTERNAL_ERROR:
+                name = "INTERNAL_ERROR";
+                break;
+            case error::AppErrorKind::DUPLICATE_REQUEST:
+                name = "DUPLICATE_REQUEST";
+                break;
+            case error::AppErrorKind::CONNECTOR_ERROR:
+                name = "CONNECTOR_ERROR";
+                break;
+            case error::AppErrorKind::VALIDATION_FAILED:
+                name = "VALIDATION_FAILED";
+                break;
+            case error::AppErrorKind::RATE_LIMITED:
+                name = "RATE_LIMITED";
+                break;
+            case error::AppErrorKind::TIMEOUT:
+                name = "TIMEOUT";
+                break;
+        }
+        return std::formatter<std::string_view, char>::format(name, ctx);
+    }
+};

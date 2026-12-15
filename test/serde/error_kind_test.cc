@@ -6,10 +6,10 @@ import serde;
 
 TEST(AppErrorKindFreeFunctions, KindNamesAreStableWireValues)
 {
-    EXPECT_EQ(error::to_string(error::AppErrorKind::INVALID_JSON), "INVALID_JSON");
-    EXPECT_EQ(error::to_string(error::AppErrorKind::EMPTY_REQUEST), "EMPTY_REQUEST");
-    EXPECT_EQ(error::to_string(error::AppErrorKind::RATE_LIMITED), "RATE_LIMITED");
-    EXPECT_EQ(error::to_string(error::AppErrorKind::TIMEOUT), "TIMEOUT");
+    EXPECT_EQ(std::format("{}", error::AppErrorKind::INVALID_JSON), "INVALID_JSON");
+    EXPECT_EQ(std::format("{}", error::AppErrorKind::EMPTY_REQUEST), "EMPTY_REQUEST");
+    EXPECT_EQ(std::format("{}", error::AppErrorKind::RATE_LIMITED), "RATE_LIMITED");
+    EXPECT_EQ(std::format("{}", error::AppErrorKind::TIMEOUT), "TIMEOUT");
 }
 
 TEST(AppErrorKindFreeFunctions, KindsMapToTheirHttpStatus)
@@ -24,10 +24,4 @@ TEST(AppErrorKindFreeFunctions, KindsMapToTheirHttpStatus)
     EXPECT_EQ(error::to_status(error::AppErrorKind::INTERNAL_ERROR), Status::INTERNAL_SERVER_ERROR);
     EXPECT_EQ(error::to_status(error::AppErrorKind::RATE_LIMITED), Status::TOO_MANY_REQUESTS);
     EXPECT_EQ(error::to_status(error::AppErrorKind::TIMEOUT), Status::GATEWAY_TIMEOUT);
-}
-
-TEST(AppErrorKindFreeFunctions, FormatterUsesWireName)
-{
-    EXPECT_EQ(std::format("{}", error::AppErrorKind::INVALID_JSON), "INVALID_JSON");
-    EXPECT_EQ(std::format("{}", error::AppErrorKind::NOT_FOUND), "NOT_FOUND");
 }

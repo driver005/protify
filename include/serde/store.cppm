@@ -135,7 +135,8 @@ public:
 
                         columns += fields.name.string_view();
                         columns += ' ';
-                        columns += serde::from_value_kind(ValueKindRules::of<VT>(), mapping);
+                        columns +=
+                            std::format("{}", ValueKindName{ValueKindRules::of<VT>(), mapping});
 
                         if (DB.m_primary_key) {
                             columns += " PRIMARY KEY";
