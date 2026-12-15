@@ -45,7 +45,7 @@ public:
 
     [[nodiscard]] interfaces::io::types::Status get_status() const noexcept
     {
-        return AppErrorStatus{}(kind);
+        return to_status(kind);
     }
 
     void send(interfaces::io::IResponse& res, std::function<void()> send) const
@@ -75,7 +75,7 @@ public:
     {
         AppError error;
         error.set_kind(kind);
-        error.set_kind_name(std::string{AppErrorKindName{}(kind)});
+        error.set_kind_name(std::format("{}", kind));
         error.set_message(std::move(message));
         return error;
     }

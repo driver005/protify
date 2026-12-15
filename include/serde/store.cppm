@@ -1,13 +1,11 @@
-module;
-#include <rfl/json.hpp>
-
 export module serde:store;
 
 import std;
 import serde_core;
 import serde_model;
 import interfaces;
-import :types;
+import :serde_facade;
+import serde_types;
 
 export namespace serde {
 
@@ -378,11 +376,17 @@ public:
         );
     }
 
-    /** @brief JSON-encodes a value for cache/SQL payloads. */
+    /** @brief JSON-encodes a value through the loaded JSON serde plugin. */
     template<typename T>
     [[nodiscard]] std::string encode_json(const T& value) const
     {
-        return rfl::json::write(value);
+        const auto BYTES = Ser::serialize("application/json", value);
+        std::string text;
+        text.reserve(BYTES.size());
+        for (const std::byte byte: BYTES) {
+            text.push_back(static_cast<char>(byte));
+        }
+        return text;
     }
 
     /** @brief Extracts and stringifies the primary-key field. */

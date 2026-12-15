@@ -5,9 +5,20 @@ load(
 )
 
 congelado_module_library(
+    name = "serde_types",
+    primary_interface = "types/types.cppm",
+    deps = [
+        "//include/interfaces:interfaces",
+        "@stduuid//:stduuid",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+congelado_module_library(
     name = "serde_runtime",
     primary_interface = "runtime.cppm",
     deps = [
+        ":serde_types",
         "//include/interfaces:interfaces",
     ],
     visibility = ["//visibility:public"],
@@ -17,10 +28,9 @@ congelado_module_library(
     name = "serde",
     primary_interface = "serde.cppm",
     partitions = [
-        "error_kind.cppm",
+        "types/error_kind.cppm",
         "error.cppm",
         "format/serde_facade.cppm",
-        "types.cppm",
         "store.cppm",
         "format/serializer.cppm",
     ],
@@ -30,6 +40,7 @@ congelado_module_library(
         "//include/plugin:plugin_abi",
         "//include/plugin:plugin_register",
         ":serde_runtime",
+        ":serde_types",
         "//include/serde/core:serde_core",
         "//plugin/serde_model:serde_model",
         "@reflect_cpp//:reflect-cpp",  # rfl.hpp / rfl/*.hpp

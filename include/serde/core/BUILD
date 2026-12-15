@@ -9,6 +9,7 @@ congelado_module_library(
     ],
     deps = [
         "//include/interfaces:interfaces",
+        "//include/serde:serde_types",
         "@reflect_cpp//:reflect-cpp",
         "@stduuid//:stduuid",
     ],

@@ -1,17 +1,11 @@
 export module serde_runtime;
 
+export import serde_types;
+
 import std;
 import interfaces;
 
 export namespace serde {
-
-/** @brief One loaded serde format and its plugin-provided metadata. */
-struct SerdeFormatEntry
-{
-    interfaces::ISerdeFormat* plugin{nullptr};
-    std::span<const interfaces::TypeMappingRule> mapping{};
-    void* data{nullptr};
-};
 
 /**
  * @brief Content-type lookup for loaded serde plugins.
@@ -29,11 +23,10 @@ public:
      * @param data optional plugin-owned context.
      * @return false when the content type is already registered.
      */
-    [[nodiscard]] bool add(
-        interfaces::ISerdeFormat& plugin,
+    [[nodiscard]] bool
+    add(interfaces::ISerdeFormat& plugin,
         std::span<const interfaces::TypeMappingRule> mapping,
-        void* data = nullptr
-    )
+        void* data = nullptr)
     {
         const std::string KEY{plugin.content_type()};
         if (m_formats.contains(KEY)) {
@@ -51,8 +44,7 @@ public:
     }
 
     /** @brief Finds a loaded format by its content type. */
-    [[nodiscard]] const SerdeFormatEntry*
-    find(std::string_view content_type) const noexcept
+    [[nodiscard]] const SerdeFormatEntry* find(std::string_view content_type) const noexcept
     {
         const auto FOUND = m_formats.find(std::string{content_type});
         return FOUND != m_formats.end() ? &FOUND->second : nullptr;

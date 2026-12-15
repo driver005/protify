@@ -2,9 +2,20 @@ load(
     "//third_party/toolchain:build_defs.bzl",
     "congelado_cc_test",
     "congelado_cxx26_copts",
+    "congelado_module_library",
 )
 
 package(default_visibility = ["//visibility:public"])
+
+congelado_module_library(
+    name = "mock_json_format",
+    primary_interface = "mock_json_format.cppm",
+    deps = [
+        "//include/interfaces:interfaces",
+        "@reflect_cpp//:reflect-cpp",
+    ],
+    visibility = ["//visibility:public"],
+)
 
 congelado_cc_test(
     name = "error_kind",
@@ -37,7 +48,12 @@ congelado_cc_test(
 congelado_cc_test(
     name = "cache",
     srcs = ["cache_test.cc"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
+        ":mock_json_format",
+        "//include/interfaces:interfaces",
+        "//include/plugin:plugin_abi",
+        "//include/plugin:plugin_register",
         "//include/serde:serde",
         "@googletest//:gtest_main",
     ],
@@ -56,8 +72,12 @@ congelado_cc_test(
 congelado_cc_test(
     name = "sql",
     srcs = ["sql_test.cc"],
+    copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
+        ":mock_json_format",
         "//include/interfaces:interfaces",
+        "//include/plugin:plugin_abi",
+        "//include/plugin:plugin_register",
         "//include/serde:serde",
         "@googletest//:gtest_main",
         "@reflect_cpp//:reflect-cpp",

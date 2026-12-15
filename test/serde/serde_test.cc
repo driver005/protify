@@ -228,10 +228,15 @@ TEST(Ser, FromValueDecodesValueViaRflFromGeneric)
     EXPECT_EQ(*result, "hi");
 }
 
-TEST(Store, EncodeJsonEncodesDirectlyBypassingRegistry)
+TEST(Store, EncodeJsonUsesLoadedJsonPlugin)
 {
+    serde::test_support::MockJsonFormat format;
+    plugin::PluginRegister::instance().set_interface("mock-json", CONGELADO_CAP_SERDE, &format);
+
     serde::Store store;
     EXPECT_EQ(store.encode_json(std::string{"hi"}), R"("hi")");
+
+    plugin::PluginRegister::instance().clear();
 }
 
 TEST(Ser, SerializeErrorWrapsMessageInMinimalErrorPayload)
