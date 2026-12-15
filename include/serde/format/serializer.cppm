@@ -38,9 +38,7 @@ public:
             }(std::make_index_sequence<std::tuple_size_v<fields_type>>{});
         }
 
-        using field_types = decltype(support::field_types_of<fields_type>(
-            std::make_index_sequence<std::tuple_size_v<fields_type>>{}
-        ));
+        using field_types = typename support::FieldTypes<fields_type>::type;
     };
 
     template<class Other>
@@ -77,7 +75,7 @@ public:
     )
     {
         serde::Value::Object document{};
-        support::append_fields(document, object, fields, op);
+        support::ModelSupport<T>::append(document, object, fields, op);
         return serde::Value{std::move(document)};
     }
 
@@ -121,7 +119,7 @@ public:
      */
     [[nodiscard]] static std::expected<void, error::AppError> validate_value(const T& object)
     {
-        return support::validate_model(object);
+        return support::ModelSupport<T>::validate(object);
     }
 
     /**
@@ -133,8 +131,10 @@ public:
     [[nodiscard]] static std::expected<T, error::AppError>
     to_model(std::string_view type, std::string_view data)
     {
-        auto parsed =
-            support::decode_model<T>(support::content_type_or_default(type, content_type), data);
+        auto parsed = support::ModelSupport<T>::decode(
+            support::content_type_or_default(type, content_type),
+            data
+        );
         if (!parsed) {
             return std::unexpected{std::move(parsed.error())};
         }
@@ -316,7 +316,7 @@ public:
     [[nodiscard]] static std::optional<std::vector<T>>
     pass(interfaces::io::IRequest& req, interfaces::io::ResponseSink& sink)
     {
-        auto parsed = support::decode_model<std::vector<T>>(
+        auto parsed = support::ModelSupport<std::vector<T>>::decode(
             support::content_type_or_default(req.get_content_type(), content_type),
             req.body_as_string()
         );
