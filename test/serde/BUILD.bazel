@@ -44,9 +44,20 @@ congelado_cc_test(
 )
 
 congelado_cc_test(
+    name = "runtime",
+    srcs = ["runtime_test.cc"],
+    deps = [
+        "//include/interfaces:interfaces",
+        "//include/serde:serde_runtime",
+        "@googletest//:gtest_main",
+    ],
+)
+
+congelado_cc_test(
     name = "sql",
     srcs = ["sql_test.cc"],
     deps = [
+        "//include/interfaces:interfaces",
         "//include/serde:serde",
         "@googletest//:gtest_main",
         "@reflect_cpp//:reflect-cpp",

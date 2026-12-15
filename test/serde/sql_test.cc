@@ -1,9 +1,24 @@
 #include <gtest/gtest.h>
 
 import std;
+import interfaces;
 import serde;
 
 namespace {
+
+constexpr std::array<interfaces::TypeMappingRule, 11> POSTGRES_MAPPING{{
+    {0, "TEXT"},
+    {1, "BOOLEAN"},
+    {2, "BIGINT"},
+    {3, "BIGINT"},
+    {4, "INTEGER"},
+    {5, "INTEGER"},
+    {6, "DOUBLE PRECISION"},
+    {7, "REAL"},
+    {8, "BIGINT"},
+    {9, "UUID"},
+    {10, "JSONB"},
+}};
 
 class SqlRecord
 {
@@ -74,17 +89,25 @@ public:
 
 TEST_F(SqlTest, MapsEveryValueKind)
 {
-    EXPECT_EQ(store.postgres_type(0), "TEXT");
-    EXPECT_EQ(store.postgres_type(1), "BOOLEAN");
-    EXPECT_EQ(store.postgres_type(2), "BIGINT");
-    EXPECT_EQ(store.postgres_type(3), "BIGINT");
-    EXPECT_EQ(store.postgres_type(4), "INTEGER");
-    EXPECT_EQ(store.postgres_type(5), "INTEGER");
-    EXPECT_EQ(store.postgres_type(6), "DOUBLE PRECISION");
-    EXPECT_EQ(store.postgres_type(7), "REAL");
-    EXPECT_EQ(store.postgres_type(8), "BIGINT");
-    EXPECT_EQ(store.postgres_type(9), "UUID");
-    EXPECT_EQ(store.postgres_type(10), "JSONB");
+    EXPECT_EQ(store.from_value_kind(serde::ValueKind::STRING, POSTGRES_MAPPING), "TEXT");
+    EXPECT_EQ(store.from_value_kind(serde::ValueKind::BOOLEAN, POSTGRES_MAPPING), "BOOLEAN");
+    EXPECT_EQ(store.from_value_kind(serde::ValueKind::INT64, POSTGRES_MAPPING), "BIGINT");
+    EXPECT_EQ(store.from_value_kind(serde::ValueKind::UINT64, POSTGRES_MAPPING), "BIGINT");
+    EXPECT_EQ(store.from_value_kind(serde::ValueKind::INT32, POSTGRES_MAPPING), "INTEGER");
+    EXPECT_EQ(store.from_value_kind(serde::ValueKind::UINT32, POSTGRES_MAPPING), "INTEGER");
+    EXPECT_EQ(
+        store.from_value_kind(serde::ValueKind::DOUBLE, POSTGRES_MAPPING),
+        "DOUBLE PRECISION"
+    );
+    EXPECT_EQ(store.from_value_kind(serde::ValueKind::FLOAT, POSTGRES_MAPPING), "REAL");
+    EXPECT_EQ(store.from_value_kind(serde::ValueKind::TIMESTAMP, POSTGRES_MAPPING), "BIGINT");
+    EXPECT_EQ(store.from_value_kind(serde::ValueKind::UUID, POSTGRES_MAPPING), "UUID");
+    EXPECT_EQ(store.from_value_kind(serde::ValueKind::OTHER, POSTGRES_MAPPING), "JSONB");
+
+    EXPECT_EQ(store.to_value_kind("TEXT", POSTGRES_MAPPING), serde::ValueKind::STRING);
+    EXPECT_EQ(store.to_value_kind("BIGINT", POSTGRES_MAPPING), serde::ValueKind::INT64);
+    EXPECT_EQ(store.to_value_kind("INTEGER", POSTGRES_MAPPING), serde::ValueKind::INT32);
+    EXPECT_FALSE(store.to_value_kind("UNKNOWN", POSTGRES_MAPPING).has_value());
 }
 
 enum class SqlStatus
@@ -95,10 +118,19 @@ enum class SqlStatus
 
 TEST_F(SqlTest, MapsEnumsToText)
 {
-    EXPECT_EQ(store.postgres_type<SqlStatus>(), "TEXT");
-    EXPECT_EQ(store.postgres_type<std::optional<SqlStatus>>(), "TEXT");
+    EXPECT_EQ(serde::ValueKindRules::of<SqlStatus>(), serde::ValueKind::STRING);
     EXPECT_EQ(serde::ValueKindRules::of<std::optional<SqlStatus>>(), serde::ValueKind::STRING);
-    EXPECT_EQ(store.postgres_type(serde::ValueKind::STRING), "TEXT");
+    EXPECT_EQ(
+        store.from_value_kind(serde::ValueKindRules::of<SqlStatus>(), POSTGRES_MAPPING),
+        "TEXT"
+    );
+    EXPECT_EQ(
+        store.from_value_kind(
+            serde::ValueKindRules::of<std::optional<SqlStatus>>(),
+            POSTGRES_MAPPING
+        ),
+        "TEXT"
+    );
 }
 
 TEST_F(SqlTest, DescribeBuildsTheGenericRequest)
@@ -118,7 +150,7 @@ TEST_F(SqlTest, DescribeBuildsTheGenericRequest)
 
 TEST_F(SqlTest, CreateTable)
 {
-    const auto SQL = store.build_create_sql<SqlRecord>();
+    const auto SQL = store.build_create_sql<SqlRecord>(POSTGRES_MAPPING);
 
     EXPECT_TRUE(SQL.contains("CREATE TABLE IF NOT EXISTS records"));
     EXPECT_TRUE(SQL.contains("id INTEGER PRIMARY KEY"));

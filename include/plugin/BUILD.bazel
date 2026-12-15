@@ -66,6 +66,8 @@ congelado_module_library(
         ":plugin_loader",
         ":plugin_register",
         "//include/config:config",
+        "//include/interfaces:interfaces",
+        "//include/serde:serde_runtime",
     ],
     visibility = ["//visibility:public"],
 )
@@ -83,6 +85,7 @@ congelado_module_library(
         "//include/telemetry:telemetry",
         "//include/router:router",
         "//include/interfaces:interfaces",
+        "//include/serde:serde_runtime",
         "//include/io/base/leverage:io_base_leverage",
     ],
     visibility = ["//visibility:public"],

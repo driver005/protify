@@ -6,6 +6,7 @@ export module serde:store;
 import std;
 import serde_core;
 import serde_model;
+import interfaces;
 import :types;
 
 export namespace serde {
@@ -75,55 +76,32 @@ private:
 class Store
 {
 public:
-    /** @brief Maps a generic value kind to a Postgres column type. */
-    [[nodiscard]] std::string_view postgres_type(ValueKind kind) const noexcept
+    /** @brief Finds the dialect type name for a value kind. */
+    [[nodiscard]] std::string_view from_value_kind(
+        ValueKind kind,
+        std::span<const interfaces::TypeMappingRule> mapping
+    ) const noexcept
     {
-        switch (kind) {
-            case ValueKind::STRING:
-                return "TEXT";
-            case ValueKind::BOOLEAN:
-                return "BOOLEAN";
-            case ValueKind::INT64:
-            case ValueKind::UINT64:
-            case ValueKind::TIMESTAMP:
-                return "BIGINT";
-            case ValueKind::INT32:
-            case ValueKind::UINT32:
-                return "INTEGER";
-            case ValueKind::DOUBLE:
-                return "DOUBLE PRECISION";
-            case ValueKind::FLOAT:
-                return "REAL";
-            case ValueKind::UUID:
-                return "UUID";
-            case ValueKind::OTHER:
-                return "JSONB";
-        }
-        return "JSONB";
-    }
-
-    /** @brief Maps a raw kind byte to a Postgres column type. */
-    [[nodiscard]] std::string_view postgres_type(std::uint8_t kind) const noexcept
-    {
-        return postgres_type(static_cast<ValueKind>(kind));
-    }
-
-    /** @brief Maps a C++ field type to a Postgres column type. */
-    template<typename T>
-    [[nodiscard]] std::string_view postgres_type() const noexcept
-    {
-        if constexpr (std::is_enum_v<T>) {
-            return "TEXT";
-        } else if constexpr (requires { typename T::value_type; }) {
-            using V = typename T::value_type;
-            if constexpr (std::same_as<T, std::optional<V>>) {
-                return postgres_type<V>();
-            } else {
-                return postgres_type(ValueKindRules::of<T>());
+        for (const auto& rule: mapping) {
+            if (rule.kind == static_cast<std::uint8_t>(kind)) {
+                return rule.type_name;
             }
-        } else {
-            return postgres_type(ValueKindRules::of<T>());
         }
+        return {};
+    }
+
+    /** @brief Finds the value kind for a dialect type name. */
+    [[nodiscard]] std::optional<ValueKind> to_value_kind(
+        std::string_view type_name,
+        std::span<const interfaces::TypeMappingRule> mapping
+    ) const noexcept
+    {
+        for (const auto& rule: mapping) {
+            if (rule.type_name == type_name) {
+                return static_cast<ValueKind>(rule.kind);
+            }
+        }
+        return std::nullopt;
     }
 
     /** @brief Builds the generic request shape for a model and operation. */
@@ -166,7 +144,8 @@ public:
 
     /** @brief Generates `CREATE TABLE IF NOT EXISTS` for `T`. */
     template<IConnectable T>
-    [[nodiscard]] std::string build_create_sql() const
+    [[nodiscard]] std::string
+    build_create_sql(std::span<const interfaces::TypeMappingRule> mapping) const
     {
         std::string columns;
         std::size_t index = 0;
@@ -186,7 +165,7 @@ public:
 
                         columns += fields.name.string_view();
                         columns += ' ';
-                        columns += postgres_type<VT>();
+                        columns += from_value_kind(ValueKindRules::of<VT>(), mapping);
 
                         if (DB.m_primary_key) {
                             columns += " PRIMARY KEY";

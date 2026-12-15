@@ -61,28 +61,26 @@ struct SqlRequest
     SqlQueryOptions options{};
 };
 
+inline constexpr std::array<interfaces::TypeMappingRule, 11> POSTGRES_MAPPING{{
+    {static_cast<std::uint8_t>(ValueKind::STRING), "TEXT"},
+    {static_cast<std::uint8_t>(ValueKind::BOOLEAN), "BOOLEAN"},
+    {static_cast<std::uint8_t>(ValueKind::INT64), "BIGINT"},
+    {static_cast<std::uint8_t>(ValueKind::UINT64), "BIGINT"},
+    {static_cast<std::uint8_t>(ValueKind::INT32), "INTEGER"},
+    {static_cast<std::uint8_t>(ValueKind::UINT32), "INTEGER"},
+    {static_cast<std::uint8_t>(ValueKind::DOUBLE), "DOUBLE PRECISION"},
+    {static_cast<std::uint8_t>(ValueKind::FLOAT), "REAL"},
+    {static_cast<std::uint8_t>(ValueKind::TIMESTAMP), "BIGINT"},
+    {static_cast<std::uint8_t>(ValueKind::UUID), "UUID"},
+    {static_cast<std::uint8_t>(ValueKind::OTHER), "JSONB"},
+}};
+
 [[nodiscard]] std::string_view postgres_type(std::uint8_t kind) noexcept
 {
-    switch (static_cast<ValueKind>(kind)) {
-        case ValueKind::STRING:
-            return "TEXT";
-        case ValueKind::BOOLEAN:
-            return "BOOLEAN";
-        case ValueKind::INT64:
-        case ValueKind::UINT64:
-        case ValueKind::TIMESTAMP:
-            return "BIGINT";
-        case ValueKind::INT32:
-        case ValueKind::UINT32:
-            return "INTEGER";
-        case ValueKind::DOUBLE:
-            return "DOUBLE PRECISION";
-        case ValueKind::FLOAT:
-            return "REAL";
-        case ValueKind::UUID:
-            return "UUID";
-        case ValueKind::OTHER:
-            return "JSONB";
+    for (const auto& rule: POSTGRES_MAPPING) {
+        if (rule.kind == kind) {
+            return rule.type_name;
+        }
     }
     return "JSONB";
 }
@@ -382,12 +380,18 @@ public:
 
     [[nodiscard]] std::string_view content_type() const noexcept override
     {
-        return "application/sql+postgres";
+        return "application/sql";
     }
 
     [[nodiscard]] std::string_view format_name() const noexcept override
     {
         return "sql_postgres";
+    }
+
+    [[nodiscard]] std::span<const interfaces::TypeMappingRule>
+    type_mapping() const noexcept override
+    {
+        return POSTGRES_MAPPING;
     }
 
     [[nodiscard]] std::expected<std::string, std::string>

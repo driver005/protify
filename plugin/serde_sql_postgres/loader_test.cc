@@ -37,7 +37,8 @@ int main()
     assert(out.tag == CONGELADO_VALUE_HANDLE);
 
     auto* format = static_cast<interfaces::ISerdeFormat*>(out.ptr);
-    assert(format->content_type() == "application/sql+postgres");
+    assert(format->content_type() == "application/sql");
+    assert(format->type_mapping().size() == 11);
 
     serde::SqlRequest request{};
     request.op = "create_table";

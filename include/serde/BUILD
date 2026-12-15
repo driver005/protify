@@ -5,6 +5,15 @@ load(
 )
 
 congelado_module_library(
+    name = "serde_runtime",
+    primary_interface = "runtime.cppm",
+    deps = [
+        "//include/interfaces:interfaces",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+congelado_module_library(
     name = "serde",
     primary_interface = "serde.cppm",
     partitions = [
@@ -20,6 +29,7 @@ congelado_module_library(
         "//include/interfaces:interfaces",
         "//include/plugin:plugin_abi",
         "//include/plugin:plugin_register",
+        ":serde_runtime",
         "//include/serde/core:serde_core",
         "//plugin/serde_model:serde_model",
         "@reflect_cpp//:reflect-cpp",  # rfl.hpp / rfl/*.hpp

@@ -14,6 +14,13 @@ export namespace interfaces {
 // reverse, which would cycle).
 using Value = rfl::Generic;
 
+/** @brief One ValueKind-to-dialect-type mapping rule supplied by a format plugin. */
+struct TypeMappingRule
+{
+    std::uint8_t kind{0};
+    std::string_view type_name{};
+};
+
 // A wire-format backend (JSON, TOML, ...) as a genuine plugin capability. The host converts
 // any FieldDesc-reflected T to/from rfl::Generic itself (via rfl::to_generic/rfl::from_generic
 // — that machinery stays compiled into the host, unaffected by which formats are loaded);
@@ -43,6 +50,16 @@ public:
      * @return the format's name, e.g. `"json"`.
      */
     [[nodiscard]] virtual std::string_view format_name() const noexcept = 0;
+
+    /**
+     * @brief Optional type mapping table for SQL-like dialects.
+     * @return the plugin's type rules, or an empty span for non-SQL formats.
+     */
+    [[nodiscard]] virtual std::span<const TypeMappingRule> type_mapping() const noexcept
+    {
+        return {};
+    }
+
     /**
      * @brief Encodes a generic reflected value to this format's wire bytes.
      * @param value the value to encode, already reduced to `rfl::Generic` by the host.

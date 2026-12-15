@@ -9,6 +9,8 @@ import std;
 import plugin_loader;
 import plugin_host_services;
 import plugin_register;
+import interfaces;
+import serde_runtime;
 import config;
 
 export namespace plugin {
@@ -27,9 +29,10 @@ public:
 class PluginRuntime
 {
 public:
-    PluginRuntime(HostServices& host, config::Config config) :
+    PluginRuntime(HostServices& host, config::Config config, serde::SerdeRuntime& serde_runtime) :
         m_host{&host},
-        m_config{std::move(config)}
+        m_config{std::move(config)},
+        m_serde_runtime{serde_runtime}
     {
     }
 
@@ -127,6 +130,27 @@ public:
             register_loaded(m_plugins[i], loaded);
         }
 
+        for (std::size_t i = 0; i < m_loaded.size(); ++i) {
+            if ((m_plugins[i].capabilities & CONGELADO_CAP_SERDE) == 0) {
+                continue;
+            }
+
+            auto* handle = interface_handle(*m_loaded[i]);
+            if (handle == nullptr) {
+                continue;
+            }
+
+            auto* format = static_cast<interfaces::ISerdeFormat*>(handle);
+            if (!m_serde_runtime.add(*format, format->type_mapping(), nullptr)) {
+                std::println(
+                    stderr,
+                    "[plugin] duplicate serde content-type '{}'",
+                    format->content_type()
+                );
+                return false;
+            }
+        }
+
         if (auto* database = handle(CAP_DATABASE); database != nullptr) {
             m_host->bind_handle(SERVICE_DATABASE, database);
         }
@@ -167,6 +191,7 @@ public:
             }
         }
         m_host->bind_handle(SERVICE_DATABASE, nullptr);
+        m_serde_runtime.clear();
 
         for (std::size_t i = m_loaded.size(); i-- > 0;) {
             auto& loaded = *m_loaded[i];
@@ -242,6 +267,20 @@ private:
         void* instance{nullptr};
     };
 
+    /** @brief Asks the plugin ABI operation 0 for its capability handle. */
+    [[nodiscard]] static void* interface_handle(const Loaded& loaded)
+    {
+        if (loaded.instance == nullptr || loaded.loader.vtable() == nullptr) {
+            return nullptr;
+        }
+        CongeladoValue out{};
+        if (loaded.loader.vtable()->call(loaded.instance, 0, nullptr, 0, &out) == 0 &&
+            out.tag == CONGELADO_VALUE_HANDLE) {
+            return out.ptr;
+        }
+        return nullptr;
+    }
+
     /**
      * @brief Publishes a created plugin in the process-wide `PluginRegister`.
      * @note ABI operation 0 supplies the capability handle, pointer fixups stay inside.
@@ -253,12 +292,9 @@ private:
             return;
         }
 
-        void* handle = loaded.instance;
-        CongeladoValue out{};
-        if (loaded.loader.vtable() != nullptr &&
-            loaded.loader.vtable()->call(loaded.instance, 0, nullptr, 0, &out) == 0 &&
-            out.tag == CONGELADO_VALUE_HANDLE && out.ptr != nullptr) {
-            handle = out.ptr;
+        void* handle = interface_handle(loaded);
+        if (handle == nullptr) {
+            handle = loaded.instance;
         }
 
         PluginEntry entry{};
@@ -327,6 +363,7 @@ private:
     mutable std::vector<std::string> m_config_keys{};
     mutable std::vector<std::string> m_config_values{};
     mutable std::vector<CongeladoStr> m_config_entries{};
+    serde::SerdeRuntime& m_serde_runtime;
     bool m_started{false};
     bool m_shutdown_done{false};
 };

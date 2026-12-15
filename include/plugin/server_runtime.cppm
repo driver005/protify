@@ -14,6 +14,7 @@ import contract;
 import io_base_leverage;
 import plugin_host_services;
 import plugin_runtime;
+import serde_runtime;
 
 export namespace plugin {
 
@@ -35,7 +36,8 @@ public:
         m_config{load_config(m_options.config_path)},
         m_router{},
         m_host{},
-        m_plugins{std::make_unique<PluginRuntime>(m_host, m_config)}
+        m_serde_runtime{},
+        m_plugins{std::make_unique<PluginRuntime>(m_host, m_config, m_serde_runtime)}
     {
         const std::size_t THREADS =
             m_options.threads != 0
@@ -118,6 +120,7 @@ public:
         }
         m_stopped = true;
         m_plugins->shutdown();
+        m_serde_runtime.clear();
         m_thread_pool.reset();
         m_log_record_registry.clear();
         telemetry::LoggerRegistry::set_active(nullptr);
@@ -213,6 +216,7 @@ private:
     io::base::leverage::Leverager<io::base::leverage::Context> m_leverager;
     std::optional<contract::ContractThreadPool<>> m_thread_pool;
     plugin::HostServices m_host;
+    serde::SerdeRuntime m_serde_runtime;
     std::unique_ptr<plugin::PluginRuntime> m_plugins;
     bool m_stopped{false};
 };
