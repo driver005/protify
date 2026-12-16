@@ -219,14 +219,6 @@ public:
         return opt;
     }
 
-    /** @brief Returns a copy with a wire-key override. */
-    [[nodiscard]] constexpr FieldOptions wire_name(std::string_view name) const
-    {
-        auto opt = *this;
-        opt.m_wire_name = FieldWireName{name};
-        return opt;
-    }
-
     /** @brief True when `op` is enabled by this field's wire mask. */
     [[nodiscard]] constexpr bool enabled(WireOp op) const noexcept
     {
@@ -274,27 +266,6 @@ public:
         return opt;
     }
 
-    /** @brief Returns a copy declaring this field's wire-shape memberships. */
-    template<WireUse... Uses>
-    [[nodiscard]] constexpr FieldOptions wire() const
-    {
-        static_assert(sizeof...(Uses) <= max_wire_uses, "too many wire-shape entries");
-        auto opt = *this;
-        opt.m_wire_uses = {};
-        std::size_t index = 0;
-        ((opt.m_wire_uses[index++] = Uses), ...);
-        opt.m_wire_use_count = static_cast<std::uint8_t>(sizeof...(Uses));
-        return opt;
-    }
-
-    /** @brief Returns a copy with a validation pattern attached. */
-    [[nodiscard]] constexpr FieldOptions pattern(std::string_view value) const
-    {
-        auto opt = *this;
-        opt.m_pattern = FieldPattern{value};
-        return opt;
-    }
-
     // ─── FieldOptionsDb convenience wrappers ───────────────────────────────────
 
     [[nodiscard]] constexpr FieldOptions pk() const
@@ -333,22 +304,6 @@ public:
     {
         auto opt = *this;
         opt.m_required = true;
-        return opt;
-    }
-
-    /** @brief Marks this field as non-empty. */
-    [[nodiscard]] constexpr FieldOptions non_empty() const
-    {
-        auto opt = *this;
-        opt.m_non_empty = true;
-        return opt;
-    }
-
-    /** @brief Attaches a per-field validator predicate. */
-    [[nodiscard]] constexpr FieldOptions with_validator(bool (*validator)(const void*)) const
-    {
-        auto opt = *this;
-        opt.m_validator = validator;
         return opt;
     }
 

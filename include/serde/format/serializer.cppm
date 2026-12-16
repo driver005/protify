@@ -23,43 +23,11 @@ class ModelSchema
 public:
     static constexpr std::string_view content_type = json_content_type;
     using fields_type = decltype(serde::Serializable<T>::fields());
-    using field_types = typename support::FieldTypes<fields_type>::type;
 
     /** @brief Number of declared fields on the model. */
     [[nodiscard]] static constexpr std::size_t field_count()
     {
         return std::tuple_size_v<fields_type>;
-    }
-
-    /** @brief Declared field names in declaration order. */
-    [[nodiscard]] static constexpr auto field_names()
-    {
-        return []<std::size_t... I>(std::index_sequence<I...>)
-        {
-            return std::array<std::string_view, sizeof...(I)>{
-                std::tuple_element_t<I, fields_type>::name...
-            };
-        }(std::make_index_sequence<std::tuple_size_v<fields_type>>{});
-    }
-
-    /** @brief Cardinality relation between `T` and `Other`. */
-    template<class Other>
-    [[nodiscard]] static consteval Relation relationship()
-    {
-        constexpr auto left = support::FieldCounts<T, Other>{};
-        constexpr auto right = support::FieldCounts<Other, T>{};
-
-        if constexpr (left.many > 0 && right.many > 0) {
-            return Relation::many_to_many;
-        } else if constexpr (left.many > 0) {
-            return Relation::one_to_many;
-        } else if constexpr (right.many > 0) {
-            return Relation::many_to_one;
-        } else if constexpr (left.single > 0 && right.single > 0) {
-            return Relation::one_to_one;
-        } else {
-            return Relation::none;
-        }
     }
 
     /** @brief Name of the field flagged as the primary key. */

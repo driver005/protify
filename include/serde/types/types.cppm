@@ -9,16 +9,6 @@ import interfaces;
 
 export namespace serde {
 
-/** @brief Cardinality relation between two serializable models. */
-enum class Relation
-{
-    none,
-    one_to_one,
-    one_to_many,
-    many_to_one,
-    many_to_many,
-};
-
 /** @brief One loaded serde format and its plugin-provided metadata. */
 struct SerdeFormatEntry
 {
@@ -132,7 +122,6 @@ struct SqlRequest
     std::vector<std::string> keys{};
     std::string json_payload{};
     std::string json_array_payload{};
-    std::vector<std::string> set_columns{};
     std::vector<std::string> update_columns{};
     SqlQueryOptions options{};
 };
@@ -282,11 +271,6 @@ public:
     void set_kind(serde::AppErrorKind value)
     {
         kind = std::move(value);
-    }
-
-    [[nodiscard]] const serde::AppErrorKind& get_kind() const noexcept
-    {
-        return kind;
     }
 
     void set_kind_name(std::string value)

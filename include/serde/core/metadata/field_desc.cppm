@@ -22,13 +22,6 @@ public:
     }
 };
 
-/** @brief A pre-rendered JSON fragment, emitted verbatim by the wire converter. */
-class RawJson
-{
-public:
-    std::string json{};
-};
-
 /** @brief Getter/setter descriptor for one model field. */
 template<
     rfl::internal::StringLiteral Name,

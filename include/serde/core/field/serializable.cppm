@@ -7,9 +7,6 @@ import :metadata_builder;
 
 export namespace serde {
 
-template<typename T>
-class Serializable;
-
 /** @brief Serialization source for any model declaring `field_metadata()` and `table_name()`. */
 template<typename T>
 class Serializable

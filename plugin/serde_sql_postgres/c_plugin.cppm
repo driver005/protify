@@ -56,7 +56,6 @@ struct SqlRequest
     std::vector<std::string> keys{};
     std::string json_payload{};
     std::string json_array_payload{};
-    std::vector<std::string> set_columns{};
     std::vector<std::string> update_columns{};
     SqlQueryOptions options{};
 };

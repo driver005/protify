@@ -194,24 +194,6 @@ public:
         return *result;
     }
 
-    /**
-     * @brief Decodes raw bytes into the dynamic `Value` tree, skipping typed conversion.
-     * @note For unknown-shape documents such as OpenAPI specs.
-     * @param content_type the wire content-type that picks which format's `decode` runs.
-     * @param data the raw encoded bytes or text to decode.
-     * @warning Same no-fallback rule as `deserialize`: an unloaded plugin is an error.
-     * @return the decoded tree, or an error if no format matches or `decode` fails.
-     */
-    [[nodiscard]] std::expected<Value, std::string>
-    decode_generic(std::string_view content_type, std::string_view data) const
-    {
-        const auto* format = format_for(content_type);
-        if (format == nullptr) {
-            return std::unexpected{std::format("no format plugin loaded for '{}'", content_type)};
-        }
-        return format->decode(data);
-    }
-
     /** @brief Converts text into transport bytes. */
     [[nodiscard]] std::vector<std::byte> to_bytes(std::string_view text) const
     {

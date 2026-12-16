@@ -13,7 +13,6 @@ congelado_module_library(
         "field.cppm",
         "field/access.cppm",
         "field/serializable.cppm",
-        "field/concepts.cppm",
     ],
     deps = [
         "//include/interfaces:interfaces",
