@@ -14,13 +14,13 @@ TEST(Huffman_encode_decode, round_trips_an_empty_string)
         std::vector<std::byte> byte_view;
 
         std::vector<std::byte> encoded;
-        for (std::byte value: byte_view | Huffman<4>::encode()) {
+        for (std::byte value: byte_view | Huffman<4>{}.encode()) {
             encoded.push_back(value);
         }
         EXPECT_TRUE((encoded.empty()));
 
         std::string decoded;
-        for (char character: encoded | Huffman<4>::decode()) {
+        for (char character: encoded | Huffman<4>{}.decode()) {
             decoded += character;
         }
         EXPECT_TRUE((decoded == original));
@@ -36,12 +36,12 @@ TEST(Huffman_encode_decode, round_trips_a_short_ASCII_string)
         }
 
         std::vector<std::byte> encoded;
-        for (std::byte value: byte_view | Huffman<4>::encode()) {
+        for (std::byte value: byte_view | Huffman<4>{}.encode()) {
             encoded.push_back(value);
         }
 
         std::string decoded;
-        for (char character: encoded | Huffman<4>::decode()) {
+        for (char character: encoded | Huffman<4>{}.decode()) {
             decoded += character;
         }
         EXPECT_TRUE((decoded == original));
@@ -57,7 +57,7 @@ TEST(Huffman_encode_decode, matches_the_RFC_7541_C_4_1_known_encoding_for_www_ex
         }
 
         std::vector<std::byte> encoded;
-        for (std::byte value: byte_view | Huffman<4>::encode()) {
+        for (std::byte value: byte_view | Huffman<4>{}.encode()) {
             encoded.push_back(value);
         }
 
@@ -88,7 +88,7 @@ TEST(Huffman_encode_decode, decoding_an_all_ones_stream_throws_HuffmanDecodeErro
         EXPECT_THROW(([&]
                 {
                     std::string decoded;
-                    for (char character: garbage | Huffman<4>::decode()) {
+                    for (char character: garbage | Huffman<4>{}.decode()) {
                         decoded += character;
                     }
                 }()), error::http::HuffmanDecodeError);

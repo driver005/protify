@@ -23,7 +23,7 @@ public:
      * @param val value to encode.
      */
     template<shared::ByteRangeWriter R>
-    static void write_big_endian(R&& range, UInt val)
+    void write_big_endian(R&& range, UInt val) const
     {
         constexpr std::size_t BYTES = sizeof(UInt);
         std::size_t index = 0UZ;
@@ -45,7 +45,7 @@ public:
      * @param val value to encode.
      */
     template<shared::ByteIteratorWriter Out>
-    static void write_big_endian(Out& out, UInt val)
+    void write_big_endian(Out& out, UInt val) const
     {
         constexpr std::size_t BYTES = sizeof(UInt);
         // Delegate the actual byte-packing to the range overload, aimed at a counted view of
@@ -63,7 +63,7 @@ public:
      * @throws std::runtime_error if `data` holds more than `sizeof(UInt)` bytes.
      */
     template<shared::ByteRangeReader R>
-    static UInt read_big_endian(R&& data)
+    UInt read_big_endian(R&& data) const
     {
         constexpr std::size_t BYTES = sizeof(UInt);
         // Guard clause — more bytes than UInt can hold means the caller messed up, bail loud.
@@ -87,7 +87,7 @@ public:
      * @return decoded value.
      */
     template<shared::ByteIteratorReader It>
-    UInt read_big_endian(It& itr)
+    UInt read_big_endian(It& itr) const
     {
         constexpr std::size_t BYTES = sizeof(UInt);
         return static_cast<UInt>(read_big_endian(itr, BYTES));
@@ -102,7 +102,7 @@ public:
      * @param val value to encode.
      */
     template<shared::ByteRangeWriter R>
-    static void write_varint(R&& range, UInt val)
+    void write_varint(R&& range, UInt val) const
     {
         // Pick the tightest 1/2/4/8-byte bucket for val.
         auto [prefix, length] = varint_encoding(val);
@@ -117,7 +117,7 @@ public:
      * @param val value to encode.
      */
     template<shared::ByteIteratorWriter Out>
-    static void write_varint(Out& out, UInt val)
+    void write_varint(Out& out, UInt val) const
     {
         // Same bucket math as the range overload.
         auto [prefix, length] = varint_encoding(val);
@@ -134,7 +134,7 @@ public:
      * @return decoded value and its encoded length; `{0, 0}` on empty input.
      */
     template<shared::ByteRangeReader R>
-    static std::pair<UInt, std::uint8_t> read_varint(R&& data)
+    std::pair<UInt, std::uint8_t> read_varint(R&& data) const
     {
         // Guard clause — empty input means bet, nothing to decode.
         if (std::ranges::empty(data)) {
@@ -173,7 +173,7 @@ public:
      * @return decoded value and its encoded length.
      */
     template<shared::ByteIteratorReader It>
-    static std::pair<UInt, std::uint8_t> read_varint(It itr, std::size_t count)
+    std::pair<UInt, std::uint8_t> read_varint(It itr, std::size_t count) const
     {
         // Decode via the range overload over a counted view.
         auto result = read_varint(std::views::counted(itr, count));
@@ -212,7 +212,7 @@ private:
      * @param length bucket width in bytes.
      */
     template<shared::ByteRangeWriter R>
-    static void write_varint_helper(R&& range, UInt val, std::uint8_t prefix, std::size_t length)
+    void write_varint_helper(R&& range, UInt val, std::uint8_t prefix, std::size_t length) const
     {
         // Write first byte with 2-bit prefix and the first chunk of data
         // (6 bits, 14 bits, 30 bits, or 62 bits usable)

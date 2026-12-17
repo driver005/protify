@@ -181,7 +181,7 @@ TEST(Settings_local_overrides_lifecycle, next_stream_id_bumps_by_2_and_stays_odd
 
 TEST(Settings_generate_ack, builds_a_bare_SETTINGS_ACK_frame_with_no_payload)
 {
-        auto ack = Settings::generate_ack();
+        auto ack = Settings{}.generate_ack();
 
         EXPECT_TRUE((ack.get_type() == types::FrameType::SETTINGS));
         EXPECT_TRUE((ack.get_flags() == types::Flags::ACK));

@@ -336,7 +336,7 @@ private:
                         "fd {} read error: {} ({})",
                         FILE_DESCRIPTOR,
                         status.get_error_code(),
-                        utils::ErrnoTranslator::describe_errno(status.get_error_code())
+                        utils::ErrnoTranslator{}.describe_errno(status.get_error_code())
                     );
                     m_telemetry.event(
                         "io.recv.read_error",
@@ -344,7 +344,7 @@ private:
                          {"error_code", std::to_string(status.get_error_code())},
                          {"error",
                           std::string{
-                              utils::ErrnoTranslator::describe_errno(status.get_error_code())
+                              utils::ErrnoTranslator{}.describe_errno(status.get_error_code())
                           }}}
                     );
                     // Guard releases the slot on the way out — no bytes landed.

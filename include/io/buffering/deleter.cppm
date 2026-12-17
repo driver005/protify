@@ -1,55 +1,14 @@
 export module io_buffering:deleter;
 
 import std;
+import :deleter_internal;
+import :deleter_concrete;
 
 export namespace io::buffering {
 
 class Deleter
 {
 public:
-    class Internal
-    {
-    public:
-        int m_ref_count{1};
-        /** @brief Runs the wrapped action; each concrete type plugs in its callable. */
-        virtual void destroy() noexcept = 0;
-        /** @brief Default ctor; the ref count starts at 1. */
-        virtual ~Internal() = default;
-
-        /** @brief Default ctor — ref count starts at 1 via the member initializer above. */
-        Internal() = default;
-        /** @brief Deleted; copying this base would slice. */
-        Internal(const Internal&) = delete;
-        /** @brief Deleted; same slicing reason as the copy ctor. */
-        Internal& operator=(const Internal&) = delete;
-        /** @brief Deleted; same slicing reason as the copy ctor. */
-        Internal(Internal&&) = delete;
-        /** @brief Deleted; same slicing reason as the copy ctor. */
-        Internal& operator=(Internal&&) = delete;
-    };
-
-    template<std::invocable Action>
-    class ConcreteInternal final : public Internal
-    {
-    public:
-        Action m_action;
-
-        /**
-         * @brief Wraps `action` by move; ref count starts at 1.
-         * @param action callable to wrap.
-         */
-        explicit ConcreteInternal(Action&& action) :
-            m_action(std::move(action))
-        {
-        }
-
-        /** @brief Invokes the wrapped action. */
-        void destroy() noexcept override
-        {
-            m_action();
-        }
-    };
-
     /** @brief Builds an empty deleter with no action. */
     Deleter() :
         m_internal{nullptr}
@@ -63,7 +22,7 @@ public:
      */
     template<std::invocable Action>
     explicit Deleter(Action&& action) :
-        m_internal(new ConcreteInternal<Action>(std::forward<Action>(action)))
+        m_internal(new DeleterConcreteInternal<Action>(std::forward<Action>(action)))
     {
     }
 
@@ -151,7 +110,7 @@ public:
     }
 
 private:
-    Internal* m_internal;
+    DeleterInternal* m_internal;
 };
 
 } // namespace io::buffering

@@ -1,0 +1,140 @@
+export module router:route_tree;
+
+import std;
+import :edge_kind;
+import :handler;
+import :middleware;
+import :route_input;
+import :flat_route;
+import :node;
+
+export namespace router {
+
+/**
+ * @brief Canonical, hierarchical view of every registered route.
+ * @note Duplicate (parent, segment) registrations merge into one node.
+ * @note flatten() emits children contiguously, so offsets are exact by construction.
+ */
+class RouteTree
+{
+public:
+    void build(std::span<const RouteInput> routes)
+    {
+        m_root = std::make_unique<RouteTreeNode>();
+        m_index = 0;
+        m_merged = 0;
+
+        // Router number 0 doubles as "root" for routes hanging straight off the base.
+        m_by_number.clear();
+        m_by_number[0] = m_root.get();
+
+        const Handler<8> empty_handlers{};
+        const Middleware<192> empty_middlewares{};
+
+        for (const auto& input: routes) {
+            RouteTreeNode* parent = m_root.get();
+            if (input.parent_router != 0) {
+                auto found = m_by_number.find(input.parent_router);
+                if (found != m_by_number.end()) {
+                    parent = found->second;
+                }
+                // An unknown parent is not fatal: keep the route reachable at the root
+                // rather than silently dropping it from the table.
+            }
+
+            auto [node, created] = parent->child(input.segment);
+            if (created) {
+                ++m_index;
+            } else {
+                ++m_merged;
+            }
+            node.merge(
+                input.handlers ? *input.handlers : empty_handlers,
+                input.middlewares ? *input.middlewares : empty_middlewares
+            );
+
+            if (input.router_number != 0) {
+                // A merged node can be referenced by several router numbers; map them all
+                // to the same canonical node so every child lands in one place.
+                m_by_number[input.router_number] = &node;
+            }
+        }
+    }
+
+    /**
+     * @brief Emits the flat route vector in breadth-first order.
+     * @note Each node's children sit right after it, so offsets need no inference.
+     * @return the flat route table, with the synthetic root first.
+     */
+    std::vector<FlatRoute> flatten() const
+    {
+        std::vector<FlatRoute> out;
+        if (!m_root) {
+            return out;
+        }
+
+        std::vector<RouteTreeNode*> order;
+        std::deque<RouteTreeNode*> pending;
+        for (const auto& [key, child]: m_root->children()) {
+            pending.push_back(child.get());
+        }
+        while (!pending.empty()) {
+            auto* node = pending.front();
+            pending.pop_front();
+            order.push_back(node);
+            for (const auto& [key, child]: node->children()) {
+                pending.push_back(child.get());
+            }
+        }
+
+        std::unordered_map<const RouteTreeNode*, std::size_t> indices;
+        indices.reserve(order.size());
+        // Flat index 0 is reserved for the root node; BFS nodes start at 1.
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            indices[order[i]] = i + 1;
+        }
+
+        out.reserve(order.size() + 1);
+        FlatRoute root_entry;
+        root_entry.kind = EdgeKind::PATH;
+        root_entry.children_offset = 1;
+        root_entry.children_length = m_root->children().size();
+        out.push_back(std::move(root_entry));
+
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            const RouteTreeNode& node = *order[i];
+            const std::size_t flat_index = i + 1;
+            FlatRoute entry;
+            entry.kind = node.kind();
+            entry.segment = node.segment();
+            entry.handlers = node.handlers();
+            entry.middlewares = node.middlewares();
+            const auto& children = node.children();
+            entry.children_length = children.size();
+            if (!children.empty()) {
+                // BFS guarantees the children are the next `children_length` entries.
+                entry.children_offset = indices.at(children.begin()->second.get()) - flat_index;
+            }
+            out.push_back(std::move(entry));
+        }
+        return out;
+    }
+
+    [[nodiscard]] std::size_t node_count() const noexcept
+    {
+        return m_index;
+    }
+
+    [[nodiscard]] std::size_t merged_count() const noexcept
+    {
+        return m_merged;
+    }
+
+private:
+    std::unique_ptr<RouteTreeNode> m_root{};
+    std::unordered_map<std::size_t, RouteTreeNode*> m_by_number{};
+    std::size_t m_index{0};
+    std::size_t m_merged{0};
+};
+
+} // namespace router

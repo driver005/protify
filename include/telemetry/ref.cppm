@@ -15,7 +15,7 @@ public:
 
     TelemetryRef(std::nullptr_t) noexcept {}
 
-    TelemetryRef(Telemetry& telemetry) noexcept :
+    TelemetryRef(const Telemetry& telemetry) noexcept :
         m_telemetry(&telemetry)
     {
     }
@@ -25,7 +25,7 @@ public:
         return m_telemetry != nullptr;
     }
 
-    [[nodiscard]] Telemetry* get() const noexcept
+    [[nodiscard]] const Telemetry* get() const noexcept
     {
         return m_telemetry;
     }
@@ -177,7 +177,7 @@ public:
     }
 
 private:
-    Telemetry* m_telemetry{nullptr};
+    const Telemetry* m_telemetry{nullptr};
 };
 
 } // namespace telemetry

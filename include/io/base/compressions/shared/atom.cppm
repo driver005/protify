@@ -45,7 +45,7 @@ public:
      */
     template<std::output_iterator<std::uint8_t> Out, typename PrefixType>
         requires CastableToUint8<PrefixType>
-    static void encode_int(UInt data, std::uint8_t prefix_size, PrefixType prefix_data, Out out)
+    void encode_int(UInt data, std::uint8_t prefix_size, PrefixType prefix_data, Out out) const
     {
         if (prefix_size < 1 || prefix_size > 8) {
             throw std::invalid_argument("prefix must be in range [1,8] (inclusive)");
@@ -106,8 +106,8 @@ public:
      * @throws error::http::IntegerDecodeError on truncated or overflowing input.
      */
     template<std::size_t PrefixOffset = 0>
-    static DecodeIntResult<UInt>
-    decode_int(std::span<const std::uint8_t> data, std::size_t& pos, std::uint8_t prefix_size)
+    DecodeIntResult<UInt>
+    decode_int(std::span<const std::uint8_t> data, std::size_t& pos, std::uint8_t prefix_size) const
     {
         if (prefix_size < 1 || prefix_size > 8) {
             throw std::invalid_argument{"prefix must be in range [1,8] (inclusive)"};
@@ -202,12 +202,12 @@ public:
      * @note Length is debug-asserted only; an oversized string wraps silently in release.
      */
     template<std::output_iterator<std::uint8_t> Out>
-    static void encode_string(
+    void encode_string(
         const huffman::Huffman<Width>* huffman,
         std::string_view str,
         Out out,
         std::uint8_t prefix_size = 7U
-    )
+    ) const
     {
         if (huffman) {
             std::vector<std::uint8_t> encoded;
@@ -222,14 +222,14 @@ public:
                                               return static_cast<std::byte>(character);
                                           }
                                       ) |
-                                      huffman::Huffman<Width>::encode()) {
+                                      huffman->encode()) {
                 encoded.push_back(static_cast<std::uint8_t>(value));
             }
 
             // TODO: wait for cpp26 and use std::narrowing_cast
             assert(encoded.size() <= std::numeric_limits<UInt>::max());
             // Write length then Huffman bytes directly into out.
-            encode_int<Out>(encoded.size(), prefix_size, PrefixHelper::HUFFMAN_ENABLED, out);
+            this->template encode_int<Out>(encoded.size(), prefix_size, PrefixHelper::HUFFMAN_ENABLED, out);
 
             for (std::uint8_t byte: encoded) {
                 *out++ = byte;
@@ -239,7 +239,7 @@ public:
             // the string's raw bytes, uncompressed.
             // TODO: wait for cpp26 and use std::narrowing_cast
             assert(str.size() <= std::numeric_limits<UInt>::max());
-            encode_int<Out>(str.size(), prefix_size, PrefixHelper::HUFFMAN_DISABLED, out);
+            this->template encode_int<Out>(str.size(), prefix_size, PrefixHelper::HUFFMAN_DISABLED, out);
 
             for (std::uint8_t ch: str) {
                 *out++ = ch;
@@ -256,11 +256,11 @@ public:
      * @throws error::http::TruncatedDataError if `pos` is already past the end.
      * @throws error::http::StringDecodeError if the length or body is out of bounds.
      */
-    static std::string decode_string(
+    std::string decode_string(
         const huffman::Huffman<Width>& huffman_coder,
         std::span<const std::uint8_t> data,
         std::size_t& pos
-    )
+    ) const
     {
         if (pos >= data.size()) {
             throw error::http::TruncatedDataError{};
@@ -285,7 +285,6 @@ public:
         pos += LENGTH.value();
 
         if (HUFFMAN_FLAG) {
-            static_cast<void>(huffman_coder); // instance not needed — decode() is static, see below
             std::string decoded;
             for (char character: body |
                                      std::views::transform(
@@ -294,7 +293,7 @@ public:
                                              return static_cast<std::byte>(byte_value);
                                          }
                                      ) |
-                                     huffman::Huffman<Width>::decode()) {
+                                     huffman_coder.decode()) {
                 decoded += character;
             }
             return decoded;

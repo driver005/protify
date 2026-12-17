@@ -1,0 +1,392 @@
+export module router:route_handler;
+
+import std;
+import interfaces;
+import telemetry;
+import :route_path;
+import :handler;
+import :handler_pool;
+import :middleware;
+import :consts;
+import :edge_kind;
+import :router_node;
+import :dispatch_route;
+
+export namespace router {
+
+template<
+    std::size_t RouterSize = 4'096,
+    std::size_t HandlerSize = 4'096,
+    std::size_t MiddlewareSize = 192>
+class RouteHandler
+{
+public:
+    /** @brief Sets up an empty, ready-to-populate route table. */
+    constexpr explicit RouteHandler(telemetry::TelemetryRef telemetry_service = {}) :
+        m_telemetry{telemetry_service}
+    {
+    }
+
+    /// @brief Defaulted move constructor; steals the table and pools, never copies.
+    constexpr RouteHandler(RouteHandler&&) noexcept = default;
+    /// @brief Defaulted move assignment; steals the table and pools, never copies.
+    constexpr RouteHandler& operator=(RouteHandler&&) noexcept = default;
+
+    /// @brief Deleted: route tables are built once and moved out, never duplicated.
+    RouteHandler(const RouteHandler&) = delete;
+    /// @brief Deleted: route tables are built once and moved out, never duplicated.
+    RouteHandler& operator=(const RouteHandler&) = delete;
+
+    /// @brief Defaulted destructor.
+    ~RouteHandler() = default;
+
+    /**
+     * @brief Walks the trie from the root and dispatches the handler for `method`.
+     * @param method the HTTP method of the incoming request.
+     * @param path the request path to match against the trie.
+     * @param req the request, forwarded to middleware and the eventual handler.
+     * @param res the response, forwarded to middleware and the eventual handler.
+     * @warning Global middleware runs first and can short-circuit the whole walk.
+     * @warning Per-node middleware runs before the method check, so it fires even on a 405.
+     * @throws std::runtime_error with `Route not found` when the path does not resolve.
+     * @throws std::runtime_error with `Wrong method for route` when the node lacks `method`.
+     */
+    constexpr void match(
+        interfaces::io::types::Method method,
+        std::string_view path,
+        interfaces::io::IRequest& req,
+        interfaces::io::IResponse& res,
+        const std::function<void()>& send
+    )
+    {
+        // Global middleware runs first, on every request, before the trie is even walked. Each
+        // gets a `next` that just flags "keep going"; a middleware continues by calling it and a
+        // rejecting one short-circuits by replying + `send` and NOT calling it. If any one
+        // doesn't continue, the whole trie walk + handler below is skipped and the response it
+        // already sent stands.
+        for (const auto& global_middleware: m_global_middleware) {
+            bool proceed = false;
+            global_middleware(
+                req,
+                res,
+                [&proceed](
+                    interfaces::io::IRequest&,
+                    interfaces::io::IResponse&,
+                    std::function<void()>
+                ) noexcept
+                {
+                    proceed = true;
+                },
+                send
+            );
+            if (!proceed) {
+                return;
+            }
+        }
+
+        // Query strings are not part of route matching.
+        const RoutePath route_path{path.substr(0, path.find('?'))};
+        auto segment_view = route_path.split();
+        const std::vector<std::string_view> segments{segment_view.begin(), segment_view.end()};
+        auto it = segments.begin();
+        auto end = segments.end();
+
+        {
+            // walk the trie from the root, one path segment at a time
+            RouterNode current =
+                m_table[0]; // FIXME(clang-tidy): unchecked operator[], consider .at()
+            std::size_t current_index = 0;
+
+            for (; it != end; ++it) {
+                auto node = current.find_child(*it, m_table, current_index);
+                // segment has no matching child anywhere in the trie — walk stops short,
+                // `it != end` below is what flags this as an incomplete match
+                if (!node) {
+                    break;
+                }
+                // every matched node along the way gets its middleware run, before we even
+                // know whether the full path resolves or whether the final method has a
+                // handler — that's intentional per the node's own contract, not a bug fix here
+                if (node->get_middleware_length() > 0) {
+                    m_middleware.execute(
+                        req,
+                        res,
+                        send,
+                        node->get_middleware_offset(),
+                        node->get_middleware_length()
+                    );
+                }
+                current = *node;
+            }
+
+            // path fully resolved to a node — now it's just a question of whether that node
+            // has a handler for this specific method
+            if (it == end) {
+                // Empty-path child (`web::resource("")` at a scope root) is built as a
+                // literal child with an empty label. When the request path ends at the
+                // parent scope, fall back to that child's handler.
+                if (current.get_handler_mask() == HANDLER_MASK &&
+                    current.get_children_length() > 0) {
+                    // get_data_offset() is relative to the node's own index (find_child
+                    // does `current_index += m_children_offset`), so add current_index.
+                    const std::size_t base = current_index + current.get_data_offset();
+                    for (std::size_t i = 0; i < current.get_children_length(); ++i) {
+                        auto& child = m_table[base + i];
+                        if (child.get_kind() == EdgeKind::PATH && child.get_literal().empty() &&
+                            child.get_handler_mask() != HANDLER_MASK) {
+                            current = child;
+                            break;
+                        }
+                    }
+                }
+                // HANDLER_MASK unchanged means no handlers were ever registered on this node
+                if (current.get_handler_mask() != HANDLER_MASK) {
+                    const auto HANDLER_FN = m_handler.find(
+                        current.get_handler_offset(),
+                        current.get_handler_mask(),
+                        method
+                    );
+                    // W — got a handler for this method, run it and we're done. Every dispatch
+                    // through here automatically runs inside a SERVER span — same "just works,
+                    // no per-route boilerplate" deal as OpenAPI metadata capture (ApiRoute/
+                    // ApiRouter), just at dispatch time instead of registration time. Propagates
+                    // an inbound `traceparent` header as the parent if present.
+                    if (HANDLER_FN) {
+                        auto method_str = interfaces::io::types::MethodCodec::to_string(method);
+                        // Own the path before running the handler — `path` is a string_view into
+                        // the request, and a handler that calls send() can close the http2 stream
+                        // and destroy the request synchronously (in-memory connector path), leaving
+                        // the post-handler telemetry below reading freed memory.
+                        const std::string path_owned{path};
+                        auto span_name = std::format("{} {}", method_str, path_owned);
+                        auto incoming =
+                            m_telemetry.parse_traceparent(req.find_header("traceparent"));
+                        auto span =
+                            incoming.has_value()
+                                ? m_telemetry.span(
+                                      span_name, interfaces::SpanKind::SERVER, *incoming
+                                  )
+                                : m_telemetry.span(span_name, interfaces::SpanKind::SERVER);
+                        // Same choke point as the span above — one change here covers every
+                        // dispatched request, mirroring src/worker_main.cc's poll_cycle metrics
+                        // (task.completed/task.duration_ms) so the server has its own metrics
+                        // signal instead of only ever coming from the worker.
+                        const auto start_time = std::chrono::steady_clock::now();
+                        const std::array<interfaces::Attribute, 2> metric_attrs{
+                            interfaces::Attribute{"method", method_str},
+                            interfaces::Attribute{"path", path_owned},
+                        };
+                        try {
+                            HANDLER_FN(req, res, send);
+                            span.set_status(interfaces::SpanStatus::OK, "");
+                            m_telemetry.counter("http.server.requests", 1.0, metric_attrs);
+                            m_telemetry.event(
+                                "router.request.completed",
+                                {{"method", std::string{method_str}},
+                                 {"path", std::string{path_owned}}}
+                            );
+                        } catch (const std::exception& e) {
+                            span.set_status(interfaces::SpanStatus::ERROR, e.what());
+                            const std::array<interfaces::Attribute, 3> error_attrs{
+                                interfaces::Attribute{"method", method_str},
+                                interfaces::Attribute{"path", path},
+                                interfaces::Attribute{"result", "error"},
+                            };
+                            m_telemetry.counter("http.server.requests", 1.0, error_attrs);
+                            const auto elapsed_ms =
+                                std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - start_time
+                                )
+                                    .count();
+                            m_telemetry.histogram(
+                                "http.server.request.duration_ms",
+                                elapsed_ms,
+                                metric_attrs
+                            );
+                            m_telemetry.event(
+                                "router.request.failed",
+                                {{"method", std::string{method_str}},
+                                 {"path", std::string{path_owned}},
+                                 {"error", e.what()}}
+                            );
+                            throw;
+                        }
+                        const auto elapsed_ms = std::chrono::duration<double, std::milli>(
+                                                    std::chrono::steady_clock::now() - start_time
+                        )
+                                                    .count();
+                        m_telemetry
+                            .histogram("http.server.request.duration_ms", elapsed_ms, metric_attrs);
+                        return;
+                    }
+                    // node exists but nothing registered for this method — 405-style L
+                    m_telemetry.event(
+                        "router.request.method_not_allowed",
+                        {{"path", std::string{path}},
+                         {"method",
+                          std::string{interfaces::io::types::MethodCodec::to_string(method)}}}
+                    );
+                    throw std::runtime_error(
+                        std::format("Wrong method for route: {}", std::to_underlying(method))
+                    );
+                }
+            }
+        }
+
+        // either the segment walk broke early or the node had no handlers at all — 404
+        m_telemetry.event("router.request.not_found", {{"path", std::string{path}}});
+        throw std::runtime_error("Route not found");
+    }
+
+    /**
+     * @brief Walks the compiled table and lists every dispatchable (method, path) pair.
+     * @note Sees every segment, unlike the OpenAPI registry, so it is authoritative.
+     */
+    std::vector<DispatchRoute> enumerate_routes()
+    {
+        std::vector<DispatchRoute> result;
+        if (m_table_index == 0) {
+            return result;
+        }
+
+        auto walk = [&](auto&& self, std::size_t index, const std::string& prefix) -> void
+        {
+            if (index >= m_table_index) {
+                return;
+            }
+            auto& node = m_table[index];
+            std::string path = prefix;
+
+            if (node.get_kind() == EdgeKind::WILD) {
+                return; // wildcard is a fallback, not a registered route
+            }
+            if (node.get_kind() == EdgeKind::PATH) {
+                if (!node.get_literal().empty()) {
+                    path += '/';
+                    path += node.get_literal();
+                }
+            } else {
+                path += "/{param}";
+            }
+            if (node.get_handler_mask() != HANDLER_MASK) {
+                for (std::size_t method = 0; method < 8; ++method) {
+                    if (node.get_handler_mask()[method] != 0xFF'FF) {
+                        result.push_back({
+                            static_cast<interfaces::io::types::Method>(method),
+                            path.empty() ? "/" : path,
+                        });
+                    }
+                }
+            }
+
+            const std::size_t base = index + node.get_data_offset();
+            for (std::size_t i = 0; i < node.get_children_length(); ++i) {
+                if (base + i < m_table_index) {
+                    self(self, base + i, path);
+                }
+            }
+        };
+
+        // index 0 is the synthetic root added by RouteTree::flatten()
+        auto& root = m_table[0];
+        const std::size_t base = root.get_data_offset();
+        for (std::size_t i = 0; i < root.get_children_length(); ++i) {
+            if (base + i < m_table_index) {
+                walk(walk, base + i, "");
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @brief Appends one node, copying its handlers and middlewares into the shared pools.
+     * @param kind the edge kind for the new node.
+     * @param path the literal path segment, meaningful only for `Path` nodes.
+     * @param children_offset offset to this node's children in the table.
+     * @param handler the handler table copied into the shared handler pool.
+     * @param middleware the middleware chain copied into the shared middleware pool.
+     * @param children_size how many children this node has.
+     * @note Takes `const Handler<8>&` regardless of this class's `HandlerSize` parameter.
+     */
+    // Not noexcept: the body calls std::println (formatting/IO may throw). Its only caller,
+    // RouteBuilder::build() in builder.cppm, isn't noexcept either (and itself calls
+    // std::println too), so dropping noexcept here doesn't tighten any contract.
+    constexpr void add_route(
+        EdgeKind kind,
+        std::string_view path,
+        std::size_t children_offset,
+        const Handler<8>& handler,
+        const Middleware<MiddlewareSize>& middleware,
+        std::size_t children_size
+    )
+    {
+        // stamp out the node up front — offsets into the shared pools are wherever the pools'
+        // current size already sits, since we're about to append right after this
+        RouterNode node{
+            kind,
+            path,
+            static_cast<std::uint16_t>(children_offset),
+            children_size,
+            m_middleware.get_size(),
+            middleware.get_size(),
+            m_handler.get_size(),
+            handler.get_mask(),
+        };
+
+        m_telemetry.debug(
+            "core/router",
+            "adding route: {}, kind: {}, children offset: {}, children size: {}, "
+            "middleware offset: {}, "
+            "middleware size: {}, handler offset: {}, handler mask[GET]: {:04X}",
+            path,
+            std::to_underlying(kind),
+            node.get_data_offset(),
+            node.get_children_length(),
+            node.get_middleware_offset(),
+            node.get_middleware_length(),
+            node.get_handler_offset(),
+            node.get_handler_mask()[0]
+        );
+
+        // copy this node's middleware entries into the shared pool, in order
+        for (std::uint8_t i = 0; i < middleware.get_size(); ++i) {
+            m_middleware.add_middleware(
+                middleware.get_middlewares()[i]
+            ); // FIXME(clang-tidy): unchecked operator[],
+               // consider .at(); non-constant array index
+        }
+
+        // same deal for handlers — copy into the shared handler pool
+        for (std::uint8_t i = 0; i < handler.get_size(); ++i) {
+            m_handler.add_handler(
+                handler.get_handler()[i]
+            ); // FIXME(clang-tidy): unchecked operator[], consider
+               // .at(); non-constant array index
+        }
+
+        // finally, drop the node itself into the flat table
+        m_table[m_table_index++] = node; // FIXME(clang-tidy): unchecked operator[], consider .at();
+                                         // non-constant array index
+    }
+
+    /**
+     * @brief Appends a middleware that runs before every trie walk, on every request.
+     * @param middleware the global middleware to append.
+     */
+    constexpr void add_global_middleware(interfaces::MiddlewareFn middleware)
+    {
+        m_global_middleware.add_middleware(middleware);
+    }
+
+private:
+    telemetry::TelemetryRef m_telemetry;
+    std::array<RouterNode, RouterSize> m_table{};
+    HandlerPool<HandlerSize> m_handler{};
+    Middleware<MiddlewareSize> m_middleware{};
+    // Runs on every request before the trie walk — separate from m_middleware, which is the
+    // per-node offset pool the routes carve slices out of.
+    Middleware<MiddlewareSize> m_global_middleware{};
+    std::size_t m_table_index{0};
+};
+
+} // namespace router

@@ -10,47 +10,19 @@ import :types;
 // HKDF, AEAD, and header protection internally via OSSL_QUIC_server_method().
 // Only random byte generation and CID construction remain here.
 
+export import :crypto_error;
 namespace quic::crypto {
 
-export class CryptoError : public std::runtime_error
+export class Crypto
 {
 public:
-    /**
-     * @brief Builds the message from `ctx` plus the top OpenSSL error; call it right after.
-     * @param ctx short label for the failed operation (e.g. "RAND_bytes").
-     */
-    explicit CryptoError(std::string_view ctx) :
-        std::runtime_error(std::string(ctx) + ": " + ssl_error())
-    {
-    }
-
-private:
-    /**
-     * @brief Pops the newest error off OpenSSL's thread-local queue and renders it.
-     * @return the formatted OpenSSL error string.
-     */
-    static std::string ssl_error()
-    {
-        // Pop the top error off OpenSSL's queue and render it into a fixed buffer.
-        char buf[256];
-        ERR_error_string_n(
-            ERR_get_error(),
-            buf,
-            sizeof(buf)
-        );          // FIXME(clang-tidy): array-to-pointer decay
-        return buf; // FIXME(clang-tidy): array-to-pointer decay
-    }
-};
-
-export struct Crypto
-{
-    static void random_bytes(std::span<std::byte> out);
+    void random_bytes(std::span<std::byte> out) const;
     template<std::size_t Len = CID_DEFAULT_LEN>
-    static ConnectionId generate_cid();
-    static ConnectionId generate_cid(std::size_t len);
+    [[nodiscard]] ConnectionId generate_cid() const;
+    [[nodiscard]] ConnectionId generate_cid(std::size_t len) const;
 };
 
-void Crypto::random_bytes(std::span<std::byte> out)
+void Crypto::random_bytes(std::span<std::byte> out) const
 {
     // RAND_bytes returns 1 on success — anything else means the CSPRNG came up short, no cap,
     // straight throw instead of handing back weak/partial randomness.
@@ -65,7 +37,7 @@ void Crypto::random_bytes(std::span<std::byte> out)
 }
 
 template<std::size_t Len>
-ConnectionId Crypto::generate_cid()
+ConnectionId Crypto::generate_cid() const
 {
     static_assert(Len <= CID_MAX_LEN);
     // Stamp the length up front, then fill the CID's own storage with fresh random bytes.
@@ -75,7 +47,7 @@ ConnectionId Crypto::generate_cid()
     return cid;
 }
 
-ConnectionId Crypto::generate_cid(std::size_t len)
+ConnectionId Crypto::generate_cid(std::size_t len) const
 {
     assert(len <= CID_MAX_LEN);
     // Runtime-length sibling of the template above — same motion, just `len` isn't known

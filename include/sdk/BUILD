@@ -7,6 +7,12 @@ congelado_module_library(
     primary_interface = "sdk.cppm",
     partitions = [
         "types.cppm",
+        "aliases.cppm",
+        "status_info.cppm",
+        "response_data.cppm",
+        "response_callback.cppm",
+        "server_options.cppm",
+        "client_options.cppm",
         "request.cppm",
         "response.cppm",
         "route_builder.cppm",

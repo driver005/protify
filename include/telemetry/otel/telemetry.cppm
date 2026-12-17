@@ -25,7 +25,7 @@ public:
         return m_registry;
     }
 
-    void write_message(interfaces::LogLevel level, std::string_view message) noexcept
+    void write_message(interfaces::LogLevel level, std::string_view message) const noexcept
     {
         try {
             const auto& loggers = m_registry.loggers();
@@ -52,7 +52,11 @@ public:
 
     template<typename... Args>
         requires(std::formattable<Args, char> && ...)
-    void log(interfaces::LogLevel level, std::format_string<Args...> fmt, Args&&... args) noexcept
+    void log(
+        interfaces::LogLevel level,
+        std::format_string<Args...> fmt,
+        Args&&... args
+    ) const noexcept
     {
         try {
             write_message(level, std::format(fmt, std::forward<Args>(args)...));
@@ -63,42 +67,62 @@ public:
 
     template<typename... Args>
         requires(std::formattable<Args, char> && ...)
-    void info(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
+    void info(std::string_view name, std::format_string<Args...> fmt, Args&&... args) const noexcept
     {
         named_log(interfaces::LogLevel::INFO, name, fmt, std::forward<Args>(args)...);
     }
 
     template<typename... Args>
         requires(std::formattable<Args, char> && ...)
-    void debug(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
+    void debug(
+        std::string_view name,
+        std::format_string<Args...> fmt,
+        Args&&... args
+    ) const noexcept
     {
         named_log(interfaces::LogLevel::DEBUG, name, fmt, std::forward<Args>(args)...);
     }
 
     template<typename... Args>
         requires(std::formattable<Args, char> && ...)
-    void important(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
+    void important(
+        std::string_view name,
+        std::format_string<Args...> fmt,
+        Args&&... args
+    ) const noexcept
     {
         named_log(interfaces::LogLevel::IMPORTANT, name, fmt, std::forward<Args>(args)...);
     }
 
     template<typename... Args>
         requires(std::formattable<Args, char> && ...)
-    void warning(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
+    void warning(
+        std::string_view name,
+        std::format_string<Args...> fmt,
+        Args&&... args
+    ) const noexcept
     {
         named_log(interfaces::LogLevel::WARNING, name, fmt, std::forward<Args>(args)...);
     }
 
     template<typename... Args>
         requires(std::formattable<Args, char> && ...)
-    void error(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
+    void error(
+        std::string_view name,
+        std::format_string<Args...> fmt,
+        Args&&... args
+    ) const noexcept
     {
         named_log(interfaces::LogLevel::ERROR, name, fmt, std::forward<Args>(args)...);
     }
 
     template<typename... Args>
         requires(std::formattable<Args, char> && ...)
-    void fatal(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
+    void fatal(
+        std::string_view name,
+        std::format_string<Args...> fmt,
+        Args&&... args
+    ) const noexcept
     {
         named_log(interfaces::LogLevel::FATAL, name, fmt, std::forward<Args>(args)...);
     }
@@ -107,7 +131,7 @@ public:
         std::string_view name,
         interfaces::SpanKind kind = interfaces::SpanKind::INTERNAL,
         std::span<const interfaces::Attribute> attrs = {}
-    )
+    ) const
     {
         auto built = build_new_span(name, kind, m_span_stack.current(), attrs);
         m_span_stack.push(built.ctx);
@@ -119,7 +143,7 @@ public:
         interfaces::SpanKind kind,
         const interfaces::SpanContext& parent,
         std::span<const interfaces::Attribute> attrs = {}
-    )
+    ) const
     {
         auto built = build_new_span(name, kind, parent, attrs);
         m_span_stack.push(built.ctx);
@@ -160,7 +184,7 @@ public:
     void event(
         std::string_view event_name,
         std::unordered_map<std::string, std::string> payload = {}
-    ) noexcept
+    ) const noexcept
     {
         try {
             std::vector<interfaces::Attribute> attrs;
@@ -191,7 +215,7 @@ public:
         std::string_view name,
         double value,
         std::span<const interfaces::Attribute> attrs = {}
-    ) noexcept
+    ) const noexcept
     {
         add_counter(name, value, attrs);
     }
@@ -200,7 +224,7 @@ public:
         std::string_view name,
         double value,
         std::span<const interfaces::Attribute> attrs = {}
-    ) noexcept
+    ) const noexcept
     {
         record_histogram(name, value, attrs);
     }
@@ -212,7 +236,7 @@ private:
         std::string_view name,
         std::format_string<Args...> fmt,
         Args&&... args
-    ) noexcept
+    ) const noexcept
     {
         try {
             log(level, "|{}| {}", name, std::format(fmt, std::forward<Args>(args)...));
@@ -226,7 +250,7 @@ private:
         interfaces::SpanKind kind,
         const std::optional<interfaces::SpanContext>& parent,
         std::span<const interfaces::Attribute> attrs
-    )
+    ) const
     {
         interfaces::SpanContext ctx;
         if (parent.has_value()) {
@@ -255,7 +279,7 @@ private:
         std::string_view name,
         double value,
         std::span<const interfaces::Attribute> attrs = {}
-    ) noexcept
+    ) const noexcept
     {
         try {
             const auto& providers = m_registry.meter_providers();
@@ -283,7 +307,7 @@ private:
         std::string_view name,
         double value,
         std::span<const interfaces::Attribute> attrs = {}
-    ) noexcept
+    ) const noexcept
     {
         try {
             const auto& providers = m_registry.meter_providers();
@@ -359,10 +383,10 @@ private:
     }
 
     Registry m_registry;
-    SpanStack m_span_stack;
-    IdGenerator m_ids;
-    CounterCache m_counters;
-    HistogramCache m_histograms;
+    mutable SpanStack m_span_stack;
+    mutable IdGenerator m_ids;
+    mutable CounterCache m_counters;
+    mutable HistogramCache m_histograms;
 };
 
 } // namespace telemetry

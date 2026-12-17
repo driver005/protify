@@ -19,7 +19,7 @@ TEST(TlsContext, from_files_throws_when_the_cert_key_can_t_be_loaded)
         EXPECT_THROW(([]
                 {
                     [[maybe_unused]] auto ctx =
-                        TlsContext::from_files("/nonexistent/cert.pem", "/nonexistent/key.pem");
+                        TlsContext{"/nonexistent/cert.pem", "/nonexistent/key.pem"};
                 }()), std::runtime_error);
     
 }

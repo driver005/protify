@@ -28,489 +28,29 @@ module;
 
 #endif
 
-export module io_base_engine:sonic;
+export module io_base_engine:sonic_socket;
 
 import std;
 import error;
 import telemetry;
 import io_base_leverage;
 import shared;
-export import :sonic_consts;
-
+import :sonic_consts;
 #ifdef _WIN32
-export import :sonic_win32;
+import :sonic_win32;
 #else
-export import :sonic_posix;
+import :sonic_posix;
 #endif
-
-class SSLAutoInitializer
-{
-public:
-    /**
-     * @brief Initializes OpenSSL once, before `main()` runs.
-     * @throws std::runtime_error if either init call fails.
-     * @warning A throw here happens during static init; there is no recovery path.
-     */
-    // noexcept: every throwing path below is caught internally and turned into an explicit,
-    // logged std::terminate() (see the try/catch), so this constructor genuinely cannot let an
-    // exception escape — which is what let AUTO_INIT below drop its
-    // bugprone-throwing-static-initialization finding without any behavior change.
-    SSLAutoInitializer() noexcept
-    {
-        // Everything below used to let a std::runtime_error escape straight out of static
-        // initialization (before main() even runs), which is what
-        // bugprone-throwing-static-initialization flags — an exception there can't be caught by
-        // anything, it just hits the default terminate handler. Wrapped in try/catch so the
-        // failure path is an explicit, logged std::terminate() instead of an implicit one; the
-        // "program's toast either way" outcome documented above is unchanged.
-        try {
-            // Load the SSL string tables first, then the crypto side (ciphers, digests, config) —
-            // both need to succeed before anything downstream can touch OpenSSL safely.
-            int ssl_init = OPENSSL_init_ssl(
-                OPENSSL_INIT_LOAD_SSL_STRINGS | OPENSSL_INIT_LOAD_CRYPTO_STRINGS,
-                nullptr
-            );
-
-            int crypto_init = OPENSSL_init_crypto(
-                OPENSSL_INIT_LOAD_CONFIG | OPENSSL_INIT_ADD_ALL_CIPHERS |
-                    OPENSSL_INIT_ADD_ALL_DIGESTS,
-                nullptr
-            );
-
-            // Either init call returning 0 means OpenSSL never came up — nothing to do but bail.
-            if (ssl_init == 0 || crypto_init == 0) {
-                throw std::runtime_error(
-                    "Failed to initialize OpenSSL libraries (Fatal - plesae check "
-                    "online or create a new issue)"
-                );
-                ERR_print_errors_fp(stderr);
-            }
-            std::println("OpenSSL libraries initialized successfully (DevInfo)");
-        } catch (const std::exception& caught_error) {
-            // The diagnostic print itself could in theory throw (format/allocation failure);
-            // swallow that too so this constructor can never let anything past std::terminate()
-            // below — this catch block already means the whole program is toast either way, per
-            // the class-level @warning above.
-            try {
-                std::println(
-                    stderr,
-                    "Fatal: OpenSSL static initialization failed: {}",
-                    caught_error.what()
-                );
-            } catch (...) { // NOLINT(bugprone-empty-catch) — best-effort diagnostic only,
-                            // std::terminate() below fires unconditionally either way
-                // Best-effort diagnostic only — terminate() below fires regardless.
-            }
-            std::terminate();
-        }
-    }
-};
-
-static const SSLAutoInitializer AUTO_INIT;
+import :sonic_ssl_initializer;
+import :sonic_ssl_callback;
+import :sonic_protocol;
+import :sonic_wait_mode;
+import :sonic_address_info;
+import :sonic_event;
+import :sonic_endpoint;
+import :sonic_socket_status;
 
 export namespace io::base::socket {
-
-enum class Protocol : std::uint8_t
-{
-    TCP = 0,
-    UDP = 1,
-    TLS = 2,
-    QUIC = 3
-};
-enum class WaitMode : std::uint8_t
-{
-    AS_SOON_AS_ARRIVED,
-    WAIT_FOR_WHOLE_MESSAGE
-};
-
-struct WaitModeInfo
-{
-    [[nodiscard]] static constexpr bool is_waiting(WaitMode mode) noexcept
-    {
-        return mode == WaitMode::WAIT_FOR_WHOLE_MESSAGE;
-    }
-};
-
-class AddressInfo
-{
-public:
-    /** @brief Zero-value address storage. */
-    AddressInfo() :
-        m_adrinf{}
-    {
-    }
-
-    /**
-     * @brief Stores address bytes and their length together.
-     * @param adrinf raw storage to copy in.
-     * @param sock_size actual length within `adrinf`.
-     */
-    void set(const sockaddr_storage& adrinf, socklen_t& sock_size)
-    {
-        m_adrinf = adrinf;
-        m_sock_size = sock_size;
-    }
-
-    /**
-     * @brief Stores only the address bytes.
-     * @param adrinf raw storage to copy in.
-     */
-    void set_data(const sockaddr_storage& adrinf)
-    {
-        m_adrinf = adrinf;
-    }
-
-    /**
-     * @brief Stores only the address length.
-     * @param sock_size new length.
-     */
-    void set_size(const socklen_t& sock_size)
-    {
-        m_sock_size = sock_size;
-    }
-
-    /** @brief Returns the raw address bytes. */
-    [[nodiscard]] const sockaddr_storage& get_data() const noexcept
-    {
-        return m_adrinf;
-    }
-
-    /** @brief Returns mutable address storage. */
-    sockaddr_storage& get_data() noexcept
-    {
-        return m_adrinf;
-    }
-
-    /** @brief Returns the stored address length. */
-    [[nodiscard]] const socklen_t& get_size() const noexcept
-    {
-        return m_sock_size;
-    }
-
-    /** @brief Returns mutable address length. */
-    socklen_t& get_size() noexcept
-    {
-        return m_sock_size;
-    }
-
-private:
-    sockaddr_storage m_adrinf;
-    socklen_t m_sock_size{0};
-};
-
-enum class Event : std::uint8_t
-{
-    READ = 0x1,
-    WRITE = 0x2,
-    EXCEPT = 0x4
-};
-
-class Endpoint
-{
-public:
-    /** @brief Builds an empty endpoint, port 0. */
-    Endpoint(telemetry::TelemetryRef telemetry = {}) :
-        m_port{0},
-        m_telemetry{telemetry}
-    {
-    }
-
-    /**
-     * @brief Builds from an already-split address and port.
-     * @param address host or IP portion.
-     * @param port port number.
-     */
-    Endpoint(
-        std::string_view address,
-        std::uint16_t port,
-        telemetry::TelemetryRef telemetry = {}
-    ) :
-        m_address{address},
-        m_port{port},
-        m_telemetry{telemetry}
-    {
-    }
-
-    /**
-     * @brief Parses `"host:port"`, splitting on the last colon.
-     * @param address combined address string.
-     * @warning Bad input terminates the process; bracketed IPv6 is unsupported.
-     */
-    Endpoint(std::string_view address, telemetry::TelemetryRef telemetry = {}) :
-        m_telemetry{telemetry}
-    {
-        // Split on the last ':' — no colon at all, or a colon with nothing after it, both
-        // mean there's no usable port here.
-        const auto SEPARATOR = address.find_last_of(':');
-
-        if (SEPARATOR == std::string_view::npos) {
-            m_telemetry.event("socket.endpoint.invalid_address");
-            m_telemetry.fatal("SocketLib", "invalid address");
-        }
-        if (SEPARATOR == address.size() - 1) {
-            m_telemetry.event("socket.endpoint.missing_port");
-            m_telemetry.fatal("SocketLib", "missing port");
-        }
-
-        m_address = address.substr(0, SEPARATOR);
-
-        // Parse the tail as a numeric port — from_chars over ::stoi so we don't have to deal
-        // with exceptions for a plain "is this actually a number" check.
-        std::string_view port_view = address.substr(SEPARATOR + 1);
-        std::uint16_t parsed_port = 0;
-
-        auto [ptr, ec] =
-            std::from_chars(port_view.data(), port_view.data() + port_view.size(), parsed_port);
-
-        // Bad port string, out-of-range value, or anything else from_chars didn't like — all
-        // fatal, no partial/best-effort port here.
-        if (ec != std::errc{}) {
-            if (ec == std::errc::invalid_argument) {
-                m_telemetry.event("socket.endpoint.invalid_port_format");
-                m_telemetry.fatal("SocketLib", "Invalid port format");
-            } else if (ec == std::errc::result_out_of_range) {
-                m_telemetry.event("socket.endpoint.port_too_large");
-                m_telemetry.fatal("SocketLib", "port too large");
-            }
-
-            m_telemetry.event("socket.endpoint.port_parse_failed");
-            m_telemetry.fatal("SocketLib", "Failed to parse port number");
-        }
-
-        m_port = parsed_port;
-    }
-
-    /**
-     * @brief Decodes a raw platform sockaddr.
-     * @param address caller-owned sockaddr, read during the call.
-     * @warning Null or unsupported family terminates the process.
-     */
-    Endpoint(const SOCKADDR* address, telemetry::TelemetryRef telemetry = {}) :
-        m_telemetry{telemetry}
-    {
-        // Nothing to decode from a null pointer, straight fatal.
-        if (address == nullptr) {
-            m_telemetry.event("socket.endpoint.null_address");
-            m_telemetry.fatal("SocketLib", "Null address passed to Endpoint");
-            return;
-        }
-
-        // Decode the raw bytes per address family — IPv4 and IPv6 need different struct
-        // layouts and different string-conversion calls (inet_ntoa vs inet_ntop).
-        switch (address->sa_family) {
-            case AF_INET:
-                {
-                    const auto* addr = reinterpret_cast<const SOCKADDR_IN*>(address);
-                    m_address = inet_ntoa(
-                        addr->sin_addr
-                    ); // NOLINT(concurrency-mt-unsafe) — inet_ntoa uses a static buffer; switching
-                       // to inet_ntop would change behavior/API and isn't a mechanical fix
-                    m_port = ntohs(addr->sin_port);
-                    break;
-                }
-            case AF_INET6:
-                {
-                    const auto* addr = reinterpret_cast<const sockaddr_in6*>(address);
-                    char buf[INET6_ADDRSTRLEN];
-                    m_address = inet_ntop(
-                        AF_INET6,
-                        &addr->sin6_addr,
-                        buf,
-                        sizeof(buf)
-                    ); // FIXME(clang-tidy): array-to-pointer decay
-                    m_port = ntohs(addr->sin6_port);
-                    break;
-                }
-            default:
-                {
-                    m_telemetry.event("socket.endpoint.unsupported_family");
-                    m_telemetry.fatal("SocketLib", "Unsupported address family");
-                }
-        }
-
-        // Belt and suspenders — if the family-specific conversion above somehow left the
-        // address empty, don't hand back a half-built Endpoint.
-        if (m_address.empty()) {
-            m_telemetry.event("socket.endpoint.address_conversion_failed");
-            m_telemetry.fatal("SocketLib", "Failed to convert address to string");
-        }
-    }
-
-    /**
-     * @brief Formats back to `"host:port"`.
-     * @return the string, or a placeholder when formatting throws.
-     */
-    [[nodiscard]] std::string to_string() const noexcept
-    {
-        try {
-            return std::format("{}:{}", m_address, m_port);
-        } catch (const std::exception& e) {
-            // Avoid another std::format() call here — it's what just failed, so build the
-            // fallback with plain concatenation instead.
-            return std::string{"<endpoint format failed: "} + e.what() + ">";
-        }
-    }
-
-    /** @brief Returns the host portion. */
-    [[nodiscard]] const std::string& get_address() const noexcept
-    {
-        return m_address;
-    }
-
-    /** @brief Returns the port. */
-    [[nodiscard]] const std::uint16_t& get_port() const noexcept
-    {
-        return m_port;
-    }
-
-private:
-    std::string m_address;
-    std::uint16_t m_port;
-    telemetry::TelemetryRef m_telemetry;
-};
-
-enum class VALUES : std::int8_t
-{
-    ERRORED = 0x0,
-    VALID = 0x1,
-    CLEANLY_DISCONNECTED = 0x2,
-    NON_BLOCKING_WOULD_HAVE_BLOCKED = 0x3,
-    TIMED_OUT = 0x4
-};
-
-class SocketStatus
-{
-public:
-    /** @brief Defaults to ERRORED, not a valid-looking zero state. */
-    SocketStatus() :
-        m_value(VALUES::ERRORED)
-    {
-    }
-
-    /**
-     * @brief Collapses success to VALID or ERRORED.
-     * @param is_valid true maps to VALID.
-     */
-    SocketStatus(bool is_valid) :
-        m_value(is_valid ? VALUES::VALID : VALUES::ERRORED)
-    {
-    }
-
-    /**
-     * @brief Wraps an exact status value.
-     * @param value status to wrap.
-     */
-    SocketStatus(VALUES value) :
-        m_value(value)
-    {
-    }
-
-    /**
-     * @brief Wraps a status plus the real OS or SSL error code.
-     * @param value status tag.
-     * @param error_code errno or SSL code, 0 if unknown.
-     */
-    SocketStatus(VALUES value, int error_code) :
-        m_value(value),
-        m_error_code(error_code)
-    {
-    }
-
-    /** @brief Trivial value type; the destructor is all it needs. */
-    ~SocketStatus() = default;
-
-    /** @brief Trivially copyable; just a tag plus an int. */
-    SocketStatus(const SocketStatus&) = default;
-    /** @brief Trivially movable; same as the copy ctor. */
-    SocketStatus(SocketStatus&&) = default;
-    /** @brief Trivially copy-assignable. */
-    SocketStatus& operator=(const SocketStatus&) = default;
-    /** @brief Trivially move-assignable. */
-    SocketStatus& operator=(SocketStatus&&) = default;
-
-    /**
-     * @brief Truthy for positive status values.
-     * @return true only for positive states such as VALID.
-     */
-    operator bool() const noexcept
-    {
-        return std::to_underlying(m_value) > 0;
-    }
-
-    /** @brief Returns the raw status code. */
-    [[nodiscard]] std::int8_t get_value() const noexcept
-    {
-        return std::to_underlying(m_value);
-    }
-
-    /**
-     * @brief Compares against an exact `VALUES`.
-     * @param val status to compare against.
-     * @return true on an exact match.
-     */
-    bool operator==(VALUES val) const noexcept
-    {
-        return m_value == val;
-    }
-
-    /** @brief Reports exact success. */
-    [[nodiscard]] bool is_valid() const noexcept
-    {
-        return m_value == VALUES::VALID;
-    }
-
-    /** @brief Reports a hard failure. */
-    [[nodiscard]] bool is_errored() const noexcept
-    {
-        return m_value == VALUES::ERRORED;
-    }
-
-    /** @brief Reports a graceful peer disconnect. */
-    [[nodiscard]] bool is_cleanly_disconnected() const noexcept
-    {
-        return m_value == VALUES::CLEANLY_DISCONNECTED;
-    }
-
-    /**
-     * @brief Reports a would-block result.
-     * @return true when retry or re-arm is needed.
-     */
-    [[nodiscard]] bool would_have_blocked() const noexcept
-    {
-        return m_value == VALUES::NON_BLOCKING_WOULD_HAVE_BLOCKED;
-    }
-
-    /** @brief Reports a timeout. */
-    [[nodiscard]] bool is_timed_out() const noexcept
-    {
-        return m_value == VALUES::TIMED_OUT;
-    }
-
-    /** @brief Returns the wrapped status enum. */
-    [[nodiscard]] const VALUES& get_status() const noexcept
-    {
-        return m_value;
-    }
-
-    /** @brief Returns a mutable status enum. */
-    VALUES& get_status() noexcept
-    {
-        return m_value;
-    }
-
-    /**
-     * @brief Returns the OS or SSL error code behind the status.
-     * @return the code, or 0 when none was attached.
-     */
-    [[nodiscard]] int get_error_code() const noexcept
-    {
-        return m_error_code;
-    }
-
-private:
-    VALUES m_value;
-    int m_error_code{0};
-};
 
 template<Protocol Protocol, bool RootSocket = false>
 class Socket
@@ -759,7 +299,7 @@ public:
         other.m_address_info_result = nullptr;
         other.m_socket_address_info = nullptr;
         if (m_ssl_ctx != nullptr) {
-            SSL_CTX_set_ex_data(m_ssl_ctx, ssl_telemetry_ex_data_index(), &m_telemetry);
+            SSL_CTX_set_ex_data(m_ssl_ctx, SslTelemetryCallback{}.ex_data_index(), &m_telemetry);
         }
     }
 
@@ -800,7 +340,7 @@ public:
             other.m_socket_address_info = nullptr;
             other.m_leverager = std::nullopt;
             if (m_ssl_ctx != nullptr) {
-                SSL_CTX_set_ex_data(m_ssl_ctx, ssl_telemetry_ex_data_index(), &m_telemetry);
+                SSL_CTX_set_ex_data(m_ssl_ctx, SslTelemetryCallback{}.ex_data_index(), &m_telemetry);
             }
         }
         return *this;
@@ -3113,7 +2653,7 @@ public:
     }
 
     /** @brief Returns the compile-time protocol. */
-    static enum Protocol get_protocol() noexcept
+    [[nodiscard]] constexpr enum Protocol get_protocol() const noexcept
     {
         return Protocol;
     }
@@ -3156,53 +2696,9 @@ public:
     }
 
 private:
-    static int ssl_telemetry_ex_data_index()
-    {
-        static const int INDEX =
-            SSL_CTX_get_ex_new_index(0, nullptr, nullptr, nullptr, nullptr);
-        return INDEX;
-    }
-
-    static void ssl_info_callback(const SSL* ssl, int where, int ret)
-    {
-        if ((where & SSL_CB_ALERT) == 0) {
-            return;
-        }
-
-        SSL_CTX* ctx = SSL_get_SSL_CTX(ssl);
-        auto* telemetry_ref = ctx != nullptr
-            ? static_cast<telemetry::TelemetryRef*>(
-                  SSL_CTX_get_ex_data(ctx, ssl_telemetry_ex_data_index())
-              )
-            : nullptr;
-        telemetry::TelemetryRef telemetry;
-        if (telemetry_ref != nullptr) {
-            telemetry = *telemetry_ref;
-        }
-
-        const char* type = (where & SSL_CB_READ) ? "read" : "write";
-        telemetry.warning(
-            "SocketLib",
-            "SSL alert [{}] on socket {}: {} - {}",
-            type,
-            reinterpret_cast<const void*>(ssl),
-            SSL_alert_type_string_long(
-                ret
-            ), // FIXME(clang-tidy): reinterpret_cast usage
-            SSL_alert_desc_string_long(ret)
-        );
-        telemetry.event(
-            "socket.tls.alert",
-            {{"direction", type},
-             {"alert_type", SSL_alert_type_string_long(ret)},
-             {"alert_desc", SSL_alert_desc_string_long(ret)}}
-        );
-    }
-
     void install_ssl_info_callback()
     {
-        SSL_CTX_set_ex_data(m_ssl_ctx, ssl_telemetry_ex_data_index(), &m_telemetry);
-        SSL_CTX_set_info_callback(m_ssl_ctx, &Socket::ssl_info_callback);
+        SslTelemetryCallback{}.install(m_ssl_ctx, &m_telemetry);
     }
 
     /**
@@ -3783,7 +3279,7 @@ private:
      * @brief Probes whether the kernel accepts TLS ULP.
      * @return true when `TCP_ULP "tls"` works, false elsewhere, Windows included.
      */
-    [[nodiscard]] static bool ktls_kernel_supported() noexcept
+    [[nodiscard]] bool ktls_kernel_supported() const noexcept
     {
 #ifdef _WIN32
         return false;

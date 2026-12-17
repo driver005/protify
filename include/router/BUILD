@@ -1,20 +1,28 @@
 load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
-# types.cppm's real partition is `:utils`, not `:types` — filename doesn't match.
-
 congelado_module_library(
     name = "router",
     primary_interface = "base.cppm",
     partitions = [
-        "router.cppm",
-        "builder.cppm",
-        "handler.cppm",
-        "middleware.cppm",
-        "types.cppm",
-        "node.cppm",
-        "tree.cppm",
-        "executor.cppm",
         "consts.cppm",
+        "edge_kind.cppm",
+        "route_path.cppm",
+        "handler.cppm",
+        "handler_pool.cppm",
+        "middleware.cppm",
+        "node.cppm",
+        "route_input.cppm",
+        "flat_route.cppm",
+        "route_tree.cppm",
+        "router_node.cppm",
+        "dispatch_route.cppm",
+        "route_handler.cppm",
+        "route.cppm",
+        "router_context.cppm",
+        "router.cppm",
+        "router_compiler.cppm",
+        "executor.cppm",
+        "pending_request.cppm",
         "route_config.cppm",
         "redirect.cppm",
     ],

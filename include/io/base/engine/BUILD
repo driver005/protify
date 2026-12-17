@@ -1,13 +1,26 @@
 load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
 # io_base_engine: socket (sonic) + flow + zero-copy engine pieces.
+# sonic/win32*.cppm + sonic/wsa.cppm + sonic/os_payload.cppm are excluded on Linux:
+# sonic/base.cppm only imports them under #ifdef _WIN32.
 congelado_module_library(
     name = "io_base_engine",
     primary_interface = "engine.cppm",
     partitions = [
+        "sonic/base.cppm",
         "sonic/socket.cppm",
         "sonic/consts.cppm",
         "sonic/posix.cppm",
+        "sonic/posix_types.cppm",
+        "sonic/posix_ops.cppm",
+        "sonic/ssl_initializer.cppm",
+        "sonic/ssl_callback.cppm",
+        "sonic/protocol.cppm",
+        "sonic/wait_mode.cppm",
+        "sonic/address_info.cppm",
+        "sonic/event.cppm",
+        "sonic/endpoint.cppm",
+        "sonic/socket_status.cppm",
         "flow/flow.cppm",
         "flow/sender/sender.cppm",
         "flow/sender/async.cppm",

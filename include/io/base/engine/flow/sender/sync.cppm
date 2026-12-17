@@ -313,14 +313,14 @@ private:
                     "fd {} send error: {} ({})",
                     DESCRIPTOR,
                     status.get_error_code(),
-                    utils::ErrnoTranslator::describe_errno(status.get_error_code())
+                    utils::ErrnoTranslator{}.describe_errno(status.get_error_code())
                 );
                 m_telemetry.event(
                     "io.send.send_error",
                     {{"fd", std::to_string(DESCRIPTOR)},
                      {"error_code", std::to_string(status.get_error_code())},
                      {"error",
-                      std::string{utils::ErrnoTranslator::describe_errno(status.get_error_code())}}}
+                      std::string{utils::ErrnoTranslator{}.describe_errno(status.get_error_code())}}}
                 );
                 m_closed = true;
                 m_on_error(DESCRIPTOR, status.get_error_code());

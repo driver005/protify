@@ -3,7 +3,8 @@ export module router:executor;
 import std;
 import interfaces;
 import shared;
-import :router;
+import :route_handler;
+import :pending_request;
 
 export namespace router {
 
@@ -119,14 +120,6 @@ public:
     }
 
 private:
-    class PendingRequest
-    {
-    public:
-        interfaces::io::IRequest* req{nullptr};
-        interfaces::io::IResponse* res{nullptr};
-        std::function<void()> send;
-    };
-
     RouteHandler<>* m_route_handler;
     std::queue<PendingRequest> m_pending;
     mutable std::mutex m_pending_mutex;

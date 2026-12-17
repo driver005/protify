@@ -76,21 +76,21 @@ TEST(DecodeIntResult, is_static_reflects_bit_0x01)
 
 TEST(detect_representation_hpack, classifies_each_priority_ordered_pattern)
 {
-        EXPECT_TRUE((PrefixDetector::hpack(0x80) == PrefixHelper::HPACK_INDEXED_FIELD));
-        EXPECT_TRUE((PrefixDetector::hpack(0x40) == PrefixHelper::HPACK_LITERAL_WITH_INDEXING));
-        EXPECT_TRUE((PrefixDetector::hpack(0x20) == PrefixHelper::HPACK_DYNAMIC_TABLE_SIZE_UPDATE));
-        EXPECT_TRUE((PrefixDetector::hpack(0x10) == PrefixHelper::HPACK_LITERAL_NEVER_INDEXED));
-        EXPECT_TRUE((PrefixDetector::hpack(0x00) == PrefixHelper::HPACK_LITERAL_WITHOUT_INDEXING));
-        EXPECT_TRUE((PrefixDetector::hpack(0x05) == PrefixHelper::HPACK_LITERAL_WITHOUT_INDEXING));
+        EXPECT_TRUE((PrefixDetector{}.hpack(0x80) == PrefixHelper::HPACK_INDEXED_FIELD));
+        EXPECT_TRUE((PrefixDetector{}.hpack(0x40) == PrefixHelper::HPACK_LITERAL_WITH_INDEXING));
+        EXPECT_TRUE((PrefixDetector{}.hpack(0x20) == PrefixHelper::HPACK_DYNAMIC_TABLE_SIZE_UPDATE));
+        EXPECT_TRUE((PrefixDetector{}.hpack(0x10) == PrefixHelper::HPACK_LITERAL_NEVER_INDEXED));
+        EXPECT_TRUE((PrefixDetector{}.hpack(0x00) == PrefixHelper::HPACK_LITERAL_WITHOUT_INDEXING));
+        EXPECT_TRUE((PrefixDetector{}.hpack(0x05) == PrefixHelper::HPACK_LITERAL_WITHOUT_INDEXING));
     
 }
 
 TEST(detect_representation_qpack_stream, classifies_each_unambiguous_priority_ordered_pattern)
 {
-        EXPECT_TRUE((PrefixDetector::qpack_stream(0x80) == PrefixHelper::QPACK_INDEXED_FIELD));
-        EXPECT_TRUE((PrefixDetector::qpack_stream(0x40) == PrefixHelper::QPACK_INDEXED_NAME));
-        EXPECT_TRUE((PrefixDetector::qpack_stream(0x20) == PrefixHelper::QPACK_NEW_FIELD));
-        EXPECT_TRUE((PrefixDetector::qpack_stream(0x01) == PrefixHelper::QPACK_POST_BASE_INDEXED_FIELD));
+        EXPECT_TRUE((PrefixDetector{}.qpack_stream(0x80) == PrefixHelper::QPACK_INDEXED_FIELD));
+        EXPECT_TRUE((PrefixDetector{}.qpack_stream(0x40) == PrefixHelper::QPACK_INDEXED_NAME));
+        EXPECT_TRUE((PrefixDetector{}.qpack_stream(0x20) == PrefixHelper::QPACK_NEW_FIELD));
+        EXPECT_TRUE((PrefixDetector{}.qpack_stream(0x01) == PrefixHelper::QPACK_POST_BASE_INDEXED_FIELD));
     
 }
 
@@ -98,15 +98,15 @@ TEST(detect_representation_qpack_stream, throws_on_an_unrecognized_pattern)
 {
         EXPECT_THROW(([]
                 {
-                    [[maybe_unused]] auto result = PrefixDetector::qpack_stream(0x00);
+                    [[maybe_unused]] auto result = PrefixDetector{}.qpack_stream(0x00);
                 }()), error::http::DecodeError);
     
 }
 
 TEST(detect_representation_qpack_encoder, classifies_each_unambiguous_priority_ordered_pattern)
 {
-        EXPECT_TRUE((PrefixDetector::qpack_encoder(0x40) == PrefixHelper::QPACK_INSERT_LITERAL_NAME));
-        EXPECT_TRUE((PrefixDetector::qpack_encoder(0x20) == PrefixHelper::QPACK_DYNAMIC_TABLE_SIZE_UPDATE));
+        EXPECT_TRUE((PrefixDetector{}.qpack_encoder(0x40) == PrefixHelper::QPACK_INSERT_LITERAL_NAME));
+        EXPECT_TRUE((PrefixDetector{}.qpack_encoder(0x20) == PrefixHelper::QPACK_DYNAMIC_TABLE_SIZE_UPDATE));
     
 }
 
@@ -114,15 +114,15 @@ TEST(detect_representation_qpack_encoder, throws_on_an_unrecognized_pattern)
 {
         EXPECT_THROW(([]
                 {
-                    [[maybe_unused]] auto result = PrefixDetector::qpack_encoder(0x00);
+                    [[maybe_unused]] auto result = PrefixDetector{}.qpack_encoder(0x00);
                 }()), error::http::DecodeError);
     
 }
 
 TEST(detect_representation_qpack_decoder, classifies_each_unambiguous_priority_ordered_pattern)
 {
-        EXPECT_TRUE((PrefixDetector::qpack_decoder(0x80) == PrefixHelper::QPACK_DEC_ACK));
-        EXPECT_TRUE((PrefixDetector::qpack_decoder(0x40) == PrefixHelper::QPACK_DEC_STREAM_CANCELLATION));
+        EXPECT_TRUE((PrefixDetector{}.qpack_decoder(0x80) == PrefixHelper::QPACK_DEC_ACK));
+        EXPECT_TRUE((PrefixDetector{}.qpack_decoder(0x40) == PrefixHelper::QPACK_DEC_STREAM_CANCELLATION));
     
 }
 
@@ -130,7 +130,7 @@ TEST(detect_representation_qpack_decoder, throws_on_an_unrecognized_pattern)
 {
         EXPECT_THROW(([]
                 {
-                    [[maybe_unused]] auto result = PrefixDetector::qpack_decoder(0x00);
+                    [[maybe_unused]] auto result = PrefixDetector{}.qpack_decoder(0x00);
                 }()), error::http::DecodeError);
     
 }

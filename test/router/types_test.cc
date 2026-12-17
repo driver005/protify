@@ -8,7 +8,7 @@ using router::RoutePath;
 TEST(RoutePath, SplitMultiSegment)
 {
     std::vector<std::string_view> segments;
-    for (auto segment: RoutePath::split("/users/42/posts")) {
+    for (auto segment: RoutePath{"/users/42/posts"}.split()) {
         segments.emplace_back(segment);
     }
 
@@ -21,7 +21,7 @@ TEST(RoutePath, SplitMultiSegment)
 TEST(RoutePath, SplitCollapsesConsecutiveSlashes)
 {
     std::vector<std::string_view> segments;
-    for (auto segment: RoutePath::split("//foo//bar/")) {
+    for (auto segment: RoutePath{"//foo//bar/"}.split()) {
         segments.emplace_back(segment);
     }
 
@@ -33,7 +33,7 @@ TEST(RoutePath, SplitCollapsesConsecutiveSlashes)
 TEST(RoutePath, SplitEmptyPathYieldsNoSegments)
 {
     std::vector<std::string_view> segments;
-    for (auto segment: RoutePath::split("")) {
+    for (auto segment: RoutePath{""}.split()) {
         segments.emplace_back(segment);
     }
 
@@ -42,17 +42,17 @@ TEST(RoutePath, SplitEmptyPathYieldsNoSegments)
 
 TEST(RoutePath, HashEmptyStringIsSeed)
 {
-    EXPECT_EQ(RoutePath::hash(""), 5'381U);
+    EXPECT_EQ(RoutePath{""}.hash(), 5'381U);
 }
 
 TEST(RoutePath, HashKnownValues)
 {
-    EXPECT_EQ(RoutePath::hash("a"), 177'604U);
-    EXPECT_EQ(RoutePath::hash("users"), 183'638'951U);
-    EXPECT_EQ(RoutePath::hash(":id"), 193'366'962U);
+    EXPECT_EQ(RoutePath{"a"}.hash(), 177'604U);
+    EXPECT_EQ(RoutePath{"users"}.hash(), 183'638'951U);
+    EXPECT_EQ(RoutePath{":id"}.hash(), 193'366'962U);
 }
 
 TEST(RoutePath, HashIsDeterministic)
 {
-    EXPECT_EQ(RoutePath::hash("same-input"), RoutePath::hash("same-input"));
+    EXPECT_EQ(RoutePath{"same-input"}.hash(), RoutePath{"same-input"}.hash());
 }

@@ -155,7 +155,7 @@ public:
             // the rest of the connection keeps running.
             std::array<std::byte, 4> payload{};
 
-            shared_codec::ByteCodec<>::write_big_endian(payload, std::to_underlying(e.get_code()));
+            shared_codec::ByteCodec<>{}.write_big_endian(payload, std::to_underlying(e.get_code()));
 
             auto frame = FrameBuilder<types::FrameRole::SENDER>{m_telemetry}
                              .add_type(types::FrameType::RST_STREAM)

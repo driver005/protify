@@ -57,7 +57,7 @@ public:
         m_socket.get().async_receive(
             buffer.begin(),
             buffer.size(),
-            [&queue, user_data](std::size_t bytes, const socket::SocketStatus& status)
+            [this, &queue, user_data](std::size_t bytes, const socket::SocketStatus& status)
             {
                 queue.push(IoCompletion{user_data, to_result(bytes, status)});
             }
@@ -86,7 +86,7 @@ public:
         m_socket.get().async_send(
             buffer.data(),
             buffer.size(),
-            [&queue, user_data](std::size_t bytes, const socket::SocketStatus& status)
+            [this, &queue, user_data](std::size_t bytes, const socket::SocketStatus& status)
             {
                 queue.push(IoCompletion{user_data, to_result(bytes, status)});
             }
@@ -119,8 +119,8 @@ private:
      * @param status status reported by the socket.
      * @return bytes on success, 0 on clean disconnect, `-errno` otherwise.
      */
-    [[nodiscard]] static std::int32_t
-    to_result(std::size_t bytes, const socket::SocketStatus& status) noexcept
+    [[nodiscard]] std::int32_t
+    to_result(std::size_t bytes, const socket::SocketStatus& status) const noexcept
     {
         if (status.is_valid()) {
             return static_cast<std::int32_t>(bytes);

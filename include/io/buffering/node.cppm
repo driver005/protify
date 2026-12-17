@@ -1,63 +1,9 @@
 export module io_buffering:node;
 
 import std;
-import :slab_pool;
+export import :node_pool;
 
 export namespace io::buffering {
-
-
-/** @brief Size-class slab pool backing BufferNode allocations. */
-class NodePool
-{
-public:
-    static NodePool& instance()
-    {
-        static NodePool pool;
-        return pool;
-    }
-
-    NodePool(const NodePool&) = delete;
-    NodePool& operator=(const NodePool&) = delete;
-
-    [[nodiscard]] std::optional<std::span<std::byte>> acquire(std::size_t size) noexcept
-    {
-        std::lock_guard lock{m_mutex};
-        for (auto& bucket: m_buckets) {
-            if (bucket->slot_size() < size) {
-                continue;
-            }
-            if (auto slot = bucket->acquire(); slot) {
-                return slot;
-            }
-        }
-        return std::nullopt;
-    }
-
-    void release(std::span<const std::byte> slot) noexcept
-    {
-        std::lock_guard lock{m_mutex};
-        for (auto& bucket: m_buckets) {
-            if (bucket->slot_size() == slot.size()) {
-                bucket->release(slot);
-                return;
-            }
-        }
-    }
-
-private:
-    /** @brief Builds one slab pool per size class. */
-    NodePool()
-    {
-        m_buckets.push_back(std::make_unique<SlabPool>(1'024, 128));
-        m_buckets.push_back(std::make_unique<SlabPool>(4'096, 128));
-        m_buckets.push_back(std::make_unique<SlabPool>(16'384, 64));
-        m_buckets.push_back(std::make_unique<SlabPool>(65'536, 32));
-        m_buckets.push_back(std::make_unique<SlabPool>(262'144, 8));
-    }
-
-    std::mutex m_mutex{};
-    std::vector<std::unique_ptr<SlabPool>> m_buckets{};
-};
 
 class BufferNode
 {
@@ -66,14 +12,13 @@ public:
      * @brief Allocates `size` heap bytes; nothing is written yet.
      * @param size bytes to allocate.
      */
-    explicit BufferNode(std::size_t size) :
+    explicit BufferNode(std::size_t size, std::shared_ptr<NodePool> pool = {}) :
         m_limit{size},
         m_written{0},
         m_refs{0}
     {
-        auto acquired = NodePool::instance().acquire(size);
+        auto acquired = pool ? pool->acquire(size) : std::nullopt;
         if (acquired) {
-            auto* pool = &NodePool::instance();
             auto slot = *acquired;
             m_slot = slot;
             m_data = decltype(m_data){
@@ -105,8 +50,8 @@ public:
      * @brief Adopts a moved-in vector's buffer, no copy.
      * @param bytes vector whose buffer this node takes.
      */
-    explicit BufferNode(std::vector<std::byte>&& bytes) :
-        BufferNode{bytes.size()}
+    explicit BufferNode(std::vector<std::byte>&& bytes, std::shared_ptr<NodePool> pool = {}) :
+        BufferNode{bytes.size(), std::move(pool)}
     {
         std::ranges::copy(bytes, m_data.get());
         m_written.store(m_limit, std::memory_order_relaxed);
@@ -118,8 +63,12 @@ public:
      * @param range source bytes.
      */
     template<std::ranges::forward_range R>
-    BufferNode(std::from_range_t /*unused*/, R&& range) :
-        BufferNode{static_cast<std::size_t>(std::ranges::distance(range))}
+    BufferNode(
+        std::from_range_t /*unused*/,
+        R&& range,
+        std::shared_ptr<NodePool> pool = {}
+    ) :
+        BufferNode{static_cast<std::size_t>(std::ranges::distance(range)), std::move(pool)}
     {
         // Buffer's already sized right via the delegating ctor above — just walk the range and
         // push each byte in, one at a time. No batching trick, straight copy.

@@ -277,7 +277,7 @@ private:
     }
 
     /** @brief Deep-copies a live protocol response into owned `ResponseData`. */
-    static ResponseData copy_response(const interfaces::io::IResponse& response)
+    ResponseData copy_response(const interfaces::io::IResponse& response) const
     {
         ResponseData data;
         data.stream_id = response.get_stream_id();

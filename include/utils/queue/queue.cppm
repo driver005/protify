@@ -170,7 +170,7 @@ public:
 
 private:
     /** @brief Hashes the current thread id into a slot number. */
-    static std::size_t thread_slot()
+    [[nodiscard]] std::size_t thread_slot() const
     {
         return std::hash<std::thread::id>{}(std::this_thread::get_id());
     }

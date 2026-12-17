@@ -52,6 +52,10 @@ congelado_module_library(
 congelado_module_library(
     name = "plugin_register",
     primary_interface = "register.cppm",
+    partitions = [
+        "plugin_entry.cppm",
+        "plugin_register.cppm",
+    ],
     copts = congelado_cxx26_copts(),
     visibility = ["//visibility:public"],
 )
@@ -59,6 +63,11 @@ congelado_module_library(
 congelado_module_library(
     name = "plugin_runtime",
     primary_interface = "runtime.cppm",
+    partitions = [
+        "plugin_info.cppm",
+        "loaded.cppm",
+        "plugin_runtime.cppm",
+    ],
     hdrs = ["include/congelado/c_plugin.h"],
     copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
@@ -75,6 +84,10 @@ congelado_module_library(
 congelado_module_library(
     name = "plugin_server_runtime",
     primary_interface = "server_runtime.cppm",
+    partitions = [
+        "server_runtime_options.cppm",
+        "server_runtime_core.cppm",
+    ],
     hdrs = ["include/congelado/c_plugin.h"],
     copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [

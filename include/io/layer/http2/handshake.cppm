@@ -11,15 +11,10 @@ import :consts;
 import :settings;
 import :frame;
 
-export namespace io::layer::http2 {
 
-enum class HandshakeState : std::uint8_t
-{
-    AWAITING_PREFACE,
-    PREFACE_RECEIVED,
-    PREFACE_ERROR,
-    COMPLETED
-};
+export import :handshake_state;
+
+export namespace io::layer::http2 {
 
 template<bool IsServer = true>
 class Handshake
@@ -180,4 +175,5 @@ private:
     shared::SendCallback m_submiter;
     bool m_sent_settings{false};
 };
+
 } // namespace io::layer::http2

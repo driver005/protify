@@ -504,7 +504,7 @@ public:
     {
         // Static lookups are direct, no Base math involved.
         if constexpr (IsStatic) {
-            return QPackStatic::at(idx);
+            return QPackStatic{}.at(idx);
         } else {
             // Dynamic — translate whichever index flavor the wire byte encoded into an
             // absolute table position.
@@ -560,7 +560,7 @@ public:
     search(std::string_view name, std::string_view value) const noexcept
     {
         // Static full match first — cheapest possible representation.
-        if (auto result = QPackStatic::search_full_match(name, value); result.found()) {
+        if (auto result = QPackStatic{}.search_full_match(name, value); result.found()) {
             return result;
         }
 
@@ -571,7 +571,7 @@ public:
         }
 
         // No full match — fall back to a name-only hit, static table first.
-        if (auto result = QPackStatic::search_name_only(name); result.found()) {
+        if (auto result = QPackStatic{}.search_name_only(name); result.found()) {
             return result;
         }
 

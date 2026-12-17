@@ -6,6 +6,8 @@
 - Inject service instances explicitly; avoid nullable no-op reference wrappers.
 - Do not add free helper bags or detail namespaces for runtime helpers.
 - Do not use `friend class` to grant service access; expose a public constructor/API.
+- Nested container `Iterator` / `IteratorBase` classes are allowed, including
+  `friend class IteratorBase;` inside the owning container.
 - Do not put nested structs inside service classes; give each type its own file.
 - Keep one class/struct/enum per file where practical.
 

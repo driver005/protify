@@ -159,21 +159,16 @@ public:
     {
         return serde::rfl_build_from(object);
     }
-};
-
-namespace internal {
 
     /**
      * @brief Opts serde models out of rfl's raw aggregate binding; `Reflector<T>` handles them.
      * @return always false; decoding always goes through `Reflector<T>`.
      */
-    template<serde::ISerializable T>
-    constexpr bool has_fields()
+    static constexpr bool has_fields() noexcept
     {
         return false;
     }
-
-} // namespace internal
+};
 
 } // namespace rfl
 

@@ -6,8 +6,6 @@ export import :qpack_table;
 import :shared;
 import error;
 
-static constexpr std::string COOKIE_SEPARATOR = "; ";
-
 export namespace io::codec::qpack {
 
 template<std::unsigned_integral UInt = std::uint32_t, int Width = 4>
@@ -15,6 +13,8 @@ template<std::unsigned_integral UInt = std::uint32_t, int Width = 4>
 class QPack
 {
 public:
+    static constexpr std::string COOKIE_SEPARATOR = "; ";
+
     /**
      * @brief Builds a codec with fresh send and receive tables.
      * @param table_size byte budget per table, 4096 by default.
@@ -125,7 +125,7 @@ public:
 
         // Walk field lines one at a time, dispatching on each line's representation type.
         while (pos < data.size()) {
-            auto rep_type = shared_codec::PrefixDetector::qpack_stream(
+            auto rep_type = shared_codec::PrefixDetector{}.qpack_stream(
                 data[pos]
             ); // FIXME(clang-tidy): unchecked operator[], consider .at()
 
@@ -197,7 +197,7 @@ public:
         // Instructions keep coming until the buffer's drained, each one mutating the
         // decoding table so it tracks whatever the encoder's been indexing.
         while (pos < data.size()) {
-            auto rep_type = shared_codec::PrefixDetector::qpack_encoder(
+            auto rep_type = shared_codec::PrefixDetector{}.qpack_encoder(
                 data[pos]
             ); // FIXME(clang-tidy): unchecked operator[], consider .at()
 
@@ -238,7 +238,7 @@ public:
         // Same drain-until-empty shape as the encoder stream, but for instructions
         // flowing back from the peer about what it's received/processed.
         while (pos < data.size()) {
-            auto rep_type = shared_codec::PrefixDetector::qpack_decoder(
+            auto rep_type = shared_codec::PrefixDetector{}.qpack_decoder(
                 data[pos]
             ); // FIXME(clang-tidy): unchecked operator[], consider .at()
 
@@ -469,15 +469,15 @@ private:
     {
         // Wrap RIC into its wire-compressed form first, then emit it.
         UInt enc_ric = m_encoding_table->encode_ric(ric);
-        shared_codec::raw::Atom<UInt, Width>::encode_int(enc_ric, 8U, 0x00, out);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(enc_ric, 8U, 0x00, out);
 
         // RFC 9204: Base = RIC + DeltaBase (Sign 0) OR Base = RIC - DeltaBase - 1 (Sign 1)
         if (base >= ric) {
             // Sign bit 0 (Positive or Zero Delta)
-            shared_codec::raw::Atom<UInt, Width>::encode_int(base - ric, 7U, 0x00, out);
+            shared_codec::raw::Atom<UInt, Width>{}.encode_int(base - ric, 7U, 0x00, out);
         } else {
             // Sign bit 1 (Negative Delta)
-            shared_codec::raw::Atom<UInt, Width>::encode_int(ric - base - 1, 7U, 0x80, out);
+            shared_codec::raw::Atom<UInt, Width>{}.encode_int(ric - base - 1, 7U, 0x80, out);
         }
     }
 
@@ -493,7 +493,7 @@ private:
     decode_field_section_prefix(std::span<const std::uint8_t> data, std::size_t& pos)
     {
         // Read the wire-encoded RIC and reverse the compression back to the true count.
-        UInt enc_ric = shared_codec::raw::Atom<UInt, Width>::decode_int(data, pos, 8U).value();
+        UInt enc_ric = shared_codec::raw::Atom<UInt, Width>{}.decode_int(data, pos, 8U).value();
 
         UInt req_insert_count = m_decoding_table->decode_ric(enc_ric);
 
@@ -506,7 +506,7 @@ private:
         // the integer itself.
         bool sign_bit =
             (data[pos] & 0x80) != 0; // FIXME(clang-tidy): unchecked operator[], consider .at()
-        UInt delta_base = shared_codec::raw::Atom<UInt, Width>::decode_int(data, pos, 7U).value();
+        UInt delta_base = shared_codec::raw::Atom<UInt, Width>{}.decode_int(data, pos, 7U).value();
 
         UInt base = 0;
         if (!sign_bit) {
@@ -546,9 +546,9 @@ private:
         }
 
         // We use a 5-bit prefix length because bits 3-7 are used for the integer value.
-        shared_codec::raw::Atom<UInt, Width>::encode_int(idx, 6U, prefix, out);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(idx, 6U, prefix, out);
         // Value gets emitted as a literal string right after the index.
-        shared_codec::raw::Atom<UInt, Width>::encode_string(m_huffman, value, out);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_string(m_huffman, value, out);
 
 
         // Insert the resolved pair into the encoding table so later field sections
@@ -568,8 +568,8 @@ private:
     void encode_insert_with_literal_name(std::string_view name, std::string_view value, Out out)
     {
         // Both name and value go out as literal strings — no table entry to reuse.
-        shared_codec::raw::Atom<UInt, Width>::encode_string(m_huffman, name, out, 6U);
-        shared_codec::raw::Atom<UInt, Width>::encode_string(m_huffman, value, out);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_string(m_huffman, name, out, 6U);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_string(m_huffman, value, out);
 
         // Index the fresh pair for future reuse.
         push_helper_new_entry<false, true>(std::string{name}, std::string{value});
@@ -586,7 +586,7 @@ private:
     void encode_duplicate(UInt idx, Out out)
     {
         // We use a 5-bit prefix length because bits 3-7 are used for the integer value.
-        shared_codec::raw::Atom<UInt, Width>::encode_int(
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(
             idx,
             5U,
             shared_codec::PrefixHelper::QPACK_DUPLICATE,
@@ -612,7 +612,7 @@ private:
         // HPACK's size-update adaptor.
         m_encoding_table->set_max_size(size);
 
-        shared_codec::raw::Atom<UInt, Width>::encode_int(
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(
             size,
             5U,
             shared_codec::PrefixHelper::QPACK_DYNAMIC_TABLE_SIZE_UPDATE,
@@ -632,9 +632,9 @@ private:
     {
         // Table-indexed name (T-bit carried on IDX), literal value right after it.
         const auto IDX =
-            shared_codec::raw::Atom<UInt, Width>::template decode_int<1>(data, pos, 7U);
+            shared_codec::raw::Atom<UInt, Width>{}.template decode_int<1>(data, pos, 7U);
         const auto VALUE =
-            shared_codec::raw::Atom<UInt, Width>::decode_string(m_huffman, data, pos);
+            shared_codec::raw::Atom<UInt, Width>{}.decode_string(m_huffman, data, pos);
 
         // Indexable — the resolved pair gets cached into the decoding table.
         push_helper<true, true>(IDX.value(), VALUE, IDX.is_static(), 0);
@@ -650,9 +650,9 @@ private:
     {
         // Both name and value arrive as literals.
         const auto NAME =
-            shared_codec::raw::Atom<UInt, Width>::decode_string(m_huffman, data, pos, 5U);
+            shared_codec::raw::Atom<UInt, Width>{}.decode_string(m_huffman, data, pos, 5U);
         const auto VALUE =
-            shared_codec::raw::Atom<UInt, Width>::decode_string(m_huffman, data, pos);
+            shared_codec::raw::Atom<UInt, Width>{}.decode_string(m_huffman, data, pos);
 
         // Index the fresh pair into the decoding table.
         push_helper_new_entry<true, true>(NAME, VALUE);
@@ -668,7 +668,7 @@ private:
     void decode_duplicate(std::span<const std::uint8_t> data, std::size_t& pos)
     {
         // Decode the referenced index, reject the never-valid 0.
-        const auto IDX = shared_codec::raw::Atom<UInt, Width>::decode_int(data, pos, 5U);
+        const auto IDX = shared_codec::raw::Atom<UInt, Width>{}.decode_int(data, pos, 5U);
         if (IDX.value() == 0) {
             throw error::http::InvalidIndexError{IDX.value()};
         }
@@ -687,7 +687,7 @@ private:
     void decode_table_size_update(std::span<const std::uint8_t> data, std::size_t& pos)
     {
         // Pull the new capacity off the wire.
-        const auto NEW_SIZE = shared_codec::raw::Atom<UInt, Width>::decode_int(data, pos, 5U);
+        const auto NEW_SIZE = shared_codec::raw::Atom<UInt, Width>{}.decode_int(data, pos, 5U);
         // TODO: check the specs
         // if (new_size > m_decoding_table->max_size())
         //     throw error::http::TableSizeError{new_size, m_decoding_table->max_size()};
@@ -708,7 +708,7 @@ private:
     void encode_section_acknowledgment(UInt size, Out out)
     {
         // We use a 7-bit prefix length because the first bit is used for the prefix.
-        shared_codec::raw::Atom<UInt, Width>::encode_int(
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(
             size,
             7U,
             shared_codec::PrefixHelper::QPACK_DEC_ACK,
@@ -727,7 +727,7 @@ private:
     void encode_stream_cancellation(UInt size, Out out)
     {
         // We use a 6-bit prefix length because the first bit is used for the prefix.
-        shared_codec::raw::Atom<UInt, Width>::encode_int(
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(
             size,
             6U,
             shared_codec::PrefixHelper::QPACK_DEC_STREAM_CANCELLATION,
@@ -746,7 +746,7 @@ private:
     void encode_insert_count_increment(UInt size, Out out)
     {
         // We use a 6-bit prefix length because the first bit is used for the prefix.
-        shared_codec::raw::Atom<UInt, Width>::encode_int(
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(
             size,
             6U,
             shared_codec::PrefixHelper::QPACK_DEC_INSERT_COUNT_INCREMENT,
@@ -766,7 +766,7 @@ private:
         // Consume the stream ID off the wire — actually acting on it is still a TODO
         // below, so for now this just logs it.
         const auto STREAM_ID =
-            shared_codec::raw::Atom<UInt, Width>::decode_int(data, pos, 7U).value();
+            shared_codec::raw::Atom<UInt, Width>{}.decode_int(data, pos, 7U).value();
         std::print("Decoded Section Acknowledgment for stream ID: {}\n", STREAM_ID);
 
         // if (!m_blocked_streams.contains(stream_id))
@@ -800,7 +800,7 @@ private:
         // Same "consume and log" stub shape as decode_section_acknowledgment() — freeing
         // blocked stream state is still a TODO.
         const auto STREAM_ID =
-            shared_codec::raw::Atom<UInt, Width>::decode_int(data, pos, 6U).value();
+            shared_codec::raw::Atom<UInt, Width>{}.decode_int(data, pos, 6U).value();
         std::print("Decoded Section Acknowledgment for stream ID: {}\n", STREAM_ID);
 
         // TODO: implement logic to free blocked stream state associated with this stream ID
@@ -819,7 +819,7 @@ private:
     void decode_insert_count_increment(std::span<const std::uint8_t> data, std::size_t& pos)
     {
         // RFC 9204 §4.4.3 forbids a zero increment — reject before it does anything.
-        const auto SIZE = shared_codec::raw::Atom<UInt, Width>::decode_int(data, pos, 6U);
+        const auto SIZE = shared_codec::raw::Atom<UInt, Width>{}.decode_int(data, pos, 6U);
         if (SIZE.value() == 0) {
             throw error::http::InvalidIndexError{SIZE.value()};
         }
@@ -860,7 +860,7 @@ private:
         }
 
         // We use a 5-bit prefix length because bits 3-7 are used for the integer value.
-        shared_codec::raw::Atom<UInt, Width>::encode_int(idx, 6U, prefix, out);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(idx, 6U, prefix, out);
 
         // Resolve the fully-indexed field and add it to the outgoing field list.
         add_field(m_encoding_table->at<>(idx.value()));
@@ -877,7 +877,7 @@ private:
     void encode_post_base_indexed_field(UInt idx, Out out)
     {
         // We use a 4-bit prefix length because bits 4-7 are used for the integer value.
-        shared_codec::raw::Atom<UInt, Width>::encode_int(
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(
             idx,
             4U,
             shared_codec::PrefixHelper::QPACK_POST_BASE_INDEXED_FIELD,
@@ -920,9 +920,9 @@ private:
         }
 
         // We use a 4-bit prefix length because bits 4-7 are used for the integer value.
-        shared_codec::raw::Atom<UInt, Width>::encode_int(idx, 4U, prefix, out);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(idx, 4U, prefix, out);
         // Value goes out as a literal string right after the index.
-        shared_codec::raw::Atom<UInt, Width>::encode_string(m_huffman, value, out);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_string(m_huffman, value, out);
 
 
         // Mirrors HPACK's incremental-indexing behavior — cache the resolved pair too.
@@ -954,9 +954,9 @@ private:
         }
 
         // We use a 5-bit prefix length because bits 5-7 are used for the integer value.
-        shared_codec::raw::Atom<UInt, Width>::encode_int(idx, 3U, prefix, out);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_int(idx, 3U, prefix, out);
         // Value goes out as a literal string right after the index.
-        shared_codec::raw::Atom<UInt, Width>::encode_string(m_huffman, value, out);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_string(m_huffman, value, out);
 
 
         // Post-base interpretation forwarded through so the cache stays consistent
@@ -989,8 +989,8 @@ private:
         }
 
         // We use a 5-bit prefix length because bits 5-7 are used for the integer value.
-        shared_codec::raw::Atom<UInt, Width>::encode_string(m_huffman, name, out, 3U);
-        shared_codec::raw::Atom<UInt, Width>::encode_string(m_huffman, value, out);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_string(m_huffman, name, out, 3U);
+        shared_codec::raw::Atom<UInt, Width>{}.encode_string(m_huffman, value, out);
 
         // Fresh pair — index it for reuse by later field sections.
         push_helper_new_entry<false, true>(name, value);
@@ -1014,7 +1014,7 @@ private:
     {
         // Decode the index (T-bit carried on IDX) and reject the never-valid 0.
         const auto IDX =
-            shared_codec::raw::Atom<UInt, Width>::template decode_int<1>(data, pos, 6U);
+            shared_codec::raw::Atom<UInt, Width>{}.template decode_int<1>(data, pos, 6U);
         if (IDX.value() == 0) {
             throw error::http::InvalidIndexError{IDX.value()};
         }
@@ -1039,7 +1039,7 @@ private:
     {
         // Decode the post-base index and reject the never-valid 0.
         const auto IDX =
-            shared_codec::raw::Atom<UInt, Width>::template decode_int<1>(data, pos, 4U);
+            shared_codec::raw::Atom<UInt, Width>{}.template decode_int<1>(data, pos, 4U);
         if (IDX.value() == 0) {
             throw error::http::InvalidIndexError{IDX.value()};
         }
@@ -1059,9 +1059,9 @@ private:
     {
         // Table-indexed name, literal value right after it.
         const auto IDX =
-            shared_codec::raw::Atom<UInt, Width>::template decode_int<2>(data, pos, 4U);
+            shared_codec::raw::Atom<UInt, Width>{}.template decode_int<2>(data, pos, 4U);
         const auto VALUE =
-            shared_codec::raw::Atom<UInt, Width>::decode_string(m_huffman, data, pos);
+            shared_codec::raw::Atom<UInt, Width>{}.decode_string(m_huffman, data, pos);
 
         // Default template args — decoder side, not cached into the table.
         push_helper<>(IDX, VALUE, IDX.is_static(), base);
@@ -1082,9 +1082,9 @@ private:
     {
         // Post-base-indexed name, literal value right after it.
         const auto IDX =
-            shared_codec::raw::Atom<UInt, Width>::template decode_int<1>(data, pos, 3U);
+            shared_codec::raw::Atom<UInt, Width>{}.template decode_int<1>(data, pos, 3U);
         const auto VALUE =
-            shared_codec::raw::Atom<UInt, Width>::decode_string(m_huffman, data, pos);
+            shared_codec::raw::Atom<UInt, Width>{}.decode_string(m_huffman, data, pos);
 
         // Post-base interpretation forwarded through to the table lookup.
         push_helper<true, false, true>(IDX, VALUE, IDX.is_static(), base);
@@ -1101,9 +1101,9 @@ private:
     {
         // Both name and value arrive as fresh literals.
         const auto NAME =
-            shared_codec::raw::Atom<UInt, Width>::decode_string(m_huffman, data, pos, 3U);
+            shared_codec::raw::Atom<UInt, Width>{}.decode_string(m_huffman, data, pos, 3U);
         const auto VALUE =
-            shared_codec::raw::Atom<UInt, Width>::decode_string(m_huffman, data, pos);
+            shared_codec::raw::Atom<UInt, Width>{}.decode_string(m_huffman, data, pos);
 
         // Default template args — decoder side, not cached into the table.
         push_helper_new_entry<>(NAME, VALUE);

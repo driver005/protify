@@ -11,12 +11,12 @@ namespace io::shared_codec::raw::tests {
 TEST(Atom_encode_int_decode_int, single_octet_value_round_trips)
 {
         std::vector<std::uint8_t> bytes;
-        Atom<>::encode_int(10U, 5U, std::uint8_t{0}, std::back_inserter(bytes));
+        Atom<>{}.encode_int(10U, 5U, std::uint8_t{0}, std::back_inserter(bytes));
 
         EXPECT_TRUE((bytes.size() == 1));
 
         std::size_t pos = 0;
-        auto result = Atom<>::decode_int(bytes, pos, 5U);
+        auto result = Atom<>{}.decode_int(bytes, pos, 5U);
         EXPECT_TRUE((result.value() == 10U));
         EXPECT_TRUE((pos == 1U));
     
@@ -25,7 +25,7 @@ TEST(Atom_encode_int_decode_int, single_octet_value_round_trips)
 TEST(Atom_encode_int_decode_int, multi_octet_value_round_trips_RFC_7541_C_1_2_vector)
 {
         std::vector<std::uint8_t> bytes;
-        Atom<>::encode_int(1'337U, 5U, std::uint8_t{0}, std::back_inserter(bytes));
+        Atom<>{}.encode_int(1'337U, 5U, std::uint8_t{0}, std::back_inserter(bytes));
 
         EXPECT_TRUE((bytes.size() == 3));
         EXPECT_TRUE((bytes[0] == 0x1F));
@@ -33,7 +33,7 @@ TEST(Atom_encode_int_decode_int, multi_octet_value_round_trips_RFC_7541_C_1_2_ve
         EXPECT_TRUE((bytes[2] == 0x0A));
 
         std::size_t pos = 0;
-        auto result = Atom<>::decode_int(bytes, pos, 5U);
+        auto result = Atom<>{}.decode_int(bytes, pos, 5U);
         EXPECT_TRUE((result.value() == 1'337U));
         EXPECT_TRUE((pos == 3U));
     
@@ -45,7 +45,7 @@ TEST(Atom_encode_int_decode_int, decode_int_captures_prefix_metadata_bits_when_P
         std::vector<std::uint8_t> bytes{static_cast<std::uint8_t>((0x03U << 5) | 10U)};
 
         std::size_t pos = 0;
-        auto result = Atom<>::decode_int<1>(bytes, pos, 5U);
+        auto result = Atom<>{}.decode_int<1>(bytes, pos, 5U);
         EXPECT_TRUE((result.value() == 10U));
         EXPECT_TRUE((result.is_static()));
         EXPECT_TRUE((result.is_never_indexed()));
@@ -57,11 +57,11 @@ TEST(Atom_encode_int_decode_int, encode_int_rejects_an_out_of_range_prefix_size)
         std::vector<std::uint8_t> bytes;
         EXPECT_THROW(([&]
                 {
-                    Atom<>::encode_int(1U, 0U, std::uint8_t{0}, std::back_inserter(bytes));
+                    Atom<>{}.encode_int(1U, 0U, std::uint8_t{0}, std::back_inserter(bytes));
                 }()), std::invalid_argument);
         EXPECT_THROW(([&]
                 {
-                    Atom<>::encode_int(1U, 9U, std::uint8_t{0}, std::back_inserter(bytes));
+                    Atom<>{}.encode_int(1U, 9U, std::uint8_t{0}, std::back_inserter(bytes));
                 }()), std::invalid_argument);
     
 }
@@ -72,7 +72,7 @@ TEST(Atom_encode_int_decode_int, decode_int_rejects_an_out_of_range_prefix_size)
         std::size_t pos = 0;
         EXPECT_THROW(([&]
                 {
-                    Atom<>::decode_int(bytes, pos, 0U);
+                    Atom<>{}.decode_int(bytes, pos, 0U);
                 }()), std::invalid_argument);
     
 }
@@ -83,7 +83,7 @@ TEST(Atom_encode_int_decode_int, decode_int_on_an_empty_buffer_throws_TruncatedD
         std::size_t pos = 0;
         EXPECT_THROW(([&]
                 {
-                    Atom<>::decode_int(bytes, pos, 5U);
+                    Atom<>{}.decode_int(bytes, pos, 5U);
                 }()), error::http::TruncatedDataError);
     
 }
@@ -98,7 +98,7 @@ TEST(Atom_encode_int_decode_int, decode_int_on_a_stream_with_no_terminal_continu
         std::size_t pos = 0;
         EXPECT_THROW(([&]
                 {
-                    Atom<>::decode_int(bytes, pos, 3U);
+                    Atom<>{}.decode_int(bytes, pos, 3U);
                 }()), error::http::IntegerDecodeError);
     
 }
@@ -109,10 +109,10 @@ TEST(Atom_encode_string_decode_string, raw_string_round_trips_without_a_Huffman_
         std::string original = "hello";
 
         std::vector<std::uint8_t> bytes;
-        Atom<>::encode_string(nullptr, original, std::back_inserter(bytes));
+        Atom<>{}.encode_string(nullptr, original, std::back_inserter(bytes));
 
         std::size_t pos = 0;
-        std::string decoded = Atom<>::decode_string(coder, bytes, pos);
+        std::string decoded = Atom<>{}.decode_string(coder, bytes, pos);
 
         EXPECT_TRUE((decoded == original));
         EXPECT_TRUE((pos == bytes.size()));
@@ -125,10 +125,10 @@ TEST(Atom_encode_string_decode_string, Huffman_encoded_string_round_trips)
         std::string original = "www.example.com";
 
         std::vector<std::uint8_t> bytes;
-        Atom<>::encode_string(&coder, original, std::back_inserter(bytes));
+        Atom<>{}.encode_string(&coder, original, std::back_inserter(bytes));
 
         std::size_t pos = 0;
-        std::string decoded = Atom<>::decode_string(coder, bytes, pos);
+        std::string decoded = Atom<>{}.decode_string(coder, bytes, pos);
 
         EXPECT_TRUE((decoded == original));
         EXPECT_TRUE((pos == bytes.size()));
@@ -142,7 +142,7 @@ TEST(Atom_encode_string_decode_string, decode_string_on_an_empty_buffer_throws_T
         std::size_t pos = 0;
         EXPECT_THROW(([&]
                 {
-                    Atom<>::decode_string(coder, bytes, pos);
+                    Atom<>{}.decode_string(coder, bytes, pos);
                 }()), error::http::TruncatedDataError);
     
 }
@@ -151,12 +151,12 @@ TEST(Atom_encode_string_decode_string, decode_string_rejects_a_length_exceeding_
 {
         huffman::Huffman<4> coder;
         std::vector<std::uint8_t> bytes;
-        Atom<>::encode_int(70'000U, 7U, PrefixHelper::HUFFMAN_DISABLED, std::back_inserter(bytes));
+        Atom<>{}.encode_int(70'000U, 7U, PrefixHelper::HUFFMAN_DISABLED, std::back_inserter(bytes));
 
         std::size_t pos = 0;
         EXPECT_THROW(([&]
                 {
-                    Atom<>::decode_string(coder, bytes, pos);
+                    Atom<>{}.decode_string(coder, bytes, pos);
                 }()), error::http::StringDecodeError);
     
 }

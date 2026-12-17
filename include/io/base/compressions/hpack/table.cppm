@@ -287,7 +287,7 @@ public:
 
         // First 61 slots are the static table, straight 1-based lookup.
         if (idx <= HPackStatic::STATIC_SIZE) {
-            return HPackStatic::at(idx - 1);
+            return HPackStatic{}.at(idx - 1);
         }
 
         // Anything past that lands in the dynamic table, offset back to its own
@@ -329,7 +329,7 @@ public:
         // Cheapest win first — a full name+value match in the static table needs no
         // offsetting since static indices are already the unified ones.
         if (auto result =
-                HPackStatic::search_full_match<shared_codec::IndexCalculation::H_PACK>(name, value);
+                HPackStatic{}.search_full_match<shared_codec::IndexCalculation::H_PACK>(name, value);
             result.found()) {
             return result;
         }
@@ -348,7 +348,7 @@ public:
 
         // No full match anywhere — fall back to a name-only hit in the static table.
         if (auto result =
-                HPackStatic::search_name_only<shared_codec::IndexCalculation::H_PACK>(name);
+                HPackStatic{}.search_name_only<shared_codec::IndexCalculation::H_PACK>(name);
             result.found()) {
             return result;
         }

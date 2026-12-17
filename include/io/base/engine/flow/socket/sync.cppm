@@ -17,6 +17,13 @@ export namespace io::base::flow::sync {
 
 using Leverager = leverage::Leverager<leverage::Context>;
 
+enum class ConnectResult : std::uint8_t
+{
+    SUCCESS,
+    ERROR,
+    IN_PROGRESS
+};
+
 template<socket::Protocol Protocol>
 class ServerBaseSocket : public shared::HandlerBase
 {
@@ -450,13 +457,6 @@ public:
             m_telemetry = other.m_telemetry;
         }
         return *this;
-    };
-
-    enum class ConnectResult : std::uint8_t
-    {
-        SUCCESS,
-        ERROR,
-        IN_PROGRESS
     };
 
     // Controll if should reshedule
@@ -1041,14 +1041,14 @@ private:
                                     "send error on socket {}: {} ({})",
                                     socket_fd,
                                     err,
-                                    utils::ErrnoTranslator::describe_errno(err)
+                                    utils::ErrnoTranslator{}.describe_errno(err)
                                 );
                                 m_telemetry.event(
                                     "io.flow.server.send_error",
                                     {{"fd", std::to_string(socket_fd)},
                                      {"error_code", std::to_string(err)},
                                      {"error",
-                                      std::string{utils::ErrnoTranslator::describe_errno(err)}}}
+                                      std::string{utils::ErrnoTranslator{}.describe_errno(err)}}}
                                 );
                             },
                             [this](socket::SOCKET socket_fd, int err)
@@ -1059,14 +1059,14 @@ private:
                                     "receive error on socket {}: {} ({})",
                                     socket_fd,
                                     err,
-                                    utils::ErrnoTranslator::describe_errno(err)
+                                    utils::ErrnoTranslator{}.describe_errno(err)
                                 );
                                 m_telemetry.event(
                                     "io.flow.server.receive_error",
                                     {{"fd", std::to_string(socket_fd)},
                                      {"error_code", std::to_string(err)},
                                      {"error",
-                                      std::string{utils::ErrnoTranslator::describe_errno(err)}}}
+                                      std::string{utils::ErrnoTranslator{}.describe_errno(err)}}}
                                 );
                             },
                             m_telemetry
@@ -1314,12 +1314,12 @@ private:
      * @param verify_peer forwarded to `Socket::set_verify_peer()`.
      * @return connected socket, or an error message.
      */
-    static std::expected<socket::Socket<Protocol>, std::string>
+    [[nodiscard]] std::expected<socket::Socket<Protocol>, std::string>
     create_socket(
         socket::Endpoint endpoint,
         bool verify_peer,
         telemetry::TelemetryRef telemetry = {}
-    )
+    ) const
     {
         // Build the raw socket and advertise h2 before doing anything else.
         socket::Socket<Protocol> socket{std::move(endpoint), std::nullopt, telemetry};
@@ -1374,13 +1374,13 @@ private:
                             "send error on socket {}: {} ({})",
                             socket_fd,
                             err,
-                            utils::ErrnoTranslator::describe_errno(err)
+                            utils::ErrnoTranslator{}.describe_errno(err)
                         );
                         m_telemetry.event(
                             "io.flow.server.send_error",
                             {{"fd", std::to_string(socket_fd)},
                              {"error_code", std::to_string(err)},
-                             {"error", std::string{utils::ErrnoTranslator::describe_errno(err)}}}
+                             {"error", std::string{utils::ErrnoTranslator{}.describe_errno(err)}}}
                         );
                     },
                     [this](socket::SOCKET socket_fd, int err)
@@ -1391,13 +1391,13 @@ private:
                             "receive error on socket {}: {} ({})",
                             socket_fd,
                             err,
-                            utils::ErrnoTranslator::describe_errno(err)
+                            utils::ErrnoTranslator{}.describe_errno(err)
                         );
                         m_telemetry.event(
                             "io.flow.server.receive_error",
                             {{"fd", std::to_string(socket_fd)},
                              {"error_code", std::to_string(err)},
-                             {"error", std::string{utils::ErrnoTranslator::describe_errno(err)}}}
+                             {"error", std::string{utils::ErrnoTranslator{}.describe_errno(err)}}}
                         );
                     },
                     m_telemetry

@@ -18,7 +18,7 @@ public:
      * @param code the errno value; `0` is explicit because `SSL_ERROR_SYSCALL` can return it.
      * @return a static description, or `Unknown error` for anything unhandled.
      */
-    [[nodiscard]] static std::string_view describe_errno(int code) noexcept
+    [[nodiscard]] std::string_view describe_errno(int code) const noexcept
     {
         switch (code) {
             case 0:

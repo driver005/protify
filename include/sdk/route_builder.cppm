@@ -125,7 +125,7 @@ public:
 
 private:
     /** @brief Wraps an SDK handler in a protocol handler that auto-sends. */
-    static interfaces::HandlerFn adapt(Handler handler)
+    interfaces::HandlerFn adapt(Handler handler) const
     {
         return [handler = std::move(handler)](
                    interfaces::io::IRequest& request,

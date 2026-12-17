@@ -43,7 +43,7 @@ TEST(liburing_for_each_cqe, walks_every_ready_cqe_from_head_to_tail)
         ring.cq.cqes = cqes.data();
 
         std::vector<int> seen;
-        liburing::for_each_cqe(
+        liburing::ForEachCqe{}(
             &ring,
             [&](io_uring_cqe* cqe)
             {
@@ -70,7 +70,7 @@ TEST(liburing_for_each_cqe, an_empty_ring_head_tail_never_invokes_func)
         ring.cq.cqes = cqes.data();
 
         int calls = 0;
-        liburing::for_each_cqe(
+        liburing::ForEachCqe{}(
             &ring,
             [&](io_uring_cqe*)
             {
@@ -96,7 +96,7 @@ TEST(liburing_for_each_cqe, head_wraps_around_the_ring_mask_once_it_exceeds_the_
         ring.cq.cqes = cqes.data();
 
         std::vector<int> seen;
-        liburing::for_each_cqe(
+        liburing::ForEachCqe{}(
             &ring,
             [&](io_uring_cqe* cqe)
             {

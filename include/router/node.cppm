@@ -2,7 +2,7 @@ export module router:node;
 
 import std;
 import interfaces;
-import :utils;
+import :edge_kind;
 import :consts;
 import :handler;
 import :middleware;
@@ -25,21 +25,6 @@ public:
         m_kind{kind},
         m_segment{std::move(segment)}
     {
-    }
-
-    /// @brief Classifies a raw segment into an edge kind plus the stored literal.
-    static std::pair<EdgeKind, std::string> classify(std::string_view segment)
-    {
-        if (segment.empty()) {
-            return {EdgeKind::PATH, std::string{}};
-        }
-        if (segment == "*") {
-            return {EdgeKind::WILD, std::string{}};
-        }
-        if (segment.front() == ':') {
-            return {EdgeKind::PARAM, std::string{}};
-        }
-        return {EdgeKind::PATH, std::string{segment}};
     }
 
     /**
@@ -97,6 +82,21 @@ public:
     [[nodiscard]] const std::map<Key, std::unique_ptr<RouteTreeNode>>& children() const noexcept
     {
         return m_children;
+    }
+
+    /// @brief Classifies a raw segment into an edge kind plus the stored literal.
+    [[nodiscard]] std::pair<EdgeKind, std::string> classify(std::string_view segment) const
+    {
+        if (segment.empty()) {
+            return {EdgeKind::PATH, std::string{}};
+        }
+        if (segment == "*") {
+            return {EdgeKind::WILD, std::string{}};
+        }
+        if (segment.front() == ':') {
+            return {EdgeKind::PARAM, std::string{}};
+        }
+        return {EdgeKind::PATH, std::string{segment}};
     }
 
 private:
