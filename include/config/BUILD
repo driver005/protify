@@ -4,9 +4,9 @@ congelado_module_library(
     name = "config",
     primary_interface = "base.cppm",
     partitions = [
-        "plugin_config.cppm",
-        "config_data.cppm",
-        "json_plugin_field_parser.cppm",
+        "plugin/config.cppm",
+        "config/data.cppm",
+        "json/plugin_field_parser.cppm",
         "loader.cppm",
     ],
     deps = [

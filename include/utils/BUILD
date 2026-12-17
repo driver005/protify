@@ -10,6 +10,6 @@ congelado_module_library(
 
 congelado_module_library(
     name = "utils_errno_translator",
-    primary_interface = "errno_translator.cppm",
+    primary_interface = "errno/translator.cppm",
     visibility = ["//visibility:public"],
 )

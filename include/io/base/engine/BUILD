@@ -1,7 +1,7 @@
 load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
 # io_base_engine: socket (sonic) + flow + zero-copy engine pieces.
-# sonic/win32*.cppm + sonic/wsa.cppm + sonic/os_payload.cppm are excluded on Linux:
+# sonic/win32*.cppm + sonic/wsa.cppm + sonic/os/payload.cppm are excluded on Linux:
 # sonic/base.cppm only imports them under #ifdef _WIN32.
 congelado_module_library(
     name = "io_base_engine",
@@ -11,16 +11,16 @@ congelado_module_library(
         "sonic/socket.cppm",
         "sonic/consts.cppm",
         "sonic/posix.cppm",
-        "sonic/posix_types.cppm",
-        "sonic/posix_ops.cppm",
-        "sonic/ssl_initializer.cppm",
-        "sonic/ssl_callback.cppm",
+        "sonic/posix/types.cppm",
+        "sonic/posix/ops.cppm",
+        "sonic/ssl/initializer.cppm",
+        "sonic/ssl/callback.cppm",
         "sonic/protocol.cppm",
-        "sonic/wait_mode.cppm",
-        "sonic/address_info.cppm",
+        "sonic/wait/mode.cppm",
+        "sonic/address/info.cppm",
         "sonic/event.cppm",
         "sonic/endpoint.cppm",
-        "sonic/socket_status.cppm",
+        "sonic/socket/status.cppm",
         "flow/flow.cppm",
         "flow/sender/sender.cppm",
         "flow/sender/async.cppm",
@@ -31,11 +31,11 @@ congelado_module_library(
         "flow/socket/socket.cppm",
         "flow/socket/sync.cppm",
         "types.cppm",
-        "completion_queue.cppm",
-        "connection_window.cppm",
+        "completion/queue.cppm",
+        "connection/window.cppm",
         "backend.cppm",
-        "socket_backend.cppm",
-        "zero_copy_connection.cppm",
+        "socket/backend.cppm",
+        "zero/copy_connection.cppm",
     ],
     deps = [
         "//include/contract:contract",

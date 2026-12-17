@@ -5,8 +5,8 @@ congelado_module_library(
     primary_interface = "base.cppm",
     partitions = [
         "entry.cppm",
-        "control_byte.cppm",
-        "raw_slot.cppm",
+        "control/byte.cppm",
+        "raw/slot.cppm",
         "swiss.cppm",
     ],
     visibility = ["//visibility:public"],

@@ -4,8 +4,8 @@ load("//third_party/toolchain:build_defs.bzl", "congelado_cc_test", "congelado_c
 
 cc_library(
     name = "database_postgres_plugin_obj",
-    module_interfaces = ["c_plugin.cppm"],
-    hdrs = ["c_plugin.cppm"],
+    module_interfaces = ["c/plugin.cppm"],
+    hdrs = ["c/plugin.cppm"],
     copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
         "//include/interfaces:interfaces",

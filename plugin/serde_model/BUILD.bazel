@@ -2,11 +2,11 @@ load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
 congelado_module_library(
     name = "serde_model",
-    primary_interface = "serde_model.cppm",
+    primary_interface = "serde/model.cppm",
     partitions = [
-        "field_converter.cppm",
-        "named_tuple.cppm",
-        "field_converter_serializable.cppm",
+        "field/converter.cppm",
+        "named/tuple.cppm",
+        "field/converter_serializable.cppm",
         "converters.cppm",
     ],
     deps = [

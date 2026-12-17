@@ -4,11 +4,11 @@ congelado_module_library(
     name = "io_extension_ping",
     primary_interface = "ping.cppm",
     partitions = [
-        "rtt_stats.cppm",
-        "action_kind.cppm",
+        "rtt/stats.cppm",
+        "action/kind.cppm",
         "action.cppm",
         "config.cppm",
-        "ping_tracker.cppm",
+        "ping/tracker.cppm",
     ],
     visibility = ["//visibility:public"],
 )
