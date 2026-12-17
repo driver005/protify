@@ -55,17 +55,3 @@ TEST(LoggerRegistry, MultipleLoggersAccumulateInOrder)
     EXPECT_EQ(registry.get_loggers()[0], first);
     EXPECT_EQ(registry.get_loggers()[1], second);
 }
-
-TEST(LoggerRegistry, SetActiveGetActiveRoundTrip)
-{
-    auto* previous = LoggerRegistry::get_active();
-
-    LoggerRegistry registry;
-    LoggerRegistry::set_active(&registry);
-    EXPECT_EQ(LoggerRegistry::get_active(), &registry);
-
-    LoggerRegistry::set_active(nullptr);
-    EXPECT_EQ(LoggerRegistry::get_active(), nullptr);
-
-    LoggerRegistry::set_active(previous);
-}

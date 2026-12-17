@@ -43,12 +43,8 @@ public:
             m_options.threads != 0
                 ? m_options.threads
                 : m_config.get_threads().value_or(std::thread::hardware_concurrency());
+        telemetry::bind_telemetry(&m_telemetry);
         m_thread_pool.emplace(m_contract_group, THREADS);
-
-        telemetry::LoggerRegistry::set_active(&m_logger_registry);
-        telemetry::TracerRegistry::set_active(&m_tracer_registry);
-        telemetry::MeterRegistry::set_active(&m_meter_registry);
-        telemetry::LogRecordRegistry::set_active(&m_log_record_registry);
 
         m_host.set_log(
             [](std::int32_t level, std::string_view message)
@@ -122,11 +118,8 @@ public:
         m_plugins->shutdown();
         m_serde_runtime.clear();
         m_thread_pool.reset();
-        m_log_record_registry.clear();
-        telemetry::LoggerRegistry::set_active(nullptr);
-        telemetry::TracerRegistry::set_active(nullptr);
-        telemetry::MeterRegistry::set_active(nullptr);
-        telemetry::LogRecordRegistry::set_active(nullptr);
+        m_telemetry.log_records().clear();
+        telemetry::bind_telemetry(nullptr);
     }
 
     void request_shutdown() noexcept
@@ -207,10 +200,7 @@ private:
     ServerRuntimeOptions m_options;
     config::Config m_config;
     router::RouterContext<> m_router;
-    telemetry::LoggerRegistry m_logger_registry;
-    telemetry::TracerRegistry m_tracer_registry;
-    telemetry::MeterRegistry m_meter_registry;
-    telemetry::LogRecordRegistry m_log_record_registry;
+    telemetry::Telemetry m_telemetry;
     contract::ContractRegistry m_contract_registry;
     contract::ContractGroup<> m_contract_group;
     io::base::leverage::Leverager<io::base::leverage::Context> m_leverager;

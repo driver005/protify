@@ -60,17 +60,6 @@ TEST(TracerRegistry, AddProviderRegistersAndNullIsNoOp)
     EXPECT_EQ(registry.get_providers().size(), 1);
 }
 
-TEST(TracerRegistry, SetActiveGetActiveRoundTrip)
-{
-    auto* previous = TracerRegistry::get_active();
-
-    TracerRegistry registry;
-    TracerRegistry::set_active(&registry);
-    EXPECT_EQ(TracerRegistry::get_active(), &registry);
-
-    TracerRegistry::set_active(previous);
-}
-
 TEST(MeterRegistry, StartsEmpty)
 {
     MeterRegistry registry;
@@ -87,17 +76,6 @@ TEST(MeterRegistry, AddProviderRegistersAndNullIsNoOp)
     registry.add_provider(std::make_shared<RegistryFakeMeterProvider>());
     EXPECT_TRUE(registry.has_provider());
     EXPECT_EQ(registry.get_providers().size(), 1);
-}
-
-TEST(MeterRegistry, SetActiveGetActiveRoundTrip)
-{
-    auto* previous = MeterRegistry::get_active();
-
-    MeterRegistry registry;
-    MeterRegistry::set_active(&registry);
-    EXPECT_EQ(MeterRegistry::get_active(), &registry);
-
-    MeterRegistry::set_active(previous);
 }
 
 TEST(LogRecordRegistry, StartsEmpty)
@@ -126,15 +104,4 @@ TEST(LogRecordRegistry, ClearDropsEveryProvider)
     registry.clear();
 
     EXPECT_FALSE(registry.has_provider());
-}
-
-TEST(LogRecordRegistry, SetActiveGetActiveRoundTrip)
-{
-    auto* previous = LogRecordRegistry::get_active();
-
-    LogRecordRegistry registry;
-    LogRecordRegistry::set_active(&registry);
-    EXPECT_EQ(LogRecordRegistry::get_active(), &registry);
-
-    LogRecordRegistry::set_active(previous);
 }

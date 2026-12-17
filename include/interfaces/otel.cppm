@@ -174,7 +174,7 @@ public:
 
 /**
  * @brief Metrics backend as a plugin capability, second of `IOtelProvider`'s three.
- * @note `telemetry::MeterRegistry` caches instrument handles, so facade calls stay cheap.
+ * @note `Telemetry` caches instrument handles, so facade calls stay cheap.
  */
 class IMeterProvider
 {

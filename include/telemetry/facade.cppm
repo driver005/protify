@@ -1,196 +1,146 @@
 module;
 
-#include <cstdio>
-#include <cstdlib>
-
 export module telemetry:facade;
 
 import std;
 import interfaces;
-import :registry;
+import :otel_telemetry;
+import :scoped_span;
 
-namespace telemetry {
+namespace telemetry::compat {
 
-/**
- * @brief The minimum level the stderr fallback path prints.
- * @note Plugin copies have empty registries, so their logs always take this path.
- * @note Override with `CONGELADO_LOG_LEVEL=debug|info|warning|error`.
- * @return the process-wide fallback threshold.
- */
-inline std::atomic<interfaces::LogLevel>& fallback_level() noexcept
+/** @brief Temporary compatibility slot for existing ambient call sites. */
+[[nodiscard]] inline Telemetry*& active_slot() noexcept
 {
-    static std::atomic<interfaces::LogLevel> level = []
-    {
-        const char* configured = std::getenv("CONGELADO_LOG_LEVEL");
-        if (configured != nullptr) {
-            const std::string_view VALUE{configured};
-            if (VALUE == "debug") {
-                return interfaces::LogLevel::DEBUG;
-            }
-            if (VALUE == "info") {
-                return interfaces::LogLevel::INFO;
-            }
-            if (VALUE == "warning" || VALUE == "warn") {
-                return interfaces::LogLevel::WARNING;
-            }
-            if (VALUE == "error") {
-                return interfaces::LogLevel::ERROR;
-            }
-        }
-        return interfaces::LogLevel::INFO;
-    }();
-    return level;
+    static Telemetry* active{nullptr};
+    return active;
 }
 
-/**
- * @brief Overrides the stderr fallback threshold (see `fallback_level()`).
- * @param level lowest level the fallback still prints.
- */
-inline void set_fallback_level(interfaces::LogLevel level) noexcept
+/** @brief Returns the bound service, or a process-local fallback service. */
+[[nodiscard]] inline Telemetry& current() noexcept
 {
-    fallback_level().store(level, std::memory_order_relaxed);
-}
-
-// Never throws. Falls back to stderr before any logger is registered.
-// After registration, fans out to all registered loggers.
-inline void write_to_plugin(interfaces::LogLevel level, std::string_view message) noexcept
-{
-    try {
-        // No active registry, or nothing registered in it yet — fall back to stderr so
-        // the message isn't just lost, then bail early since there's no fan-out target to
-        // reach.
-        auto* active_registry = LoggerRegistry::get_active();
-        static const std::vector<std::shared_ptr<interfaces::ILogger>> EMPTY_LOGGERS;
-        const auto& all_loggers =
-            active_registry != nullptr ? active_registry->get_loggers() : EMPTY_LOGGERS;
-        if (all_loggers.empty()) {
-            if (level < fallback_level().load(std::memory_order_relaxed)) {
-                return;
-            }
-            std::println(stderr, "[pre-logger] {}", message);
-            if (level == interfaces::LogLevel::FATAL) {
-                std::abort();
-            }
-            return;
-        }
-        // Fan the message out to every registered logger, lowkey a broadcast — Error
-        // and Fatal both route through the error() path, everything else through write().
-        for (const auto& logger: all_loggers) {
-            if (level == interfaces::LogLevel::ERROR || level == interfaces::LogLevel::FATAL) {
-                logger->error(message);
-            } else {
-                logger->write(level, message);
-            }
-        }
-        // Fatal always aborts the process — but only after every logger got its shot
-        // at recording the message first.
-        if (level == interfaces::LogLevel::FATAL) {
-            std::abort();
-        }
-    } catch (...) {
-        // This function must never let an exception escape — a failure while logging
-        // is equivalent to the noexcept violation that would otherwise terminate anyway.
-        std::abort();
+    if (Telemetry* active = active_slot(); active != nullptr) {
+        return *active;
     }
+    static Telemetry* fallback = new Telemetry{};
+    return *fallback;
 }
 
-} // namespace telemetry
+} // namespace telemetry::compat
 
 export namespace telemetry {
+
+/** @brief Binds the compatibility facade to the runtime-owned service. */
+inline void bind_telemetry(Telemetry* telemetry) noexcept
+{
+    compat::active_slot() = telemetry;
+}
+
+/** @brief Compatibility proxy for `telemetry::otel.*` call sites. */
+class OtelProxy
+{
+public:
+    [[nodiscard]] ScopedSpan span(
+        std::string_view name,
+        interfaces::SpanKind kind = interfaces::SpanKind::INTERNAL,
+        std::span<const interfaces::Attribute> attrs = {}
+    )
+    {
+        return compat::current().span(name, kind, attrs);
+    }
+
+    [[nodiscard]] ScopedSpan span(
+        std::string_view name,
+        interfaces::SpanKind kind,
+        const interfaces::SpanContext& parent,
+        std::span<const interfaces::Attribute> attrs = {}
+    )
+    {
+        return compat::current().span(name, kind, parent, attrs);
+    }
+
+    [[nodiscard]] std::optional<interfaces::SpanContext>
+    parse_traceparent(std::string_view header) const
+    {
+        return compat::current().parse_traceparent(header);
+    }
+
+    void event(
+        std::string_view event_name,
+        std::unordered_map<std::string, std::string> payload = {}
+    ) noexcept
+    {
+        compat::current().event(event_name, std::move(payload));
+    }
+
+    void counter(
+        std::string_view name,
+        double value,
+        std::span<const interfaces::Attribute> attrs = {}
+    ) noexcept
+    {
+        compat::current().counter(name, value, attrs);
+    }
+
+    void histogram(
+        std::string_view name,
+        double value,
+        std::span<const interfaces::Attribute> attrs = {}
+    ) noexcept
+    {
+        compat::current().histogram(name, value, attrs);
+    }
+};
+
+inline OtelProxy otel{};
 
 template<typename... Args>
     requires(std::formattable<Args, char> && ...)
 void log(interfaces::LogLevel level, std::format_string<Args...> fmt, Args&&... args) noexcept
 {
-    try {
-        write_to_plugin(level, std::format(fmt, std::forward<Args>(args)...));
-    } catch (...) {
-        std::abort();
-    }
+    compat::current().log(level, fmt, std::forward<Args>(args)...);
 }
 
 template<typename... Args>
     requires(std::formattable<Args, char> && ...)
 void info(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
 {
-    try {
-        log(interfaces::LogLevel::INFO,
-            "|{}| {}",
-            name,
-            std::format(fmt, std::forward<Args>(args)...));
-    } catch (...) {
-        std::abort();
-    }
+    compat::current().info(name, fmt, std::forward<Args>(args)...);
 }
 
 template<typename... Args>
     requires(std::formattable<Args, char> && ...)
 void debug(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
 {
-    try {
-        log(interfaces::LogLevel::DEBUG,
-            "|{}| {}",
-            name,
-            std::format(fmt, std::forward<Args>(args)...));
-    } catch (...) {
-        std::abort();
-    }
+    compat::current().debug(name, fmt, std::forward<Args>(args)...);
 }
 
 template<typename... Args>
     requires(std::formattable<Args, char> && ...)
 void important(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
 {
-    try {
-        log(interfaces::LogLevel::IMPORTANT,
-            "|{}| {}",
-            name,
-            std::format(fmt, std::forward<Args>(args)...));
-    } catch (...) {
-        std::abort();
-    }
+    compat::current().important(name, fmt, std::forward<Args>(args)...);
 }
 
 template<typename... Args>
     requires(std::formattable<Args, char> && ...)
 void warning(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
 {
-    try {
-        log(interfaces::LogLevel::WARNING,
-            "|{}| {}",
-            name,
-            std::format(fmt, std::forward<Args>(args)...));
-    } catch (...) {
-        std::abort();
-    }
+    compat::current().warning(name, fmt, std::forward<Args>(args)...);
 }
 
 template<typename... Args>
     requires(std::formattable<Args, char> && ...)
 void error(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
 {
-    try {
-        log(interfaces::LogLevel::ERROR,
-            "|{}| {}",
-            name,
-            std::format(fmt, std::forward<Args>(args)...));
-    } catch (...) {
-        std::abort();
-    }
+    compat::current().error(name, fmt, std::forward<Args>(args)...);
 }
 
 template<typename... Args>
     requires(std::formattable<Args, char> && ...)
 void fatal(std::string_view name, std::format_string<Args...> fmt, Args&&... args) noexcept
 {
-    try {
-        log(interfaces::LogLevel::FATAL,
-            "|{}| {}",
-            name,
-            std::format(fmt, std::forward<Args>(args)...));
-    } catch (...) {
-        std::abort();
-    }
+    compat::current().fatal(name, fmt, std::forward<Args>(args)...);
 }
 
 } // namespace telemetry

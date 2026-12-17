@@ -5,8 +5,14 @@ congelado_module_library(
     primary_interface = "telemetry.cppm",
     partitions = [
         "registry.cppm",
+        "fallback_logger.cppm",
+        "span_stack.cppm",
+        "id_generator.cppm",
+        "scoped_span.cppm",
         "facade.cppm",
-        "otel/registry.cppm",
+        "otel/tracer_registry.cppm",
+        "otel/meter_registry.cppm",
+        "otel/log_record_registry.cppm",
         "otel/telemetry.cppm",
     ],
     deps = [
