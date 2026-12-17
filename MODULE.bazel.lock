@@ -82,6 +82,8 @@
     "https://bcr.bazel.build/modules/jsoncpp/1.9.6/MODULE.bazel": "2f8d20d3b7d54143213c4dfc3d98225c42de7d666011528dc8fe91591e2e17b0",
     "https://bcr.bazel.build/modules/jsoncpp/1.9.6/source.json": "a04756d367a2126c3541682864ecec52f92cdee80a35735a3cb249ce015ca000",
     "https://bcr.bazel.build/modules/libpfm/4.11.0/MODULE.bazel": "45061ff025b301940f1e30d2c16bea596c25b176c8b6b3087e92615adbd52902",
+    "https://bcr.bazel.build/modules/libsodium/1.0.22/MODULE.bazel": "23076c695822dd512657588f6cf03e30133463c3359937b9602fe9d5abbea3b0",
+    "https://bcr.bazel.build/modules/libsodium/1.0.22/source.json": "2083326b35e557175cb1e1670bfee2e4dade56b10b6f7d8e131598501e805073",
     "https://bcr.bazel.build/modules/lz4/1.9.4.bcr.2/MODULE.bazel": "b666a726d8f7cb663f72ddf92593cee78f3e355da1a2b3e2ccca9a7194db9dc0",
     "https://bcr.bazel.build/modules/lz4/1.9.4.bcr.2/source.json": "d6aec8da36194dc12c58065d44a21d927b7ba2efc5c11d9f753b8b86f5d0eb51",
     "https://bcr.bazel.build/modules/ncurses/6.4.20221231.bcr.11/MODULE.bazel": "ef03f49137ca4abaf6648c795635abb21024d74e97822016cda9dc817e1418ae",

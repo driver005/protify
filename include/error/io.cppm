@@ -17,3 +17,4 @@ export import :string_decode_error;
 export import :compression_error;
 export import :handle_error;
 export import :tls_error;
+export import :crypto;

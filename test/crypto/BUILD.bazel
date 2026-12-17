@@ -1,0 +1,36 @@
+load("//third_party/toolchain:build_defs.bzl", "congelado_cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+congelado_cc_test(
+    name = "key",
+    srcs = ["key_test.cc"],
+    deps = [
+        "//include/crypto:crypto",
+        "//include/error:error",
+        "@googletest//:gtest_main",
+    ],
+    linkopts = ["-lcrypto", "-lssl"],
+)
+
+congelado_cc_test(
+    name = "ratchet",
+    srcs = ["ratchet_test.cc"],
+    deps = [
+        "//include/crypto:crypto",
+        "//include/error:error",
+        "@googletest//:gtest_main",
+    ],
+    linkopts = ["-lcrypto", "-lssl"],
+)
+
+congelado_cc_test(
+    name = "service",
+    srcs = ["service_test.cc"],
+    deps = [
+        "//include/crypto:crypto",
+        "//include/error:error",
+        "@googletest//:gtest_main",
+    ],
+    linkopts = ["-lcrypto", "-lssl"],
+)
