@@ -9,11 +9,11 @@ congelado_module_library(
         "span_stack.cppm",
         "id_generator.cppm",
         "scoped_span.cppm",
-        "facade.cppm",
         "otel/tracer_registry.cppm",
         "otel/meter_registry.cppm",
         "otel/log_record_registry.cppm",
         "otel/telemetry.cppm",
+        "ref.cppm",
     ],
     deps = [
         "//include/interfaces:interfaces",

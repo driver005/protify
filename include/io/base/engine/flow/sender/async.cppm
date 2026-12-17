@@ -22,10 +22,11 @@ public:
      * @brief Builds a sender with no error callback, unarmed.
      * @param worker worker whose fd it writes.
      */
-    Sender(Worker& worker) :
+    Sender(Worker& worker, telemetry::TelemetryRef telemetry = {}) :
         m_worker{worker},
         m_on_error{nullptr},
-        m_fatal{false}
+        m_fatal{false},
+        m_telemetry{telemetry}
     {
     }
 
@@ -34,10 +35,15 @@ public:
      * @param worker worker whose fd it writes.
      * @param on_error fatal write-error callback.
      */
-    Sender(Worker& worker, shared::ErrorCallback on_error) :
+    Sender(
+        Worker& worker,
+        shared::ErrorCallback on_error,
+        telemetry::TelemetryRef telemetry = {}
+    ) :
         m_worker{worker},
         m_on_error{std::move(on_error)},
-        m_fatal{false}
+        m_fatal{false},
+        m_telemetry{telemetry}
     {
         attach();
     }
@@ -83,7 +89,7 @@ public:
      */
     void send(::io::buffering::BufferNode slot)
     {
-        telemetry::debug(
+        m_telemetry.debug(
             "io/send",
             "fd {} enqueue {} bytes",
             m_worker.get().get_fd(),
@@ -111,10 +117,10 @@ public:
         {
             // Keep pumping writes while alive, release once fatally stalled.
             if (resume()) {
-                telemetry::debug("io/send", "fd {} rescheduled", m_worker.get().get_fd());
+                m_telemetry.debug("io/send", "fd {} rescheduled", m_worker.get().get_fd());
                 shared::this_handler::shedule();
             } else {
-                telemetry::debug("io/send", "fd {} releasing", m_worker.get().get_fd());
+                m_telemetry.debug("io/send", "fd {} releasing", m_worker.get().get_fd());
                 shared::this_handler::release();
             }
         };
@@ -150,14 +156,14 @@ public:
             try {
                 std::rethrow_exception(eptr);
             } catch (const std::system_error& e) {
-                telemetry::warning(
+                m_telemetry.warning(
                     "io/send",
                     "fd {} sys error: {} ({})",
                     m_worker.get().get_fd(),
                     e.what(),
                     e.code().value()
                 );
-                telemetry::otel.event(
+                m_telemetry.event(
                     "io.send.sys_error",
                     {{"fd", std::to_string(m_worker.get().get_fd())},
                      {"error", e.what()},
@@ -165,20 +171,20 @@ public:
                 );
                 m_on_error(m_worker.get().get_fd(), e.code().value());
             } catch (const std::exception& e) {
-                telemetry::warning(
+                m_telemetry.warning(
                     "io/send",
                     "fd {} exception: {}",
                     m_worker.get().get_fd(),
                     e.what()
                 );
-                telemetry::otel.event(
+                m_telemetry.event(
                     "io.send.exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}, {"error", e.what()}}
                 );
                 m_on_error(m_worker.get().get_fd(), -1);
             } catch (...) {
-                telemetry::warning("io/send", "fd {} unknown exception", m_worker.get().get_fd());
-                telemetry::otel.event(
+                m_telemetry.warning("io/send", "fd {} unknown exception", m_worker.get().get_fd());
+                m_telemetry.event(
                     "io.send.unknown_exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}}
                 );
@@ -263,7 +269,7 @@ private:
 
         // Fire the async write, wiring the completion lambda to hand the result back to
         // on_write_complete() once it lands.
-        telemetry::debug("io/send", "fd {} tx attempt {} bytes", FD, size);
+        m_telemetry.debug("io/send", "fd {} tx attempt {} bytes", FD, size);
         m_worker.get().async_send(
             data,
             static_cast<unsigned>(size),
@@ -283,15 +289,15 @@ private:
         const auto FD = m_worker.get().get_fd();
         // Transient would-block — nothing consumed, just try again next time round.
         if (result == -EAGAIN || result == -EWOULDBLOCK) {
-            telemetry::debug("io/send", "fd {} would block, reschedule", FD);
+            m_telemetry.debug("io/send", "fd {} would block, reschedule", FD);
             return;
         }
 
         // Any other negative result is a real, fatal send error.
         if (result < 0) {
             const auto ERROR_CODE = -result;
-            telemetry::warning("io/send", "fd {} send error: {}", FD, ERROR_CODE);
-            telemetry::otel.event(
+            m_telemetry.warning("io/send", "fd {} send error: {}", FD, ERROR_CODE);
+            m_telemetry.event(
                 "io.send.send_error",
                 {{"fd", std::to_string(FD)}, {"error_code", std::to_string(ERROR_CODE)}}
             );
@@ -301,7 +307,7 @@ private:
         }
 
         // Success — drop the bytes that actually made it off the front of the queue.
-        telemetry::debug("io/send", "fd {} tx {} bytes", FD, result);
+        m_telemetry.debug("io/send", "fd {} tx {} bytes", FD, result);
         m_pool.get_view().consume(result);
     }
 
@@ -309,6 +315,7 @@ private:
     ::io::buffering::BufferWriter m_pool;
     shared::ErrorCallback m_on_error;
     bool m_fatal;
+    telemetry::TelemetryRef m_telemetry;
 };
 
 static_assert(

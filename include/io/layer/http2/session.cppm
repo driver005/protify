@@ -38,10 +38,14 @@ public:
         ::shared::CloseCallback close_callback,
         HttpExtensionRegistry& extension_registry,
         interfaces::io::ReceiveDispatchFn dispatch = {},
-        bool is_server = true
+        bool is_server = true,
+        telemetry::TelemetryRef telemetry = {}
     ) :
-        m_connection_stream{m_local_settings, m_remote_settings},
+        m_telemetry{telemetry},
         m_is_server{is_server},
+        m_local_settings{telemetry},
+        m_remote_settings{telemetry},
+        m_connection_stream{m_local_settings, m_remote_settings, telemetry},
         m_submiter{std::move(send_callback)},
         m_closer{std::move(close_callback)},
         m_safe_header{std::nullopt},
@@ -100,7 +104,7 @@ public:
                    m_local_settings.get_max_frame_size()
                };
 
-        telemetry::debug("http2/session", "HEADERS frame size={}", node.get_written());
+        m_telemetry.debug("http2/session", "HEADERS frame size={}", node.get_written());
 
         // Drive the stream state machine forward for the send side. END_STREAM belongs on this
         // HEADERS frame only when there is no body: with a body, the encoder appends DATA frames
@@ -142,8 +146,8 @@ public:
             while (receive_one(reader)) {}
         } catch (const error::http::ConnectionError& e) {
             // Connection-wide violation — tear the whole session down via close()/GOAWAY.
-            telemetry::warning("http2/session", "connection error: {}", e.what());
-            telemetry::otel.event("http2.session.connection_error", {{"error", e.what()}});
+            m_telemetry.warning("http2/session", "connection error: {}", e.what());
+            m_telemetry.event("http2.session.connection_error", {{"error", e.what()}});
 
             close(e.get_code(), e.get_last_stream_id());
         } catch (const error::http::StreamError& e) {
@@ -153,15 +157,15 @@ public:
 
             shared_codec::ByteCodec<>::write_big_endian(payload, std::to_underlying(e.get_code()));
 
-            auto frame = FrameBuilder<types::FrameRole::SENDER>{}
+            auto frame = FrameBuilder<types::FrameRole::SENDER>{m_telemetry}
                              .add_type(types::FrameType::RST_STREAM)
                              .add_flags(0)
                              .add_stream_id(e.get_stream_id())
                              .add_payload(payload)
                              .build();
 
-            telemetry::warning("http2/session", "stream {} error: {}", e.get_stream_id(), e.what());
-            telemetry::otel.event(
+            m_telemetry.warning("http2/session", "stream {} error: {}", e.get_stream_id(), e.what());
+            m_telemetry.event(
                 "http2.session.stream_error",
                 {{"stream_id", std::to_string(e.get_stream_id())}, {"error", e.what()}}
             );
@@ -204,7 +208,7 @@ private:
             if (m_remote_settings.is_acknowledged()) {
                 if (m_remote_settings.get_delta_window_on_settings() > 0) {
                     for (auto& [id, stream]: m_streams) {
-                        telemetry::debug(
+                        m_telemetry.debug(
                             "http2/session",
                             "stream {} send_window +{}",
                             id,
@@ -217,7 +221,7 @@ private:
                     }
 
                     m_remote_settings.set_delta_window_on_settings(0);
-                    telemetry::debug("http2/session", "remote settings ACK, windows updated");
+                    m_telemetry.debug("http2/session", "remote settings ACK, windows updated");
                 }
 
                 m_remote_settings.set_state(SettingsState::IMPLEMENTED);
@@ -240,7 +244,7 @@ private:
 
         auto stream_id = header.get_stream_id();
 
-        telemetry::debug(
+        m_telemetry.debug(
             "http2/session",
             "frame type={} stream={} len={}",
             header.get_type(),
@@ -285,7 +289,7 @@ private:
 
                     m_connection_stream.apply_recv_window(INCREMENT);
                     send_frame(
-                        FrameBuilder<types::FrameRole::SENDER>{}
+                        FrameBuilder<types::FrameRole::SENDER>{m_telemetry}
                             .add_type(types::FrameType::WINDOW_UPDATE)
                             .add_flags(0)
                             .add_stream_id(0)
@@ -329,7 +333,7 @@ public:
                     WriteFrameBuilderAdaptor{frame, m_local_settings.get_max_frame_size()} |
                     std::ranges::to<::io::buffering::BufferNode>(size);
 
-        telemetry::debug("http2/session", "sending frame size={}", node.get_written());
+        m_telemetry.debug("http2/session", "sending frame size={}", node.get_written());
 
         m_submiter(std::move(node));
     }
@@ -456,8 +460,8 @@ private:
         try {
             m_dispatch(req, res, std::move(send));
         } catch (const std::exception& e) {
-            telemetry::error("http2/session", "handler threw: {}", e.what());
-            telemetry::otel.event("http2.session.handler_exception", {{"error", e.what()}});
+            m_telemetry.error("http2/session", "handler threw: {}", e.what());
+            m_telemetry.event("http2.session.handler_exception", {{"error", e.what()}});
             res.set_status(interfaces::io::types::Status::INTERNAL_SERVER_ERROR);
             send_response(stream_id);
             erase_inflight(stream_id);
@@ -484,7 +488,7 @@ private:
         if (it == m_streams.end() || !it->second) {
             // The peer reset/cancelled this stream while the handler was running — dropping the
             // response is the correct outcome, not a crash.
-            telemetry::debug(
+            m_telemetry.debug(
                 "http2/session",
                 "stream {} closed before its response was sent, dropping it",
                 stream_id
@@ -568,7 +572,8 @@ private:
             m_local_settings,
             m_remote_settings,
             true,
-            m_is_server
+            m_is_server,
+            m_telemetry
         );
 
         auto [new_it, inserted] = m_streams.emplace(stream_id, std::move(stream));
@@ -596,7 +601,7 @@ private:
                        io::shared_codec::endian::WriteBigEndianAdaptor{std::to_underlying(code)} |
                        std::ranges::to<std::vector<std::byte>>();
 
-        auto frame = FrameBuilder<types::FrameRole::SENDER>{}
+        auto frame = FrameBuilder<types::FrameRole::SENDER>{m_telemetry}
                          .add_type(types::FrameType::GOAWAY)
                          .add_flags(0)
                          .add_stream_id(0)
@@ -605,7 +610,7 @@ private:
 
         send_frame(frame);
 
-        telemetry::info("http2/session", "GOAWAY sent: {} last_stream={}", code, stream_id);
+        m_telemetry.info("http2/session", "GOAWAY sent: {} last_stream={}", code, stream_id);
     }
 
     /**
@@ -618,7 +623,7 @@ private:
     {
         // Not enough bytes buffered yet for a full fixed-size header — caller retries later.
         if (target.size() < HEADER_SIZE) {
-            telemetry::debug(
+            m_telemetry.debug(
                 "http2/session",
                 "incomplete header expected={} got={}",
                 HEADER_SIZE,
@@ -695,6 +700,7 @@ private:
         );
     }
 
+    telemetry::TelemetryRef m_telemetry;
     std::uint32_t m_last_server_stream_id = 0;
     std::uint32_t m_last_client_stream_id = 1;
     // Whether this endpoint is the server — decides which sink inbound HPACK decodes into.

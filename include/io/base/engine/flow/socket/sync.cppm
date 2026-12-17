@@ -28,8 +28,17 @@ public:
      * @param end endpoint to bind and listen on.
      * @param leverager leverager backing this socket.
      */
-    ServerBaseSocket(socket::Endpoint end, Leverager& leverager) :
-        m_socket{socket::Socket<Protocol, true>{std::move(end), std::ref(leverager)}} {};
+    ServerBaseSocket(
+        socket::Endpoint end,
+        Leverager& leverager,
+        telemetry::TelemetryRef telemetry = {}
+    ) :
+        m_socket{socket::Socket<Protocol, true>{
+            std::move(end),
+            std::ref(leverager),
+            telemetry
+        }},
+        m_telemetry{telemetry} {};
 
     /** @brief Default destructor; `on_released()` closes the socket. */
     ~ServerBaseSocket() override = default;
@@ -48,7 +57,8 @@ public:
         m_on_accept{std::move(other.m_on_accept)},
         m_cert_path{std::move(other.m_cert_path)},
         m_key_path{std::move(other.m_key_path)},
-        m_closed{other.m_closed}
+        m_closed{other.m_closed},
+        m_telemetry{other.m_telemetry}
     {
     }
 
@@ -66,6 +76,7 @@ public:
             m_cert_path = std::move(other.m_cert_path);
             m_key_path = std::move(other.m_key_path);
             m_closed = other.m_closed;
+            m_telemetry = other.m_telemetry;
         }
         return *this;
     };
@@ -140,7 +151,7 @@ public:
         socket::Socket<Protocol> accepted_socket = m_socket.sync_accept();
         if (accepted_socket) {
             // Got one — flip it non-blocking and hand it off to the accept callback.
-            telemetry::debug(
+            m_telemetry.debug(
                 "io/socket",
                 "accepted {} from {}",
                 m_socket.get_endpoint().to_string(),
@@ -159,12 +170,12 @@ public:
     {
         // Closed listening socket never resumes.
         if (m_closed) {
-            telemetry::warning(
+            m_telemetry.warning(
                 "io/socket",
                 "endpoint {} closed, cannot resume",
                 m_socket.get_endpoint().to_string()
             );
-            telemetry::otel.event(
+            m_telemetry.event(
                 "io.socket.closed_cannot_resume",
                 {{"endpoint", m_socket.get_endpoint().to_string()}}
             );
@@ -249,6 +260,7 @@ private:
     std::string m_cert_path{"./server.crt"};
     std::string m_key_path{"./server.key"};
     bool m_closed{false};
+    telemetry::TelemetryRef m_telemetry;
 };
 
 template<socket::Protocol Protocol>
@@ -260,8 +272,17 @@ public:
      * @param end endpoint to connect to.
      * @param leverager leverager backing this socket.
      */
-    ClientBaseSocket(socket::Endpoint end, Leverager& leverager) :
-        m_socket{socket::Socket<Protocol, true>{std::move(end), std::ref(leverager)}} {};
+    ClientBaseSocket(
+        socket::Endpoint end,
+        Leverager& leverager,
+        telemetry::TelemetryRef telemetry = {}
+    ) :
+        m_socket{socket::Socket<Protocol, true>{
+            std::move(end),
+            std::ref(leverager),
+            telemetry
+        }},
+        m_telemetry{telemetry} {};
 
     /** @brief Default destructor; `on_released()` closes the socket. */
     ~ClientBaseSocket() override = default;
@@ -277,7 +298,8 @@ public:
      */
     ClientBaseSocket(ClientBaseSocket&& other) noexcept :
         m_socket{std::move(other.m_socket)},
-        m_closed{other.m_closed}
+        m_closed{other.m_closed},
+        m_telemetry{other.m_telemetry}
     {
     }
 
@@ -292,6 +314,7 @@ public:
         if (this != &other) {
             m_socket = std::move(other.m_socket);
             m_closed = other.m_closed;
+            m_telemetry = other.m_telemetry;
         }
         return *this;
     };
@@ -315,12 +338,12 @@ public:
         // Attempt the sync connect — bail (silently, per the warning above) if it didn't land.
         auto connect_status = m_socket.sync_connect();
         if (connect_status.get_status() != socket::VALUES::VALID) {
-            telemetry::error(
+            m_telemetry.error(
                 "io/flow/client",
                 "connect to {} failed",
                 m_socket.get_endpoint().to_string()
             );
-            telemetry::otel.event(
+            m_telemetry.event(
                 "io.flow.client.connect_failed",
                 {{"endpoint", m_socket.get_endpoint().to_string()}}
             );
@@ -369,6 +392,7 @@ public:
 private:
     socket::Socket<Protocol, true> m_socket;
     bool m_closed{false};
+    telemetry::TelemetryRef m_telemetry;
 };
 
 template<socket::Protocol Protocol>
@@ -382,9 +406,14 @@ public:
      * @param socket raw socket to handshake over.
      * @param on_success callback with the handshaked socket.
      */
-    ConnectorSocket(socket::Socket<Protocol> socket, OnHandshakeComplete on_success) :
+    ConnectorSocket(
+        socket::Socket<Protocol> socket,
+        OnHandshakeComplete on_success,
+        telemetry::TelemetryRef telemetry = {}
+    ) :
         m_socket{std::move(socket)},
-        m_on_success{std::move(on_success)} {};
+        m_on_success{std::move(on_success)},
+        m_telemetry{telemetry} {};
 
     /** @brief Default destructor; `on_released()` closes the socket. */
     ~ConnectorSocket() override = default;
@@ -401,7 +430,8 @@ public:
     ConnectorSocket(ConnectorSocket&& other) noexcept :
         m_socket{std::move(other.m_socket)},
         m_on_success{std::move(other.m_on_success)},
-        m_on_released_extra{std::move(other.m_on_released_extra)}
+        m_on_released_extra{std::move(other.m_on_released_extra)},
+        m_telemetry{other.m_telemetry}
     {
     }
 
@@ -417,6 +447,7 @@ public:
             m_socket = std::move(other.m_socket);
             m_on_success = std::move(other.m_on_success);
             m_on_released_extra = std::move(other.m_on_released_extra);
+            m_telemetry = other.m_telemetry;
         }
         return *this;
     };
@@ -439,14 +470,14 @@ public:
         socket::SocketStatus status = m_socket.sync_handshake();
         if (status.is_valid()) {
             // Done — hand the now-encrypted socket off and report success.
-            telemetry::info("io/connector", "fd {} handshake ok", get_fd());
+            m_telemetry.info("io/connector", "fd {} handshake ok", get_fd());
             m_on_success(std::move(m_socket));
             return ConnectResult::SUCCESS;
         }
         if (status.is_errored()) {
             // Hard failure — nothing more to try.
-            telemetry::warning("io/connector", "fd {} handshake failed", get_fd());
-            telemetry::otel.event(
+            m_telemetry.warning("io/connector", "fd {} handshake failed", get_fd());
+            m_telemetry.event(
                 "io.connector.handshake_failed",
                 {{"fd", std::to_string(get_fd())}}
             );
@@ -454,7 +485,7 @@ public:
         }
 
         // Neither valid nor errored yet — needs another pass.
-        telemetry::debug("io/connector", "fd {} handshake...", get_fd());
+        m_telemetry.debug("io/connector", "fd {} handshake...", get_fd());
         return ConnectResult::IN_PROGRESS;
     }
 
@@ -532,6 +563,7 @@ private:
     socket::Socket<Protocol> m_socket;
     OnHandshakeComplete m_on_success;
     std::function<void()> m_on_released_extra;
+    telemetry::TelemetryRef m_telemetry;
 };
 
 template<socket::Protocol Protocol>
@@ -542,10 +574,11 @@ public:
      * @brief Builds a worker with no callbacks wired.
      * @param socket connected socket this worker reads and writes.
      */
-    WorkerSocket(socket::Socket<Protocol> socket) :
+    WorkerSocket(socket::Socket<Protocol> socket, telemetry::TelemetryRef telemetry = {}) :
         m_socket{std::move(socket)},
-        m_sender{m_socket},
-        m_receiver{m_socket}
+        m_sender{m_socket, telemetry},
+        m_receiver{m_socket, telemetry},
+        m_telemetry{telemetry}
     {
     }
 
@@ -558,11 +591,13 @@ public:
     WorkerSocket(
         socket::Socket<Protocol> socket,
         shared::ErrorCallback on_send_error,
-        shared::ErrorCallback on_receive_error
+        shared::ErrorCallback on_receive_error,
+        telemetry::TelemetryRef telemetry = {}
     ) :
         m_socket{std::move(socket)},
-        m_sender{m_socket, std::move(on_send_error)},
-        m_receiver{m_socket, std::move(on_receive_error)}
+        m_sender{m_socket, std::move(on_send_error), telemetry},
+        m_receiver{m_socket, std::move(on_receive_error), telemetry},
+        m_telemetry{telemetry}
     {
     }
 
@@ -577,11 +612,13 @@ public:
         socket::Socket<Protocol> socket,
         shared::ReadCallback on_read,
         shared::ErrorCallback on_send_error,
-        shared::ErrorCallback on_receive_error
+        shared::ErrorCallback on_receive_error,
+        telemetry::TelemetryRef telemetry = {}
     ) :
         m_socket{std::move(socket)},
-        m_sender{m_socket, std::move(on_send_error)},
-        m_receiver{m_socket, std::move(on_read), std::move(on_receive_error)}
+        m_sender{m_socket, std::move(on_send_error), telemetry},
+        m_receiver{m_socket, std::move(on_read), std::move(on_receive_error), telemetry},
+        m_telemetry{telemetry}
     {
         // Every callback's already wired via the init list — just validate/finalize both halves.
         build();
@@ -658,7 +695,7 @@ public:
     void close()
     {
         // Mark both halves closed before actually tearing down the socket underneath them.
-        telemetry::debug("io/worker", "fd {} closed", get_fd());
+        m_telemetry.debug("io/worker", "fd {} closed", get_fd());
         m_sender.set_closed();
         m_receiver.set_closed();
 
@@ -736,6 +773,7 @@ private:
     Receiver<socket::Socket<Protocol>, socket::SocketStatus> m_receiver;
     std::optional<contract::Contract<>> m_sender_contract;
     std::optional<contract::Contract<>> m_receiver_contract;
+    telemetry::TelemetryRef m_telemetry;
 };
 
 // Wrapper that connects the base cocket to the worker and manages the types for the thread model.
@@ -752,18 +790,24 @@ public:
      * @param leverager leverager backing the base socket.
      * @param controller controller workers are registered against.
      */
-    ServerFlowSocket(socket::Endpoint end, Leverager& leverager, Controller& controller) :
-        m_base_socket{std::move(end), leverager},
+    ServerFlowSocket(
+        socket::Endpoint end,
+        Leverager& leverager,
+        Controller& controller,
+        telemetry::TelemetryRef telemetry = {}
+    ) :
+        m_base_socket{std::move(end), leverager, telemetry},
         m_leverager{leverager},
         m_controller{controller},
-        m_on_established{nullptr} {};
+        m_on_established{nullptr},
+        m_telemetry{telemetry} {};
 
     /** @brief Closes the base socket and every live worker. */
     ~ServerFlowSocket()
     {
         // Stop accepting new connections first, then walk and close out every worker still
-        // hanging around in the map. Nothing here can actually throw: telemetry::*/
-        // telemetry::otel.event are noexcept end to end, and Endpoint::to_string() (the one
+        // hanging around in the map. Nothing here can actually throw: m_telemetry logging
+        // calls are noexcept end to end, and Endpoint::to_string() (the one
         // real throw site this used to guard) is noexcept now too — see its own doc.
         m_base_socket.set_closed();
         // Same releaser race as stop_accepting(): the accept contract's releaser calls back into
@@ -773,7 +817,7 @@ public:
             m_base_socket_contract->wait_release(std::chrono::seconds(5));
             m_base_socket_contract.reset();
         }
-        telemetry::debug(
+        m_telemetry.debug(
             "io/flow",
             "closing base socket {}",
             m_base_socket.get_endpoint().to_string()
@@ -800,7 +844,8 @@ public:
         m_workers{std::move(other.m_workers)},
         m_pending_connectors{std::move(other.m_pending_connectors)},
         m_on_established(std::move(other.m_on_established)),
-        m_base_socket_contract{std::move(other.m_base_socket_contract)}
+        m_base_socket_contract{std::move(other.m_base_socket_contract)},
+        m_telemetry{other.m_telemetry}
     {
     }
 
@@ -820,6 +865,7 @@ public:
             m_pending_connectors = std::move(other.m_pending_connectors);
             m_on_established = std::move(other.m_on_established);
             m_base_socket_contract = std::move(other.m_base_socket_contract);
+            m_telemetry = other.m_telemetry;
         }
         return *this;
     };
@@ -863,7 +909,7 @@ public:
     /** @brief Registers the base socket so it starts accepting. */
     void start()
     {
-        telemetry::debug(
+        m_telemetry.debug(
             "io/flow",
             "base socket {} start",
             m_base_socket.get_endpoint().to_string()
@@ -968,7 +1014,7 @@ private:
         m_base_socket.add_on_accept(
             [this](socket::Socket<Protocol> accepted_socket) mutable
             {
-                telemetry::debug(
+                m_telemetry.debug(
                     "io/flow",
                     "accepted {} from {}",
                     m_base_socket.get_endpoint().to_string(),
@@ -990,14 +1036,14 @@ private:
                             [this](socket::SOCKET socket_fd, int err)
                             {
                                 m_workers.erase(socket_fd);
-                                telemetry::error(
+                                m_telemetry.error(
                                     "io/flow/server",
                                     "send error on socket {}: {} ({})",
                                     socket_fd,
                                     err,
                                     utils::ErrnoTranslator::describe_errno(err)
                                 );
-                                telemetry::otel.event(
+                                m_telemetry.event(
                                     "io.flow.server.send_error",
                                     {{"fd", std::to_string(socket_fd)},
                                      {"error_code", std::to_string(err)},
@@ -1008,21 +1054,22 @@ private:
                             [this](socket::SOCKET socket_fd, int err)
                             {
                                 m_workers.erase(socket_fd);
-                                telemetry::error(
+                                m_telemetry.error(
                                     "io/flow/server",
                                     "receive error on socket {}: {} ({})",
                                     socket_fd,
                                     err,
                                     utils::ErrnoTranslator::describe_errno(err)
                                 );
-                                telemetry::otel.event(
+                                m_telemetry.event(
                                     "io.flow.server.receive_error",
                                     {{"fd", std::to_string(socket_fd)},
                                      {"error_code", std::to_string(err)},
                                      {"error",
                                       std::string{utils::ErrnoTranslator::describe_errno(err)}}}
                                 );
-                            }
+                            },
+                            m_telemetry
                         );
 
                         // Ask the application layer for the actual read handler, handing it a send
@@ -1035,7 +1082,7 @@ private:
                             },
                             [this, worker]()
                             {
-                                telemetry::info("io/worker", "fd {} closed", worker->get_fd());
+                                m_telemetry.info("io/worker", "fd {} closed", worker->get_fd());
                                 worker->close();
                                 m_workers.erase(worker->get_fd());
                             }
@@ -1048,7 +1095,7 @@ private:
 
                         worker->template start<Controller>(m_controller);
 
-                        telemetry::debug(
+                        m_telemetry.debug(
                             "io/flow",
                             "fd {} connected under {}",
                             worker->get_fd(),
@@ -1057,7 +1104,8 @@ private:
 
                         // Stash it so on_send()/the destructor can find it later.
                         m_workers.insert(worker->get_fd(), std::move(worker));
-                    }
+                    },
+                    m_telemetry
                 );
 
                 // m_pending_connectors owns the connector outright for as long as its handshake
@@ -1074,14 +1122,14 @@ private:
 
                 // Register the connector against the controller, then hand ownership to
                 // m_pending_connectors so it stays alive across the multi-step handshake.
-                telemetry::debug("io/flow", "fd {} handshake start", ACCEPTED_FD);
+                m_telemetry.debug("io/flow", "fd {} handshake start", ACCEPTED_FD);
                 connector->template create<Controller>(m_controller);
                 m_pending_connectors.insert(ACCEPTED_FD, std::move(connector));
             }
         );
 
         // Accept callback's wired — finalize the base socket itself.
-        telemetry::debug(
+        m_telemetry.debug(
             "io/flow",
             "base socket {} start",
             m_base_socket.get_endpoint().to_string()
@@ -1106,6 +1154,7 @@ private:
         m_pending_connectors;
     ConnectionEstablishedCallback m_on_established;
     std::optional<contract::Contract<>> m_base_socket_contract;
+    telemetry::TelemetryRef m_telemetry;
 };
 
 template<shared::HandlerController Controller, socket::Protocol Protocol>
@@ -1126,13 +1175,15 @@ public:
         socket::Endpoint end,
         Leverager& leverager,
         Controller& controller,
-        bool verify_peer = true
+        bool verify_peer = true,
+        telemetry::TelemetryRef telemetry = {}
     ) :
         m_endpoint{std::move(end)},
         m_leverager{leverager},
         m_controller{controller},
         m_on_established{nullptr},
-        m_verify_peer{verify_peer}
+        m_verify_peer{verify_peer},
+        m_telemetry{telemetry}
     {
     }
 
@@ -1161,7 +1212,8 @@ public:
         m_worker{std::move(other.m_worker)},
         m_pending_connector{std::move(other.m_pending_connector)},
         m_on_established{std::move(other.m_on_established)},
-        m_verify_peer{other.m_verify_peer}
+        m_verify_peer{other.m_verify_peer},
+        m_telemetry{other.m_telemetry}
     {
     }
 
@@ -1181,6 +1233,7 @@ public:
             m_pending_connector = std::move(other.m_pending_connector);
             m_on_established = std::move(other.m_on_established);
             m_verify_peer = other.m_verify_peer;
+            m_telemetry = other.m_telemetry;
         }
         return *this;
     }
@@ -1262,10 +1315,14 @@ private:
      * @return connected socket, or an error message.
      */
     static std::expected<socket::Socket<Protocol>, std::string>
-    create_socket(socket::Endpoint endpoint, bool verify_peer)
+    create_socket(
+        socket::Endpoint endpoint,
+        bool verify_peer,
+        telemetry::TelemetryRef telemetry = {}
+    )
     {
         // Build the raw socket and advertise h2 before doing anything else.
-        socket::Socket<Protocol> socket{std::move(endpoint)};
+        socket::Socket<Protocol> socket{std::move(endpoint), std::nullopt, telemetry};
         socket.add_alpn_proto("h2");
         socket.set_verify_peer(verify_peer);
 
@@ -1290,15 +1347,15 @@ private:
     std::expected<void, std::string> helper()
     {
         // Build and connect the raw socket first.
-        telemetry::debug("io/flow", "base socket {} start", m_endpoint.to_string());
+        m_telemetry.debug("io/flow", "base socket {} start", m_endpoint.to_string());
 
-        auto socket_result = create_socket(m_endpoint, m_verify_peer);
+        auto socket_result = create_socket(m_endpoint, m_verify_peer, m_telemetry);
         if (!socket_result) {
             return std::unexpected(socket_result.error());
         }
         auto socket = std::move(*socket_result);
 
-        telemetry::debug("io/flow", "fd {} handshake start", socket.get_fd());
+        m_telemetry.debug("io/flow", "fd {} handshake start", socket.get_fd());
 
         // Spin up a connector to drive the TLS handshake for this socket.
         auto connector = std::make_unique<ConnectorSocket<Protocol>>(
@@ -1312,14 +1369,14 @@ private:
                     [this](socket::SOCKET socket_fd, int err)
                     {
                         m_worker.reset();
-                        telemetry::error(
+                        m_telemetry.error(
                             "io/flow/server",
                             "send error on socket {}: {} ({})",
                             socket_fd,
                             err,
                             utils::ErrnoTranslator::describe_errno(err)
                         );
-                        telemetry::otel.event(
+                        m_telemetry.event(
                             "io.flow.server.send_error",
                             {{"fd", std::to_string(socket_fd)},
                              {"error_code", std::to_string(err)},
@@ -1329,20 +1386,21 @@ private:
                     [this](socket::SOCKET socket_fd, int err)
                     {
                         m_worker.reset();
-                        telemetry::error(
+                        m_telemetry.error(
                             "io/flow/server",
                             "receive error on socket {}: {} ({})",
                             socket_fd,
                             err,
                             utils::ErrnoTranslator::describe_errno(err)
                         );
-                        telemetry::otel.event(
+                        m_telemetry.event(
                             "io.flow.server.receive_error",
                             {{"fd", std::to_string(socket_fd)},
                              {"error_code", std::to_string(err)},
                              {"error", std::string{utils::ErrnoTranslator::describe_errno(err)}}}
                         );
-                    }
+                    },
+                    m_telemetry
                 );
 
                 // Ask the application layer for the read handler, handing it a send callback
@@ -1354,7 +1412,7 @@ private:
                     },
                     [this, worker]()
                     {
-                        telemetry::info("io/worker", "fd {} closed", worker->get_fd());
+                        m_telemetry.info("io/worker", "fd {} closed", worker->get_fd());
                         worker->close();
                         m_worker.reset();
                     }
@@ -1367,7 +1425,7 @@ private:
 
                 worker->template start<Controller>(m_controller);
 
-                telemetry::debug(
+                m_telemetry.debug(
                     "io/flow",
                     "fd {} connected under {}",
                     worker->get_fd(),
@@ -1376,7 +1434,8 @@ private:
 
                 // Stash it so on_send()/the destructor can find it later.
                 m_worker.emplace(std::move(worker));
-            }
+            },
+            m_telemetry
         );
 
         connector->set_on_released(
@@ -1387,7 +1446,7 @@ private:
                     m_retry = false;
                     auto result = helper();
                     if (!result) {
-                        telemetry::warning("io/flow", "retry connect failed: {}", result.error());
+                        m_telemetry.warning("io/flow", "retry connect failed: {}", result.error());
                     }
                 }
             }
@@ -1408,6 +1467,7 @@ private:
     ConnectionEstablishedCallback m_on_established;
     bool m_verify_peer;
     bool m_retry{false};
+    telemetry::TelemetryRef m_telemetry;
 };
 
 } // namespace io::base::flow::sync

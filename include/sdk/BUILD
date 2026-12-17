@@ -17,6 +17,7 @@ congelado_module_library(
         "//include/contract:contract",
         "//include/interfaces:interfaces",
         "//include/shared:shared",
+        "//include/telemetry:telemetry",
         "//include/io/base/engine:io_base_engine",
         "//include/io/base/leverage:io_base_leverage",
         "//include/io/buffering:io_buffering",

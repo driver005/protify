@@ -23,7 +23,11 @@ public:
      * @brief Builds an HTTP/2 client; the `ClientFlow` only appears when `on_connect()` fires.
      * @param dispatch forwarded into `ClientFlow` on connect.
      */
-    explicit Client(interfaces::io::ReceiveDispatchFn&& dispatch) :
+    explicit Client(
+        interfaces::io::ReceiveDispatchFn&& dispatch,
+        telemetry::TelemetryRef telemetry = {}
+    ) :
+        m_telemetry{telemetry},
         m_flow{nullptr},
         m_dispatch{std::move(dispatch)}
     {
@@ -76,7 +80,8 @@ public:
             std::move(send),
             std::move(close),
             m_extension_registry,
-            m_dispatch
+            m_dispatch,
+            m_telemetry
         );
 
         // on_connect() hands back a callback that itself runs the handshake and returns the
@@ -97,8 +102,8 @@ public:
     std::uint32_t send(interfaces::io::IRequest& req) override
     {
         if (!m_flow) {
-            telemetry::error("http2", "send() called before the connection was established");
-            telemetry::otel.event("http2.send.not_connected");
+            m_telemetry.error("http2", "send() called before the connection was established");
+            m_telemetry.event("http2.send.not_connected");
             return 0;
         }
         try {
@@ -109,8 +114,8 @@ public:
         } catch (const std::bad_cast& e) {
             // Wrong IRequest type got routed here, no cap — log it and drop the request instead
             // of propagating the exception up to the caller.
-            telemetry::error("http2", "Failed to cast IRequest to HttpRequest: {}", e.what());
-            telemetry::otel.event("http2.request.cast_failed", {{"error", e.what()}});
+            m_telemetry.error("http2", "Failed to cast IRequest to HttpRequest: {}", e.what());
+            m_telemetry.event("http2.request.cast_failed", {{"error", e.what()}});
             return 0;
         }
     }
@@ -147,7 +152,8 @@ public:
         if (m_socket_flow.has_value()) {
             return std::unexpected("client already running");
         }
-        m_socket_flow.emplace(std::move(endpoint), leverager, contract_group, verify_peer);
+        m_socket_flow
+            .emplace(std::move(endpoint), leverager, contract_group, verify_peer, m_telemetry);
         m_socket_flow->add_on_accept(
             [this, on_connected = std::move(on_connected)](
                 ::shared::SendCallback send,
@@ -177,6 +183,7 @@ public:
     }
 
 private:
+    telemetry::TelemetryRef m_telemetry;
     std::unique_ptr<ClientFlow> m_flow;
     interfaces::io::ReceiveDispatchFn m_dispatch;
     HttpExtensionRegistry m_extension_registry;
@@ -191,7 +198,11 @@ public:
     /**
      * @brief Builds an empty server: no routes, no flows, empty extension registry.
      */
-    Server() = default;
+    Server(telemetry::TelemetryRef telemetry = {}) :
+        m_telemetry{telemetry}
+    {
+    }
+
     /**
      * @brief Defaulted: `m_flows` are all `unique_ptr`s and clean themselves up.
      */
@@ -294,7 +305,8 @@ public:
                     std::move(send),
                     std::move(close),
                     m_extension_registry,
-                    m_dispatch
+                    m_dispatch,
+                    m_telemetry
                 )
             )
             ->on_read();
@@ -321,13 +333,13 @@ public:
                         ++live_flows;
                     }
                 }
-                telemetry::warning(
+                m_telemetry.warning(
                     "http2/server",
                     "close() timed out: {} flow(s) still live, executor idle={}",
                     live_flows,
                     m_executor.has_value() && m_executor->is_idle()
                 );
-                telemetry::otel.event(
+                m_telemetry.event(
                     "http2.server.close_timeout",
                     {{"live_flows", std::to_string(live_flows)}}
                 );
@@ -348,8 +360,8 @@ public:
                 flow->close();
             } catch (...) { // NOLINT(bugprone-empty-catch) — one bad session's teardown must
                             // not stop the rest from closing, or crash the shutdown path.
-                telemetry::error("http2/server", "session close failed during shutdown");
-                telemetry::otel.event("http2.server.session_close_failed");
+                m_telemetry.error("http2/server", "session close failed during shutdown");
+                m_telemetry.event("http2.server.session_close_failed");
             }
         }
     }
@@ -372,6 +384,7 @@ public:
     }
 
 private:
+    telemetry::TelemetryRef m_telemetry;
     HttpExtensionRegistry m_extension_registry;
     std::vector<std::unique_ptr<ServerFlow>> m_flows;
     interfaces::io::ReceiveDispatchFn m_dispatch;
@@ -391,7 +404,11 @@ public:
      * @param cfg the plugin config to read `host`/`cert`/`key`/`port` from.
      * @throws std::runtime_error if `cfg` is null or any required field is missing/empty.
      */
-    explicit Http2Protocol(const config::PluginConfig* cfg = nullptr)
+    explicit Http2Protocol(
+        const config::PluginConfig* cfg = nullptr,
+        telemetry::TelemetryRef telemetry = {}
+    ) :
+        m_telemetry{telemetry}
     {
         // Guard — the "optional-looking" default param is a trap, nullptr always throws.
         if (cfg == nullptr) {
@@ -483,7 +500,7 @@ public:
      */
     [[nodiscard]] std::unique_ptr<Server> get_server() override
     {
-        return std::make_unique<Server>();
+        return std::make_unique<Server>(m_telemetry);
     }
 
     /**
@@ -496,7 +513,7 @@ public:
     [[nodiscard]] std::unique_ptr<interfaces::IClient>
     get_client(interfaces::io::ReceiveDispatchFn&& dispatch) override
     {
-        return std::make_unique<Client>(std::move(dispatch));
+        return std::make_unique<Client>(std::move(dispatch), m_telemetry);
     }
 
 private:
@@ -504,6 +521,7 @@ private:
     std::uint16_t m_port = 8'080;
     std::string m_cert = "server.crt";
     std::string m_key = "server.key";
+    telemetry::TelemetryRef m_telemetry;
 };
 
 } // namespace io::layer::http2

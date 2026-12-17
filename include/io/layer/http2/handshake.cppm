@@ -30,7 +30,8 @@ public:
      * @param settings the local `Settings` to advertise; read and written by `send_handshake()`.
      * @param submiter callback that actually pushes the built handshake bytes out.
      */
-    Handshake(Settings& settings, shared::SendCallback submiter) :
+    Handshake(Settings& settings, shared::SendCallback submiter, telemetry::TelemetryRef telemetry = {}) :
+        m_telemetry{telemetry},
         m_local_settings{settings},
         m_submiter{std::move(submiter)}
     {
@@ -47,7 +48,7 @@ public:
     process(::io::buffering::BufferReader& view, HttpExtensionRegistry& extension_registry)
         requires IsServer
     {
-        telemetry::debug("http2/handshake", "process size={}", view.size());
+        m_telemetry.debug("http2/handshake", "process size={}", view.size());
         // Fire our own SETTINGS frame first (no-op after the first call thanks to the guard).
         send_handshake(extension_registry);
 
@@ -64,7 +65,7 @@ public:
     HandshakeState process(HttpExtensionRegistry& extension_registry)
         requires(!IsServer)
     {
-        telemetry::debug("http2/handshake", "process");
+        m_telemetry.debug("http2/handshake", "process");
         // Client's only job is to send its SETTINGS (with preface prepended) — no receive side.
         send_handshake(extension_registry);
 
@@ -83,7 +84,7 @@ private:
         const auto& preface = HTTP2_CONNECTION_PREFACE;
         // Not enough bytes buffered yet to even compare — nothing to do but wait for more.
         if (view.size() < preface.size()) {
-            telemetry::debug(
+            m_telemetry.debug(
                 "http2/handshake",
                 "awaiting preface rx={} need={}",
                 view.size(),
@@ -95,7 +96,7 @@ private:
 
         // Got enough bytes — compare the leading window against the fixed preface constant.
         if (std::ranges::equal(preface, view | std::views::take(preface.size()))) {
-            telemetry::debug("http2/handshake", "valid preface");
+            m_telemetry.debug("http2/handshake", "valid preface");
 
             // Match — consume those bytes off the view so they don't get reprocessed as a
             // frame.
@@ -104,8 +105,8 @@ private:
         }
 
         // Bytes are there but don't match — this connection's cooked, straight PREFACE_ERROR.
-        telemetry::warning("http2/handshake", "invalid preface");
-        telemetry::otel.event("http2.handshake.invalid_preface");
+        m_telemetry.warning("http2/handshake", "invalid preface");
+        m_telemetry.event("http2.handshake.invalid_preface");
         return HandshakeState::PREFACE_ERROR;
     }
 
@@ -119,12 +120,12 @@ private:
         // Guard clause — already sent once, and server-side this can get called again on every
         // partial-preface retry, so bail here or we'd double-send SETTINGS.
         if (m_sent_settings) {
-            telemetry::debug("http2/handshake", "settings already sent");
+            m_telemetry.debug("http2/handshake", "settings already sent");
 
             return;
         }
 
-        telemetry::debug("http2/handshake", "send settings");
+        m_telemetry.debug("http2/handshake", "send settings");
 
         // Give every extension a chance to mutate the outgoing local settings (e.g. add RFC
         // 8441's SETTINGS_ENABLE_CONNECT_PROTOCOL via local.add_local_setting_override(...))
@@ -141,7 +142,7 @@ private:
         auto payload = std::views::empty<std::byte> | WriteSettingsAdaptor{m_local_settings.get()} |
                        std::ranges::to<std::vector<std::byte>>();
 
-        auto frame = FrameBuilder<types::FrameRole::SENDER>{}
+        auto frame = FrameBuilder<types::FrameRole::SENDER>{m_telemetry}
                          .add_type(types::FrameType::SETTINGS)
                          .add_flags(0)
                          .add_stream_id(0)
@@ -174,6 +175,7 @@ private:
         m_sent_settings = true;
     }
 
+    telemetry::TelemetryRef m_telemetry;
     std::reference_wrapper<Settings> m_local_settings;
     shared::SendCallback m_submiter;
     bool m_sent_settings{false};

@@ -22,7 +22,11 @@ public:
      * @brief Binds the executor to the session it drains frames into.
      * @param session the owning flow's `Session`; must outlive this executor.
      */
-    explicit SessionExecutor(Session& session) noexcept :
+    explicit SessionExecutor(
+        Session& session,
+        telemetry::TelemetryRef telemetry = {}
+    ) noexcept :
+        m_telemetry{telemetry},
         m_session{session}
     {
     }
@@ -75,7 +79,7 @@ public:
                             static_cast<unsigned>(std::to_integer<std::uint8_t>(*it))
                         );
                     }
-                    telemetry::warning(
+                    m_telemetry.warning(
                         "WIREDUMP",
                         "engine-preparse size={} bytes[{}]: {}",
                         reader.size(),
@@ -122,6 +126,7 @@ private:
         m_resume.store(value, std::memory_order_release);
     }
 
+    telemetry::TelemetryRef m_telemetry;
     std::reference_wrapper<Session> m_session;
     ::io::buffering::BufferWriter m_handoff;
     std::atomic<bool> m_resume{false};

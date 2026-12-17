@@ -197,7 +197,10 @@ class RouteHandler
 {
 public:
     /** @brief Sets up an empty, ready-to-populate route table. */
-    constexpr explicit RouteHandler() = default;
+    constexpr explicit RouteHandler(telemetry::TelemetryRef telemetry_service = {}) :
+        m_telemetry{telemetry_service}
+    {
+    }
 
     /// @brief Defaulted move constructor; steals the table and pools, never copies.
     constexpr RouteHandler(RouteHandler&&) noexcept = default;
@@ -331,12 +334,13 @@ public:
                         const std::string path_owned{path};
                         auto span_name = std::format("{} {}", method_str, path_owned);
                         auto incoming =
-                            telemetry::otel.parse_traceparent(req.find_header("traceparent"));
+                            m_telemetry.parse_traceparent(req.find_header("traceparent"));
                         auto span =
                             incoming.has_value()
-                                ? telemetry::otel
-                                      .span(span_name, interfaces::SpanKind::SERVER, *incoming)
-                                : telemetry::otel.span(span_name, interfaces::SpanKind::SERVER);
+                                ? m_telemetry.span(
+                                      span_name, interfaces::SpanKind::SERVER, *incoming
+                                  )
+                                : m_telemetry.span(span_name, interfaces::SpanKind::SERVER);
                         // Same choke point as the span above — one change here covers every
                         // dispatched request, mirroring src/worker_main.cc's poll_cycle metrics
                         // (task.completed/task.duration_ms) so the server has its own metrics
@@ -349,8 +353,8 @@ public:
                         try {
                             HANDLER_FN(req, res, send);
                             span.set_status(interfaces::SpanStatus::OK, "");
-                            telemetry::otel.counter("http.server.requests", 1.0, metric_attrs);
-                            telemetry::otel.event(
+                            m_telemetry.counter("http.server.requests", 1.0, metric_attrs);
+                            m_telemetry.event(
                                 "router.request.completed",
                                 {{"method", std::string{method_str}},
                                  {"path", std::string{path_owned}}}
@@ -362,18 +366,18 @@ public:
                                 interfaces::Attribute{"path", path},
                                 interfaces::Attribute{"result", "error"},
                             };
-                            telemetry::otel.counter("http.server.requests", 1.0, error_attrs);
+                            m_telemetry.counter("http.server.requests", 1.0, error_attrs);
                             const auto elapsed_ms =
                                 std::chrono::duration<double, std::milli>(
                                     std::chrono::steady_clock::now() - start_time
                                 )
                                     .count();
-                            telemetry::otel.histogram(
+                            m_telemetry.histogram(
                                 "http.server.request.duration_ms",
                                 elapsed_ms,
                                 metric_attrs
                             );
-                            telemetry::otel.event(
+                            m_telemetry.event(
                                 "router.request.failed",
                                 {{"method", std::string{method_str}},
                                  {"path", std::string{path_owned}},
@@ -385,12 +389,12 @@ public:
                                                     std::chrono::steady_clock::now() - start_time
                         )
                                                     .count();
-                        telemetry::otel
+                        m_telemetry
                             .histogram("http.server.request.duration_ms", elapsed_ms, metric_attrs);
                         return;
                     }
                     // node exists but nothing registered for this method — 405-style L
-                    telemetry::otel.event(
+                    m_telemetry.event(
                         "router.request.method_not_allowed",
                         {{"path", std::string{path}},
                          {"method",
@@ -404,7 +408,7 @@ public:
         }
 
         // either the segment walk broke early or the node had no handlers at all — 404
-        telemetry::otel.event("router.request.not_found", {{"path", std::string{path}}});
+        m_telemetry.event("router.request.not_found", {{"path", std::string{path}}});
         throw std::runtime_error("Route not found");
     }
 
@@ -511,7 +515,7 @@ public:
             handler.get_mask(),
         };
 
-        telemetry::debug(
+        m_telemetry.debug(
             "core/router",
             "adding route: {}, kind: {}, children offset: {}, children size: {}, "
             "middleware offset: {}, "
@@ -557,6 +561,7 @@ public:
     }
 
 private:
+    telemetry::TelemetryRef m_telemetry;
     std::array<RouterNode, RouterSize> m_table{};
     HandlerPool<HandlerSize> m_handler{};
     Middleware<MiddlewareSize> m_middleware{};

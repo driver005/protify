@@ -33,8 +33,9 @@ class ServerRuntime
 public:
     explicit ServerRuntime(ServerRuntimeOptions options = {}) :
         m_options{std::move(options)},
-        m_config{load_config(m_options.config_path)},
-        m_router{},
+        m_config{load_config(m_options.config_path, m_telemetry)},
+        m_router{m_telemetry},
+        m_contract_group{m_telemetry},
         m_host{},
         m_serde_runtime{},
         m_plugins{std::make_unique<PluginRuntime>(m_host, m_config, m_serde_runtime)}
@@ -43,24 +44,23 @@ public:
             m_options.threads != 0
                 ? m_options.threads
                 : m_config.get_threads().value_or(std::thread::hardware_concurrency());
-        telemetry::bind_telemetry(&m_telemetry);
-        m_thread_pool.emplace(m_contract_group, THREADS);
+        m_thread_pool.emplace(m_contract_group, THREADS, m_telemetry);
 
         m_host.set_log(
-            [](std::int32_t level, std::string_view message)
+            [this](std::int32_t level, std::string_view message)
             {
                 switch (level) {
                     case 0:
-                        telemetry::debug("plugin", "{}", message);
+                        m_telemetry.debug("plugin", "{}", message);
                         break;
                     case 1:
-                        telemetry::info("plugin", "{}", message);
+                        m_telemetry.info("plugin", "{}", message);
                         break;
                     case 2:
-                        telemetry::warning("plugin", "{}", message);
+                        m_telemetry.warning("plugin", "{}", message);
                         break;
                     default:
-                        telemetry::error("plugin", "{}", message);
+                        m_telemetry.error("plugin", "{}", message);
                         break;
                 }
             }
@@ -87,24 +87,24 @@ public:
     {
         const std::size_t LOADED =
             m_plugins->load_directory(m_options.plugin_directory, m_options.recursive_plugins);
-        telemetry::important(
+        m_telemetry.important(
             "server",
             "loaded {} plugin(s) from '{}'",
             LOADED,
             m_options.plugin_directory.string()
         );
         if (!m_plugins->start()) {
-            telemetry::error("server", "plugin startup failed");
+            m_telemetry.error("server", "plugin startup failed");
             return 1;
         }
 
         install_signal_handlers();
-        telemetry::important("server", "runtime ready");
+        m_telemetry.important("server", "runtime ready");
         while (!g_shutdown_requested.load(std::memory_order_relaxed)) {
             std::this_thread::sleep_for(std::chrono::milliseconds{100});
         }
 
-        telemetry::important("server", "shutdown requested");
+        m_telemetry.important("server", "shutdown requested");
         stop();
         return 0;
     }
@@ -119,7 +119,6 @@ public:
         m_serde_runtime.clear();
         m_thread_pool.reset();
         m_telemetry.log_records().clear();
-        telemetry::bind_telemetry(nullptr);
     }
 
     void request_shutdown() noexcept
@@ -160,19 +159,26 @@ private:
     }
 
     /** @brief Loads config from `path`; logs and falls back to defaults on any failure. */
-    static config::Config load_config(const std::filesystem::path& path)
+    static config::Config load_config(
+        const std::filesystem::path& path,
+        telemetry::TelemetryRef telemetry_service = {}
+    )
     {
         std::error_code error;
         if (path.empty() || !std::filesystem::exists(path, error)) {
-            telemetry::warning("server", "config '{}' not found; using defaults", path.string());
+            telemetry_service.warning(
+                "server",
+                "config '{}' not found; using defaults",
+                path.string()
+            );
             return {};
         }
-        auto loaded = config::ConfigLoader::load(path);
+        auto loaded = config::ConfigLoader::load(path, telemetry_service);
         if (!loaded) {
-            telemetry::error("server", "config error: {}", loaded.error());
+            telemetry_service.error("server", "config error: {}", loaded.error());
             return {};
         }
-        telemetry::important("server", "loaded config '{}'", path.string());
+        telemetry_service.important("server", "loaded config '{}'", path.string());
         return std::move(*loaded);
     }
 
@@ -198,9 +204,9 @@ private:
     }
 
     ServerRuntimeOptions m_options;
+    telemetry::Telemetry m_telemetry;
     config::Config m_config;
     router::RouterContext<> m_router;
-    telemetry::Telemetry m_telemetry;
     contract::ContractRegistry m_contract_registry;
     contract::ContractGroup<> m_contract_group;
     io::base::leverage::Leverager<io::base::leverage::Context> m_leverager;

@@ -12,6 +12,8 @@ class Telemetry;
 class ScopedSpan
 {
 public:
+    ScopedSpan() noexcept = default;
+
     ScopedSpan(ScopedSpan&& other) noexcept :
         m_context{other.m_context},
         m_spans{std::move(other.m_spans)},

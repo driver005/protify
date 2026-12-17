@@ -70,31 +70,27 @@ public:
 
     std::int32_t on_ready() override
     {
-        auto* router = static_cast<router::RouterContext<>*>(
-            service(CONGELADO_SERVICE_ROUTER_CONTEXT)
+        auto* router =
+            static_cast<router::RouterContext<>*>(service(CONGELADO_SERVICE_ROUTER_CONTEXT));
+        auto* group =
+            static_cast<contract::ContractGroup<>*>(service(CONGELADO_SERVICE_CONTRACT_GROUP));
+        auto* leverager = static_cast<io::base::leverage::Leverager<io::base::leverage::Context>*>(
+            service(CONGELADO_SERVICE_LEVERAGER)
         );
-        auto* group = static_cast<contract::ContractGroup<>*>(
-            service(CONGELADO_SERVICE_CONTRACT_GROUP)
-        );
-        auto* leverager =
-            static_cast<io::base::leverage::Leverager<io::base::leverage::Context>*>(
-                service(CONGELADO_SERVICE_LEVERAGER)
-            );
         if (router == nullptr || group == nullptr || leverager == nullptr || m_host.empty() ||
             m_port == 0) {
             return -1;
         }
 
         try {
-            m_server = std::make_unique<io::layer::http2::Server>();
+            m_server = std::make_unique<io::layer::http2::Server>(m_telemetry);
             m_server->build(static_cast<void*>(router));
 
             // The router executor is a contract worker owned by the host: without this the
             // dispatch closure queues a request and only *then* discovers it has no way to wake
             // anything, so every parsed request silently sits in the executor's pending queue.
             m_executor_contract.emplace(
-                m_server->executor()
-                    .template create<contract::ContractGroup<>>(*group)
+                m_server->executor().template create<contract::ContractGroup<>>(*group)
             );
             m_server->executor().set_wake(
                 [this]
@@ -108,7 +104,8 @@ public:
             m_flow.emplace(
                 io::base::socket::Endpoint{m_host, m_port},
                 *leverager,
-                *group
+                *group,
+                m_telemetry
             );
             if (!m_cert.empty() && !m_key.empty()) {
                 m_flow->set_certificate(m_cert, m_key);
@@ -156,15 +153,15 @@ private:
         return out.ptr;
     }
 
+    telemetry::Telemetry m_telemetry;
     std::string m_host;
     std::string m_cert;
     std::string m_key;
     std::uint16_t m_port{0};
     std::unique_ptr<io::layer::http2::Server> m_server;
     std::optional<contract::Contract<>> m_executor_contract;
-    std::optional<io::base::flow::sync::ServerFlowSocket<
-        contract::ContractGroup<>,
-        io::base::socket::Protocol::TLS>>
+    std::optional<io::base::flow::sync::
+                      ServerFlowSocket<contract::ContractGroup<>, io::base::socket::Protocol::TLS>>
         m_flow;
 };
 

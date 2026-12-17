@@ -3,6 +3,7 @@ export module protify:client;
 import std;
 import interfaces;
 import contract;
+import telemetry;
 import io_base_engine;
 import io_base_leverage;
 import io_buffering;
@@ -20,10 +21,11 @@ class Client
 {
 public:
     explicit Client(ClientOptions options = {}) :
-        m_options{std::move(options)}
+        m_options{std::move(options)},
+        m_group{m_telemetry}
     {
         const std::size_t THREADS = std::max<std::size_t>(1, std::thread::hardware_concurrency());
-        m_pool.emplace(m_group, THREADS);
+        m_pool.emplace(m_group, THREADS, m_telemetry);
 
         m_http = std::make_unique<io::layer::http2::Client>(
             [this](
@@ -33,7 +35,8 @@ public:
             )
             {
                 on_response(request, response);
-            }
+            },
+            m_telemetry
         );
 
         auto connected = m_http->connect(
@@ -312,6 +315,7 @@ private:
     }
 
     ClientOptions m_options;
+    telemetry::Telemetry m_telemetry;
     contract::ContractGroup<> m_group;
     std::optional<contract::ContractThreadPool<>> m_pool;
     io::base::leverage::Leverager<io::base::leverage::Context> m_leverager;

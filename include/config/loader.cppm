@@ -44,7 +44,10 @@ public:
     }
 };
 
-static std::expected<Config, std::string> parse_toml(const std::filesystem::path& path)
+static std::expected<Config, std::string> parse_toml(
+    const std::filesystem::path& path,
+    telemetry::TelemetryRef telemetry_service = {}
+)
 {
     Config config{};
 
@@ -53,7 +56,7 @@ static std::expected<Config, std::string> parse_toml(const std::filesystem::path
     try {
         toml_table = toml::parse_file(path.string());
     } catch (const toml::parse_error& e) {
-        telemetry::otel.event(
+        telemetry_service.event(
             "config.load.parse_failed",
             {{"path", path.string()}, {"error", e.what()}}
         );
@@ -223,7 +226,10 @@ export namespace config {
 
 struct ConfigLoader
 {
-    [[nodiscard]] static std::expected<Config, std::string> load(const std::filesystem::path& path)
+    [[nodiscard]] static std::expected<Config, std::string> load(
+        const std::filesystem::path& path,
+        telemetry::TelemetryRef telemetry_service = {}
+    )
     {
         // No path given — lowkey not an error, it just means an empty/default config.
         if (path.empty()) {
@@ -233,7 +239,7 @@ struct ConfigLoader
         // Dispatch on extension to the matching parser.
         auto ext = path.extension().string();
         if (ext == ".toml") {
-            return parse_toml(path);
+            return parse_toml(path, telemetry_service);
         }
         if (ext == ".json") {
             return parse_json(path);

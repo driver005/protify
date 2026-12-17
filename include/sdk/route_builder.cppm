@@ -2,6 +2,7 @@ export module protify:route_builder;
 
 import std;
 import interfaces;
+import telemetry;
 import router;
 import :types;
 import :request;
@@ -20,7 +21,10 @@ public:
     /// @brief A route handler: receives the request view and the response writer.
     using Handler = std::function<void(Request&, Response&)>;
 
-    RouteBuilder() = default;
+    explicit RouteBuilder(telemetry::TelemetryRef telemetry = {}) :
+        m_context{telemetry}
+    {
+    }
 
     RouteBuilder(const RouteBuilder&) = delete;
     RouteBuilder& operator=(const RouteBuilder&) = delete;

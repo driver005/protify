@@ -9,6 +9,7 @@ import std;
 import shared;
 import interfaces;
 import contract;
+import telemetry;
 import io_base_engine;
 import io_base_leverage;
 import io_layer_http2;
@@ -26,7 +27,9 @@ class Server
 {
 public:
     explicit Server(ServerOptions options = {}) :
-        m_options{std::move(options)}
+        m_options{std::move(options)},
+        m_routes{m_telemetry},
+        m_group{m_telemetry}
     {
     }
 
@@ -122,10 +125,10 @@ public:
                 m_options.threads != 0
                     ? m_options.threads
                     : std::max<std::size_t>(1, std::thread::hardware_concurrency());
-            m_pool.emplace(m_group, THREADS);
+            m_pool.emplace(m_group, THREADS, m_telemetry);
 
             auto handler = m_routes.build();
-            m_server = std::make_unique<io::layer::http2::Server>();
+            m_server = std::make_unique<io::layer::http2::Server>(m_telemetry);
             m_server->build(std::move(handler));
 
             m_executor_contract.emplace(
@@ -143,7 +146,8 @@ public:
             m_flow.emplace(
                 io::base::socket::Endpoint{m_options.address, m_options.port},
                 m_leverager,
-                m_group
+                m_group,
+                m_telemetry
             );
 
             if (!m_options.cert.empty() || !m_options.key.empty()) {
@@ -250,6 +254,7 @@ private:
     }
 
     ServerOptions m_options;
+    telemetry::Telemetry m_telemetry;
     RouteBuilder m_routes;
     contract::ContractGroup<> m_group;
     std::optional<contract::ContractThreadPool<>> m_pool;

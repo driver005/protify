@@ -20,11 +20,12 @@ public:
      * @brief Builds a sender with no error callback, starting open.
      * @param worker worker whose fd it writes.
      */
-    Sender(Worker& worker) :
+    Sender(Worker& worker, telemetry::TelemetryRef telemetry = {}) :
         m_worker{worker},
         m_on_error{nullptr},
         m_stalled{false},
-        m_closed{false}
+        m_closed{false},
+        m_telemetry{telemetry}
     {
     }
 
@@ -33,11 +34,16 @@ public:
      * @param worker worker whose fd it writes.
      * @param on_error write-failure callback.
      */
-    Sender(Worker& worker, shared::ErrorCallback on_error) :
+    Sender(
+        Worker& worker,
+        shared::ErrorCallback on_error,
+        telemetry::TelemetryRef telemetry = {}
+    ) :
         m_worker{worker},
         m_on_error{std::move(on_error)},
         m_stalled{false},
-        m_closed{false}
+        m_closed{false},
+        m_telemetry{telemetry}
     {
         build();
     }
@@ -81,7 +87,7 @@ public:
      */
     void send(::io::buffering::BufferNode slot)
     {
-        telemetry::debug(
+        m_telemetry.debug(
             "io/send",
             "fd {} enqueue {} bytes",
             m_worker.get().get_fd(),
@@ -114,7 +120,7 @@ public:
             } else {
                 // Closed — reschedule would spin forever competing for a scheduler slot with a
                 // dead connection, so release() this contract instead and free the slot.
-                telemetry::debug("io/send", "fd {} releasing", DESCRIPTOR);
+                m_telemetry.debug("io/send", "fd {} releasing", DESCRIPTOR);
                 shared::this_handler::release();
             }
         };
@@ -146,14 +152,14 @@ public:
             try {
                 std::rethrow_exception(eptr);
             } catch (const std::system_error& e) {
-                telemetry::warning(
+                m_telemetry.warning(
                     "io/send",
                     "fd {} sys error: {} ({})",
                     m_worker.get().get_fd(),
                     e.what(),
                     e.code().value()
                 );
-                telemetry::otel.event(
+                m_telemetry.event(
                     "io.send.sys_error",
                     {{"fd", std::to_string(m_worker.get().get_fd())},
                      {"error", e.what()},
@@ -161,20 +167,20 @@ public:
                 );
                 m_on_error(m_worker.get().get_fd(), e.code().value());
             } catch (const std::exception& e) {
-                telemetry::warning(
+                m_telemetry.warning(
                     "io/send",
                     "fd {} exception: {}",
                     m_worker.get().get_fd(),
                     e.what()
                 );
-                telemetry::otel.event(
+                m_telemetry.event(
                     "io.send.exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}, {"error", e.what()}}
                 );
                 m_on_error(m_worker.get().get_fd(), -1);
             } catch (...) {
-                telemetry::warning("io/send", "fd {} unknown exception", m_worker.get().get_fd());
-                telemetry::otel.event(
+                m_telemetry.warning("io/send", "fd {} unknown exception", m_worker.get().get_fd());
+                m_telemetry.event(
                     "io.send.unknown_exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}}
                 );
@@ -264,8 +270,8 @@ private:
         const auto DESCRIPTOR = m_worker.get().get_fd();
         // Guard against writing on an already-closed sender.
         if (m_closed) {
-            telemetry::warning("io/send", "fd {} write on closed", DESCRIPTOR);
-            telemetry::otel.event("io.send.write_on_closed", {{"fd", std::to_string(DESCRIPTOR)}});
+            m_telemetry.warning("io/send", "fd {} write on closed", DESCRIPTOR);
+            m_telemetry.event("io.send.write_on_closed", {{"fd", std::to_string(DESCRIPTOR)}});
             m_stalled = false;
             return;
         }
@@ -280,7 +286,7 @@ private:
         }
 
         // Actually attempt the sync send.
-        telemetry::debug("io/send", "fd {} tx attempt {} bytes", DESCRIPTOR, size);
+        m_telemetry.debug("io/send", "fd {} tx attempt {} bytes", DESCRIPTOR, size);
 
         auto [result, status] = m_worker.get().sync_send(data, size);
 
@@ -289,7 +295,7 @@ private:
         switch (status.get_status()) {
             case socket::VALUES::VALID:
                 {
-                    telemetry::debug("io/send", "fd {} tx {} bytes", DESCRIPTOR, result);
+                    m_telemetry.debug("io/send", "fd {} tx {} bytes", DESCRIPTOR, result);
                     view.consume(result);
                     m_stalled = false;
                     return;
@@ -302,14 +308,14 @@ private:
             case socket::VALUES::ERRORED:
             case socket::VALUES::CLEANLY_DISCONNECTED:
             case socket::VALUES::TIMED_OUT:
-                telemetry::warning(
+                m_telemetry.warning(
                     "io/send",
                     "fd {} send error: {} ({})",
                     DESCRIPTOR,
                     status.get_error_code(),
                     utils::ErrnoTranslator::describe_errno(status.get_error_code())
                 );
-                telemetry::otel.event(
+                m_telemetry.event(
                     "io.send.send_error",
                     {{"fd", std::to_string(DESCRIPTOR)},
                      {"error_code", std::to_string(status.get_error_code())},
@@ -327,6 +333,7 @@ private:
     shared::ErrorCallback m_on_error;
     bool m_stalled;
     bool m_closed;
+    telemetry::TelemetryRef m_telemetry;
 };
 
 static_assert(

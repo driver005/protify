@@ -285,10 +285,12 @@ public:
      */
     Stream(
         std::reference_wrapper<Settings> local_settings,
-        std::reference_wrapper<Settings> remote_settings
+        std::reference_wrapper<Settings> remote_settings,
+        telemetry::TelemetryRef telemetry = {}
     )
         requires(!IsStreamBased)
         :
+        m_telemetry{telemetry},
         m_state_machine{StreamStateMachine{0}},
         m_send_window{static_cast<std::int32_t>(remote_settings.get().get_initial_window_size())},
         m_recv_window{static_cast<std::int32_t>(remote_settings.get().get_initial_window_size())},
@@ -320,10 +322,12 @@ public:
         std::reference_wrapper<Settings> local_settings,
         std::reference_wrapper<Settings> remote_settings,
         bool is_client_initiated = true,
-        bool is_server = true
+        bool is_server = true,
+        telemetry::TelemetryRef telemetry = {}
     )
         requires IsStreamBased
         :
+        m_telemetry{telemetry},
         m_state_machine{StreamStateMachine{STREAM_ID}},
         m_send_window{static_cast<std::int32_t>(remote_settings.get().get_initial_window_size())},
         m_recv_window{static_cast<std::int32_t>(remote_settings.get().get_initial_window_size())},
@@ -392,7 +396,7 @@ public:
         const auto& type = header.get_type();
         std::optional<FrameBuilder<types::FrameRole::SENDER>> response = std::nullopt;
 
-        telemetry::debug(
+        m_telemetry.debug(
             "http2/conn",
             "frame {} len={} flags={}",
             type,
@@ -407,7 +411,7 @@ public:
                     // Connection-level window update — bumps our send window, no reply needed.
                     auto increment = reader | ReadWindowIncrementAdaptor{};
 
-                    telemetry::debug("http2/conn", "WINDOW_UPDATE increment={}", increment);
+                    m_telemetry.debug("http2/conn", "WINDOW_UPDATE increment={}", increment);
 
                     update_send_window(increment);
 
@@ -423,7 +427,7 @@ public:
                 {
                     // Peer's telling us to wind down — record their last-stream threshold and echo
                     // our own GOAWAY back with whatever error code we're currently tracking.
-                    telemetry::debug(
+                    m_telemetry.debug(
                         "http2/conn",
                         "GOAWAY last_stream={} code={}",
                         header.get_stream_id(),
@@ -441,7 +445,7 @@ public:
                             std::to_underlying(m_stream_helper.get_connection_error_code())
                         };
 
-                    response = FrameBuilder<types::FrameRole::SENDER>{}
+                    response = FrameBuilder<types::FrameRole::SENDER>{m_telemetry}
                                    .add_type(types::FrameType::GOAWAY)
                                    .add_flags(0)
                                    .add_stream_id(0)
@@ -452,7 +456,7 @@ public:
 
             case types::FrameType::PING:
                 {
-                    telemetry::debug("http2/conn", "PING flags={}", header.get_flags());
+                    m_telemetry.debug("http2/conn", "PING flags={}", header.get_flags());
 
                     const auto& flags = header.get_flags();
 
@@ -462,15 +466,15 @@ public:
                         auto payload_array = reader | std::views::take(8) |
                                              std::ranges::to<std::vector<std::byte>>();
                         if (!m_remote_settings.get().get_ping_tracker().on_ack(payload_array)) {
-                            telemetry::warning("http2/conn", "unsolicited PING ACK, ignoring");
-                            telemetry::otel.event("http2.stream.unsolicited_ping_ack");
+                            m_telemetry.warning("http2/conn", "unsolicited PING ACK, ignoring");
+                            m_telemetry.event("http2.stream.unsolicited_ping_ack");
                         }
                     } else {
                         m_remote_settings.get().get_ping_tracker().note_activity();
 
-                        telemetry::debug("http2/conn", "PING sending ACK");
+                        m_telemetry.debug("http2/conn", "PING sending ACK");
 
-                        response = FrameBuilder<types::FrameRole::SENDER>{}
+                        response = FrameBuilder<types::FrameRole::SENDER>{m_telemetry}
                                        .add_type(types::FrameType::PING)
                                        .add_flags(types::Flags::ACK)
                                        .add_stream_id(0)
@@ -579,7 +583,7 @@ public:
         // Reply frame this call wants sent back, if any (currently only WINDOW_UPDATE top-ups).
         std::optional<FrameBuilder<types::FrameRole::SENDER>> response;
 
-        telemetry::debug(
+        m_telemetry.debug(
             "http2/stream",
             "stream {} frame {} len={} flags={}",
             get_stream_id(),
@@ -635,7 +639,7 @@ public:
                                     std::ranges::to<std::vector<std::byte>>();
 
                                 apply_recv_window(INCREMENT);
-                                response = FrameBuilder<types::FrameRole::SENDER>{}
+                                response = FrameBuilder<types::FrameRole::SENDER>{m_telemetry}
                                                .add_type(types::FrameType::WINDOW_UPDATE)
                                                .add_flags(0)
                                                .add_stream_id(get_stream_id())
@@ -712,7 +716,7 @@ public:
                         m_stream_helper.set_expecting_continuation(false);
                         handle_header(view, extension_registry);
 
-                        telemetry::debug(
+                        m_telemetry.debug(
                             "http2/stream",
                             "stream {} {} {} bytes",
                             get_stream_id(),
@@ -722,7 +726,7 @@ public:
                     } else {
                         m_stream_helper.set_expecting_continuation(true);
 
-                        telemetry::debug(
+                        m_telemetry.debug(
                             "http2/stream",
                             "stream {} {} {} bytes (partial)",
                             get_stream_id(),
@@ -739,7 +743,7 @@ public:
                     // Peer's topping up how much we're allowed to send them.
                     auto increment = reader | ReadWindowIncrementAdaptor{};
 
-                    telemetry::debug(
+                    m_telemetry.debug(
                         "http2/stream",
                         "stream {} WINDOW_UPDATE increment={}",
                         get_stream_id(),
@@ -1015,7 +1019,7 @@ public:
     void consume_window(std::int32_t size, bool is_sender)
         requires IsStreamBased
     {
-        telemetry::debug(
+        m_telemetry.debug(
             "http2/stream",
             "stream {} consume window size={} sender={}",
             get_stream_id(),
@@ -1122,7 +1126,7 @@ public:
             );
         }
 
-        telemetry::debug(
+        m_telemetry.debug(
             "http2/stream",
             "stream {} send_window +{} ={}",
             get_stream_id(),
@@ -1284,7 +1288,7 @@ private:
     {
         // ACK short-circuit — nothing to decode, just mark our own settings acknowledged.
         if ((header.get_flags() & types::Flags::ACK) != 0) {
-            telemetry::debug("http2/conn", "SETTINGS ACK");
+            m_telemetry.debug("http2/conn", "SETTINGS ACK");
 
             m_local_settings.get().set_state(SettingsState::ACKNOWLEDGED);
 
@@ -1341,9 +1345,9 @@ private:
 
         // Mark acknowledged and build the SETTINGS ACK to send back.
         m_remote_settings.get().set_state(SettingsState::ACKNOWLEDGED);
-        auto setting_ack = Settings::generate_ack();
+        auto setting_ack = Settings::generate_ack(m_telemetry);
 
-        telemetry::debug(
+        m_telemetry.debug(
             "http2/conn",
             "SETTINGS applied window {}->{}  delta={}",
             old_window,
@@ -1359,7 +1363,7 @@ private:
      */
     void cleanup_resources()
     {
-        telemetry::debug("http2/stream", "stream {} cleanup", get_stream_id());
+        m_telemetry.debug("http2/stream", "stream {} cleanup", get_stream_id());
 
         // Recv buffer clears unconditionally; the continuation flag only exists on
         // stream-based instances, so that reset is gated behind the same compile-time check.
@@ -1368,6 +1372,7 @@ private:
         }
     }
 
+    telemetry::TelemetryRef m_telemetry;
     StreamStateMachine m_state_machine;
     std::int32_t m_send_window;
     std::int32_t m_recv_window;

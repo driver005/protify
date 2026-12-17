@@ -26,15 +26,25 @@ public:
         ::shared::SendCallback send,
         ::shared::CloseCallback close,
         HttpExtensionRegistry& extension_registry,
-        interfaces::io::ReceiveDispatchFn dispatch = {}
+        interfaces::io::ReceiveDispatchFn dispatch = {},
+        telemetry::TelemetryRef telemetry = {}
     ) :
-        m_session{std::move(send), std::move(close), extension_registry, std::move(dispatch)},
+        m_telemetry{telemetry},
+        m_session{
+            std::move(send),
+            std::move(close),
+            extension_registry,
+            std::move(dispatch),
+            true,
+            m_telemetry
+        },
         m_handshake{
             m_session.get_local_settings(),
             [this](::io::buffering::BufferNode&& node)
             {
                 m_session.send_node(std::move(node));
-            }
+            },
+            m_telemetry
         }
     {
     }
@@ -66,21 +76,21 @@ public:
     {
         return [this](::io::buffering::BufferReader& view)
         {
-            telemetry::debug("http2/server/flow", "rx {} bytes", view.size());
+            m_telemetry.debug("http2/server/flow", "rx {} bytes", view.size());
 
             // Preface handshake hasn't wrapped up yet — feed these bytes into it instead of
             // treating them as frame data.
             if (!m_handshake_completed) {
-                telemetry::debug("http2/server/flow", "handshake");
+                m_telemetry.debug("http2/server/flow", "handshake");
                 auto result = m_handshake.process(view, m_session.get_extension_registry());
                 if (result == HandshakeState::COMPLETED) {
                     // Preface matched, flip the flag so future calls skip straight to framing.
-                    telemetry::debug("http2/server/flow", "handshake ok");
+                    m_telemetry.debug("http2/server/flow", "handshake ok");
                     m_handshake_completed = true;
                 } else if (result == HandshakeState::PREFACE_ERROR) {
                     // Bad preface — kill the connection and don't touch whatever's left in view.
-                    telemetry::error("http2/server/flow", "invalid preface");
-                    telemetry::otel.event("http2.flow.invalid_preface");
+                    m_telemetry.error("http2/server/flow", "invalid preface");
+                    m_telemetry.event("http2.flow.invalid_preface");
                     close(error::http::Http2ErrorCode::PROTOCOL_ERROR);
                     return;
                 } else {
@@ -93,7 +103,7 @@ public:
             // Handshake's locked in (or already was) — anything left in view is real frame
             // bytes, hand it off to the session.
             if (!view.empty()) {
-                telemetry::debug("http2/server/flow", "dispatch to session");
+                m_telemetry.debug("http2/server/flow", "dispatch to session");
                 m_session.receive(view);
             }
         };
@@ -109,6 +119,7 @@ public:
     }
 
 private:
+    telemetry::TelemetryRef m_telemetry;
     Session m_session;
     Handshake<true> m_handshake;
     bool m_handshake_completed{false};
@@ -131,21 +142,25 @@ public:
         ::shared::SendCallback on_send,
         ::shared::CloseCallback close,
         HttpExtensionRegistry& extension_registry,
-        interfaces::io::ReceiveDispatchFn dispatch = {}
+        interfaces::io::ReceiveDispatchFn dispatch = {},
+        telemetry::TelemetryRef telemetry = {}
     ) :
+        m_telemetry{telemetry},
         m_session{
             std::move(on_send),
             std::move(close),
             extension_registry,
             std::move(dispatch),
-            false
+            false,
+            m_telemetry
         },
         m_handshake{
             m_session.get_local_settings(),
             [this](::io::buffering::BufferNode&& node)
             {
                 m_session.send_node(std::move(node));
-            }
+            },
+            m_telemetry
         }
     {
     }
@@ -164,19 +179,19 @@ public:
     {
         return [this]()
         {
-            telemetry::debug("http2/client/flow", "handshake");
+            m_telemetry.debug("http2/client/flow", "handshake");
 
             // Client sends the preface, no waiting on the peer to confirm — synchronous and done.
             m_handshake.process(m_session.get_extension_registry());
 
-            telemetry::debug("http2/client/flow", "handshake ok");
+            m_telemetry.debug("http2/client/flow", "handshake ok");
 
             // Steady-state read callback for everything that comes back after the handshake.
             return [this](::io::buffering::BufferReader& view)
             {
-                telemetry::debug("http2/client/flow", "rx {} bytes", view.size());
+                m_telemetry.debug("http2/client/flow", "rx {} bytes", view.size());
                 if (!view.empty()) {
-                    telemetry::debug("http2/client/flow", "dispatch to session");
+                    m_telemetry.debug("http2/client/flow", "dispatch to session");
                     m_session.receive(view);
                 }
             };
@@ -204,6 +219,7 @@ public:
     }
 
 private:
+    telemetry::TelemetryRef m_telemetry;
     Session m_session;
     Handshake<false> m_handshake;
 };
