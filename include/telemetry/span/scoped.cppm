@@ -1,18 +1,29 @@
-export module telemetry:scoped_span;
+export module span:scoped;
 
 import std;
 import interfaces;
-import :span_stack;
+import :stack;
 
 export namespace telemetry {
-
-class Telemetry;
 
 /** @brief RAII handle for one logical span, holding one span per tracer provider. */
 class ScopedSpan
 {
 public:
     ScopedSpan() noexcept = default;
+
+    /** @brief Builds a span handle from explicit context, spans, and owning stack. */
+    ScopedSpan(
+        interfaces::SpanContext context,
+        std::vector<std::shared_ptr<interfaces::ISpan>> spans,
+        SpanStack* stack
+    ) :
+        m_context{context},
+        m_spans{std::move(spans)},
+        m_stack{stack},
+        m_pushed{true}
+    {
+    }
 
     ScopedSpan(ScopedSpan&& other) noexcept :
         m_context{other.m_context},
@@ -48,7 +59,6 @@ public:
         end();
     }
 
-    /** @brief Attaches or overwrites one attribute on every held span. */
     void set_attribute(std::string_view key, const interfaces::AttributeValue& value) noexcept
     {
         for (const auto& span: m_spans) {
@@ -56,7 +66,6 @@ public:
         }
     }
 
-    /** @brief Records a timestamped event on every held span. */
     void add_event(
         std::string_view name,
         std::span<const interfaces::Attribute> attrs = {}
@@ -67,7 +76,6 @@ public:
         }
     }
 
-    /** @brief Sets this span's status on every held span. */
     void set_status(interfaces::SpanStatus status, std::string_view description = "") noexcept
     {
         for (const auto& span: m_spans) {
@@ -75,7 +83,6 @@ public:
         }
     }
 
-    /** @brief Ends every held span and pops it off the owning service's stack. */
     void end() noexcept
     {
         if (m_ended) {
@@ -91,27 +98,12 @@ public:
         }
     }
 
-    /** @brief Gets this span's ids. */
     [[nodiscard]] const interfaces::SpanContext& context() const noexcept
     {
         return m_context;
     }
 
 private:
-    friend class Telemetry;
-
-    ScopedSpan(
-        interfaces::SpanContext context,
-        std::vector<std::shared_ptr<interfaces::ISpan>> spans,
-        SpanStack* stack
-    ) :
-        m_context{context},
-        m_spans{std::move(spans)},
-        m_stack{stack},
-        m_pushed{true}
-    {
-    }
-
     interfaces::SpanContext m_context;
     std::vector<std::shared_ptr<interfaces::ISpan>> m_spans;
     SpanStack* m_stack{nullptr};

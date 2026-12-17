@@ -1,4 +1,4 @@
-export module telemetry:span_stack;
+export module span:stack;
 
 import std;
 import interfaces;
@@ -9,7 +9,6 @@ export namespace telemetry {
 class SpanStack
 {
 public:
-    /** @brief Pushes `context` onto the calling thread's stack. */
     void push(const interfaces::SpanContext& context)
     {
         const auto THREAD = std::this_thread::get_id();
@@ -17,7 +16,6 @@ public:
         m_stacks[THREAD].push_back(context);
     }
 
-    /** @brief Returns the calling thread's current ambient context, if any. */
     [[nodiscard]] std::optional<interfaces::SpanContext> current() const
     {
         const auto THREAD = std::this_thread::get_id();
@@ -29,7 +27,6 @@ public:
         return found->second.back();
     }
 
-    /** @brief Removes the matching span id from the calling thread's stack. */
     void pop(const std::array<std::byte, 8>& span_id)
     {
         const auto THREAD = std::this_thread::get_id();

@@ -118,7 +118,7 @@ public:
         m_plugins->shutdown();
         m_serde_runtime.clear();
         m_thread_pool.reset();
-        m_telemetry.log_records().clear();
+        m_telemetry.registry().clear_log_records();
     }
 
     void request_shutdown() noexcept
@@ -159,18 +159,13 @@ private:
     }
 
     /** @brief Loads config from `path`; logs and falls back to defaults on any failure. */
-    static config::Config load_config(
-        const std::filesystem::path& path,
-        telemetry::TelemetryRef telemetry_service = {}
-    )
+    static config::Config
+    load_config(const std::filesystem::path& path, telemetry::TelemetryRef telemetry_service = {})
     {
         std::error_code error;
         if (path.empty() || !std::filesystem::exists(path, error)) {
-            telemetry_service.warning(
-                "server",
-                "config '{}' not found; using defaults",
-                path.string()
-            );
+            telemetry_service
+                .warning("server", "config '{}' not found; using defaults", path.string());
             return {};
         }
         auto loaded = config::ConfigLoader::load(path, telemetry_service);

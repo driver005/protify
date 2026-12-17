@@ -3,7 +3,7 @@ export module telemetry:telemetry_ref;
 import std;
 import interfaces;
 import :otel_telemetry;
-import :scoped_span;
+import span;
 
 export namespace telemetry {
 

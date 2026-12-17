@@ -1,10 +1,10 @@
-export module telemetry:id_generator;
+export module generator:ids;
 
 import std;
 
 export namespace telemetry {
 
-/** @brief Thread-safe random trace/span id generator owned by one Telemetry service. */
+/** @brief Thread-safe random trace/span id generator. */
 class IdGenerator
 {
 public:
@@ -33,7 +33,6 @@ public:
     }
 
 private:
-    /** @brief Packs a 64-bit value into 8 big-endian bytes. */
     [[nodiscard]] std::array<std::byte, 8> to_bytes(std::uint64_t value) const noexcept
     {
         std::array<std::byte, 8> out{};

@@ -6,7 +6,7 @@ import telemetry;
 
 using namespace telemetry;
 
-class RegistryFakeTracerProvider : public interfaces::ITracerProvider
+class OtelRegistryFakeTracerProvider : public interfaces::ITracerProvider
 {
 public:
     [[nodiscard]] std::shared_ptr<interfaces::ISpan> start_span(
@@ -20,7 +20,7 @@ public:
     }
 };
 
-class RegistryFakeMeterProvider : public interfaces::IMeterProvider
+class OtelRegistryFakeMeterProvider : public interfaces::IMeterProvider
 {
 public:
     [[nodiscard]] std::shared_ptr<interfaces::ICounter>
@@ -36,72 +36,37 @@ public:
     }
 };
 
-class RegistryFakeLogRecordProvider : public interfaces::ILogRecordProvider
+class OtelRegistryFakeLogRecordProvider : public interfaces::ILogRecordProvider
 {
 public:
     void emit(const interfaces::LogRecord&) noexcept override {}
 };
 
-TEST(TracerRegistry, StartsEmpty)
+TEST(RegistryOtel, TracerProviderRegistration)
 {
-    TracerRegistry registry;
-    EXPECT_FALSE(registry.has_provider());
-    EXPECT_TRUE(registry.get_providers().empty());
+    Registry registry;
+    registry.add_tracer_provider(nullptr);
+    EXPECT_TRUE(registry.tracer_providers().empty());
+    registry.add_tracer_provider(std::make_shared<OtelRegistryFakeTracerProvider>());
+    EXPECT_EQ(registry.tracer_providers().size(), 1U);
 }
 
-TEST(TracerRegistry, AddProviderRegistersAndNullIsNoOp)
+TEST(RegistryOtel, MeterProviderRegistration)
 {
-    TracerRegistry registry;
-    registry.add_provider(nullptr);
-    EXPECT_FALSE(registry.has_provider());
-
-    registry.add_provider(std::make_shared<RegistryFakeTracerProvider>());
-    EXPECT_TRUE(registry.has_provider());
-    EXPECT_EQ(registry.get_providers().size(), 1);
+    Registry registry;
+    registry.add_meter_provider(nullptr);
+    EXPECT_TRUE(registry.meter_providers().empty());
+    registry.add_meter_provider(std::make_shared<OtelRegistryFakeMeterProvider>());
+    EXPECT_EQ(registry.meter_providers().size(), 1U);
 }
 
-TEST(MeterRegistry, StartsEmpty)
+TEST(RegistryOtel, LogRecordProviderRegistrationAndClear)
 {
-    MeterRegistry registry;
-    EXPECT_FALSE(registry.has_provider());
-    EXPECT_TRUE(registry.get_providers().empty());
-}
-
-TEST(MeterRegistry, AddProviderRegistersAndNullIsNoOp)
-{
-    MeterRegistry registry;
-    registry.add_provider(nullptr);
-    EXPECT_FALSE(registry.has_provider());
-
-    registry.add_provider(std::make_shared<RegistryFakeMeterProvider>());
-    EXPECT_TRUE(registry.has_provider());
-    EXPECT_EQ(registry.get_providers().size(), 1);
-}
-
-TEST(LogRecordRegistry, StartsEmpty)
-{
-    LogRecordRegistry registry;
-    EXPECT_FALSE(registry.has_provider());
-}
-
-TEST(LogRecordRegistry, AddProviderRegistersAndNullIsNoOp)
-{
-    LogRecordRegistry registry;
-    registry.add_provider(nullptr);
-    EXPECT_FALSE(registry.has_provider());
-
-    registry.add_provider(std::make_shared<RegistryFakeLogRecordProvider>());
-    EXPECT_TRUE(registry.has_provider());
-    EXPECT_EQ(registry.get_providers().size(), 1);
-}
-
-TEST(LogRecordRegistry, ClearDropsEveryProvider)
-{
-    LogRecordRegistry registry;
-    registry.add_provider(std::make_shared<RegistryFakeLogRecordProvider>());
-    EXPECT_TRUE(registry.has_provider());
-
-    registry.clear();
-
-    EXPECT_FALSE(registry.has_provider());
+    Registry registry;
+    registry.add_log_record_provider(nullptr);
+    EXPECT_TRUE(registry.log_record_providers().empty());
+    registry.add_log_record_provider(std::make_shared<OtelRegistryFakeLogRecordProvider>());
+    EXPECT_EQ(registry.log_record_providers().size(), 1U);
+    registry.clear_log_records();
+    EXPECT_TRUE(registry.log_record_providers().empty());
 }

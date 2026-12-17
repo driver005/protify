@@ -3,122 +3,39 @@ export module telemetry:otel_telemetry;
 import std;
 import interfaces;
 import :registry;
-import :fallback_logger;
-import :span_stack;
-import :id_generator;
-import :scoped_span;
-import :otel_tracer_registry;
-import :otel_meter_registry;
-import :otel_log_record_registry;
+import cache;
+import generator;
+import span;
 
 export namespace telemetry {
 
-/** @brief Instance-owned telemetry service for logging, tracing, metrics, and events. */
+/** @brief Instance-owned telemetry service. */
 class Telemetry
 {
-private:
-    struct CounterCache
-    {
-        std::mutex mutex;
-        std::unordered_map<std::string, std::vector<std::shared_ptr<interfaces::ICounter>>> entries;
-    };
-
-    struct HistogramCache
-    {
-        std::mutex mutex;
-        std::unordered_map<std::string, std::vector<std::shared_ptr<interfaces::IHistogram>>>
-            entries;
-    };
-
-    struct NewSpan
-    {
-        interfaces::SpanContext ctx;
-        std::vector<std::shared_ptr<interfaces::ISpan>> spans;
-    };
-
-    LoggerRegistry m_loggers;
-    TracerRegistry m_tracers;
-    MeterRegistry m_meters;
-    LogRecordRegistry m_log_records;
-    FallbackLogger m_fallback;
-    SpanStack m_span_stack;
-    IdGenerator m_ids;
-    CounterCache m_counters;
-    HistogramCache m_histograms;
-
 public:
     Telemetry() noexcept = default;
 
-    /** @brief Builds a service with an explicit stderr fallback threshold. */
-    explicit Telemetry(interfaces::LogLevel fallback_level) noexcept :
-        m_fallback(fallback_level)
+    [[nodiscard]] Registry& registry() noexcept
     {
+        return m_registry;
     }
 
-    /** @brief Registered logger fan-out registry. */
-    [[nodiscard]] LoggerRegistry& loggers() noexcept
+    [[nodiscard]] const Registry& registry() const noexcept
     {
-        return m_loggers;
+        return m_registry;
     }
 
-    /** @brief Registered logger fan-out registry. */
-    [[nodiscard]] const LoggerRegistry& loggers() const noexcept
-    {
-        return m_loggers;
-    }
-
-    /** @brief Registered tracer provider fan-out registry. */
-    [[nodiscard]] TracerRegistry& tracers() noexcept
-    {
-        return m_tracers;
-    }
-
-    /** @brief Registered tracer provider fan-out registry. */
-    [[nodiscard]] const TracerRegistry& tracers() const noexcept
-    {
-        return m_tracers;
-    }
-
-    /** @brief Registered meter provider fan-out registry. */
-    [[nodiscard]] MeterRegistry& meters() noexcept
-    {
-        return m_meters;
-    }
-
-    /** @brief Registered meter provider fan-out registry. */
-    [[nodiscard]] const MeterRegistry& meters() const noexcept
-    {
-        return m_meters;
-    }
-
-    /** @brief Registered log-record provider fan-out registry. */
-    [[nodiscard]] LogRecordRegistry& log_records() noexcept
-    {
-        return m_log_records;
-    }
-
-    /** @brief Registered log-record provider fan-out registry. */
-    [[nodiscard]] const LogRecordRegistry& log_records() const noexcept
-    {
-        return m_log_records;
-    }
-
-    /** @brief Stderr fallback logger. */
-    [[nodiscard]] FallbackLogger& fallback() noexcept
-    {
-        return m_fallback;
-    }
-
-    /** @brief Writes one already-formatted message through the fan-out or fallback path. */
     void write_message(interfaces::LogLevel level, std::string_view message) noexcept
     {
         try {
-            const auto& all_loggers = m_loggers.get_loggers();
-            if (all_loggers.empty()) {
-                m_fallback.write(level, message);
+            const auto& loggers = m_registry.loggers();
+            if (loggers.empty()) {
+                if (level == interfaces::LogLevel::FATAL) {
+                    std::abort();
+                }
                 return;
             }
-            for (const auto& logger: all_loggers) {
+            for (const auto& logger: loggers) {
                 if (level == interfaces::LogLevel::ERROR || level == interfaces::LogLevel::FATAL) {
                     logger->error(message);
                 } else {
@@ -186,7 +103,6 @@ public:
         named_log(interfaces::LogLevel::FATAL, name, fmt, std::forward<Args>(args)...);
     }
 
-    /** @brief Starts a span parented to the calling thread's current ambient span. */
     [[nodiscard]] ScopedSpan span(
         std::string_view name,
         interfaces::SpanKind kind = interfaces::SpanKind::INTERNAL,
@@ -198,7 +114,6 @@ public:
         return ScopedSpan{built.ctx, std::move(built.spans), &m_span_stack};
     }
 
-    /** @brief Starts a span with an explicit parent context. */
     [[nodiscard]] ScopedSpan span(
         std::string_view name,
         interfaces::SpanKind kind,
@@ -211,7 +126,16 @@ public:
         return ScopedSpan{built.ctx, std::move(built.spans), &m_span_stack};
     }
 
-    /** @brief Parses a W3C `traceparent` header value. */
+    [[nodiscard]] std::string format_traceparent(const interfaces::SpanContext& context) const
+    {
+        return std::format(
+            "00-{}-{}-{:02x}",
+            to_hex(context.trace_id),
+            to_hex(context.span_id),
+            context.sampled ? 1 : 0
+        );
+    }
+
     [[nodiscard]] std::optional<interfaces::SpanContext>
     parse_traceparent(std::string_view header) const
     {
@@ -233,7 +157,6 @@ public:
         return ctx;
     }
 
-    /** @brief Publishes a named event as an OTel counter increment plus log record. */
     void event(
         std::string_view event_name,
         std::unordered_map<std::string, std::string> payload = {}
@@ -245,14 +168,11 @@ public:
             for (const auto& [key, value]: payload) {
                 attrs.emplace_back(interfaces::Attribute{key, std::string_view{value}});
             }
-
             add_counter(event_name, 1.0, attrs);
-
-            const auto& providers = m_log_records.get_providers();
+            const auto& providers = m_registry.log_record_providers();
             if (providers.empty()) {
                 return;
             }
-
             const interfaces::LogRecord record{
                 .body = event_name,
                 .severity = interfaces::LogSeverity::INFO,
@@ -267,7 +187,6 @@ public:
         }
     }
 
-    /** @brief Adds to a named counter. */
     void counter(
         std::string_view name,
         double value,
@@ -277,7 +196,6 @@ public:
         add_counter(name, value, attrs);
     }
 
-    /** @brief Records one observation in a named histogram. */
     void histogram(
         std::string_view name,
         double value,
@@ -303,7 +221,6 @@ private:
         }
     }
 
-    /** @brief Builds a context and one span per registered tracer provider. */
     [[nodiscard]] NewSpan build_new_span(
         std::string_view name,
         interfaces::SpanKind kind,
@@ -324,7 +241,7 @@ private:
         ctx.span_id = m_ids.span_id();
 
         std::vector<std::shared_ptr<interfaces::ISpan>> spans;
-        const auto& providers = m_tracers.get_providers();
+        const auto& providers = m_registry.tracer_providers();
         spans.reserve(providers.size());
         for (const auto& provider: providers) {
             if (auto span = provider->start_span(name, kind, ctx, attrs)) {
@@ -334,7 +251,6 @@ private:
         return NewSpan{ctx, std::move(spans)};
     }
 
-    /** @brief Adds to cached counters on every registered meter provider. */
     void add_counter(
         std::string_view name,
         double value,
@@ -342,7 +258,7 @@ private:
     ) noexcept
     {
         try {
-            const auto& providers = m_meters.get_providers();
+            const auto& providers = m_registry.meter_providers();
             if (providers.empty()) {
                 return;
             }
@@ -363,7 +279,6 @@ private:
         }
     }
 
-    /** @brief Records into cached histograms on every registered meter provider. */
     void record_histogram(
         std::string_view name,
         double value,
@@ -371,7 +286,7 @@ private:
     ) noexcept
     {
         try {
-            const auto& providers = m_meters.get_providers();
+            const auto& providers = m_registry.meter_providers();
             if (providers.empty()) {
                 return;
             }
@@ -392,7 +307,25 @@ private:
         }
     }
 
-    /** @brief Parses one hex digit, or returns `std::nullopt`. */
+    [[nodiscard]] char to_hex_digit(std::uint8_t nibble) const noexcept
+    {
+        return nibble < 10 ? static_cast<char>('0' + nibble)
+                           : static_cast<char>('a' + (nibble - 10));
+    }
+
+    template<std::size_t N>
+    [[nodiscard]] std::string to_hex(const std::array<std::byte, N>& bytes) const
+    {
+        std::string out;
+        out.reserve(N * 2);
+        for (auto byte: bytes) {
+            auto value = std::to_integer<std::uint8_t>(byte);
+            out.push_back(to_hex_digit(static_cast<std::uint8_t>(value >> 4)));
+            out.push_back(to_hex_digit(static_cast<std::uint8_t>(value & 0x0FU)));
+        }
+        return out;
+    }
+
     [[nodiscard]] std::optional<std::uint8_t> from_hex_digit(char c) const noexcept
     {
         if (c >= '0' && c <= '9') {
@@ -407,7 +340,6 @@ private:
         return std::nullopt;
     }
 
-    /** @brief Decodes exactly `2N` hex characters, or returns `std::nullopt`. */
     template<std::size_t N>
     [[nodiscard]] std::optional<std::array<std::byte, N>> from_hex(std::string_view hex) const
     {
@@ -425,6 +357,12 @@ private:
         }
         return out;
     }
+
+    Registry m_registry;
+    SpanStack m_span_stack;
+    IdGenerator m_ids;
+    CounterCache m_counters;
+    HistogramCache m_histograms;
 };
 
 } // namespace telemetry

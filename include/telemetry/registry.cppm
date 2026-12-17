@@ -5,19 +5,11 @@ import interfaces;
 
 export namespace telemetry {
 
-/**
- * @brief Holds every registered logger for one process.
- * @note Instance-owned, not a singleton: one lives in the app context or worker `main()`.
- */
-class LoggerRegistry
+/** @brief Shared registry for loggers and tracer/meter/log-record providers. */
+class Registry
 {
 public:
-    // Appends a logger. No-op if null. Multiple loggers all receive every message.
-    /**
-     * @brief Registers a logger so it starts receiving every fanned-out call.
-     * @note Null loggers are silently dropped, and there is no unregister.
-     * @param logger the logger instance to add.
-     */
+    /** @brief Registers a logger fan-out sink. */
     void add_logger(std::shared_ptr<interfaces::ILogger> logger)
     {
         if (logger) {
@@ -25,27 +17,77 @@ public:
         }
     }
 
-    /**
-     * @brief Checks whether the registry currently holds any logger.
-     * @return true if at least one logger is registered.
-     */
-    [[nodiscard]] bool has_logger() const noexcept
+    /** @brief Registers a tracer provider. */
+    void add_tracer_provider(std::shared_ptr<interfaces::ITracerProvider> provider)
     {
-        return !m_loggers.empty();
+        if (provider) {
+            m_tracer_providers.push_back(std::move(provider));
+        }
     }
 
-    /**
-     * @brief Gets every logger currently registered, in registration order.
-     * @return the full list of registered loggers.
-     */
-    [[nodiscard]] const std::vector<std::shared_ptr<interfaces::ILogger>>&
-    get_loggers() const noexcept
+    /** @brief Registers a meter provider. */
+    void add_meter_provider(std::shared_ptr<interfaces::IMeterProvider> provider)
+    {
+        if (provider) {
+            m_meter_providers.push_back(std::move(provider));
+        }
+    }
+
+    /** @brief Registers a log-record provider. */
+    void add_log_record_provider(std::shared_ptr<interfaces::ILogRecordProvider> provider)
+    {
+        if (provider) {
+            m_log_record_providers.push_back(std::move(provider));
+        }
+    }
+
+    /** @brief Registered loggers, in registration order. */
+    [[nodiscard]] const std::vector<std::shared_ptr<interfaces::ILogger>>& loggers() const noexcept
     {
         return m_loggers;
     }
 
+    /** @brief Registered tracer providers, in registration order. */
+    [[nodiscard]] const std::vector<std::shared_ptr<interfaces::ITracerProvider>>&
+    tracer_providers() const noexcept
+    {
+        return m_tracer_providers;
+    }
+
+    /** @brief Registered meter providers, in registration order. */
+    [[nodiscard]] const std::vector<std::shared_ptr<interfaces::IMeterProvider>>&
+    meter_providers() const noexcept
+    {
+        return m_meter_providers;
+    }
+
+    /** @brief Registered log-record providers, in registration order. */
+    [[nodiscard]] const std::vector<std::shared_ptr<interfaces::ILogRecordProvider>>&
+    log_record_providers() const noexcept
+    {
+        return m_log_record_providers;
+    }
+
+    /** @brief Drops every registered sink/provider. */
+    void clear() noexcept
+    {
+        m_loggers.clear();
+        m_tracer_providers.clear();
+        m_meter_providers.clear();
+        m_log_record_providers.clear();
+    }
+
+    /** @brief Drops only log-record providers. */
+    void clear_log_records() noexcept
+    {
+        m_log_record_providers.clear();
+    }
+
 private:
     std::vector<std::shared_ptr<interfaces::ILogger>> m_loggers;
+    std::vector<std::shared_ptr<interfaces::ITracerProvider>> m_tracer_providers;
+    std::vector<std::shared_ptr<interfaces::IMeterProvider>> m_meter_providers;
+    std::vector<std::shared_ptr<interfaces::ILogRecordProvider>> m_log_record_providers;
 };
 
 } // namespace telemetry
