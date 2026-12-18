@@ -1,3 +1,11 @@
+/**
+ * @brief Long-term identity key pair combining Ed25519 signing and X25519 key agreement keys.
+ *
+ * The 32-byte Ed25519 seed is kept as the signing secret. Its public signing key is derived with
+ * Ed25519, and the corresponding X25519 DH key pair is obtained through libsodium's
+ * Ed25519-to-Curve25519 conversion. Signed prekeys are signed with the Ed25519 key; key agreement
+ * uses the converted X25519 identity key.
+ */
 export module crypto:identity_key_pair;
 
 import std;
@@ -8,9 +16,14 @@ import :x25519_key_pair;
 
 export namespace crypto {
 
+/** @brief Move-only identity key pair with Ed25519 signing and X25519 DH halves. */
 class IdentityKeyPair
 {
 public:
+    /**
+     * @brief Generates a random identity key and derives signing and DH public keys.
+     * @param runtime injected crypto runtime.
+     */
     explicit IdentityKeyPair(SodiumRuntime& runtime) :
         m_signing_secret{runtime},
         m_signing_public{derive_signing_public(runtime, m_signing_secret)},
@@ -24,21 +37,28 @@ public:
     IdentityKeyPair& operator=(IdentityKeyPair&&) noexcept = default;
     ~IdentityKeyPair() = default;
 
+    /** @brief Ed25519 secret seed used for signing. */
     [[nodiscard]] const SecretKey& signing_secret_key() const noexcept
     {
         return m_signing_secret;
     }
 
+    /** @brief Ed25519 public key published in prekey bundles and handshakes. */
     [[nodiscard]] const PublicKey& signing_public_key() const noexcept
     {
         return m_signing_public;
     }
 
+    /** @brief X25519 key pair derived from the Ed25519 identity key. */
     [[nodiscard]] const X25519KeyPair& dh_key_pair() const noexcept
     {
         return m_dh_key_pair;
     }
 
+    /**
+     * @brief Explicitly duplicates the full identity key pair.
+     * @return Independent copy of signing and DH secret material.
+     */
     [[nodiscard]] IdentityKeyPair clone() const
     {
         std::array<std::byte, 32> signing_secret_bytes{};
@@ -60,6 +80,7 @@ public:
         };
     }
 
+    /** @brief Zeroizes both secret halves and clears public keys. */
     void clear() noexcept
     {
         m_signing_secret.clear();

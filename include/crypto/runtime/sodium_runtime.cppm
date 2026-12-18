@@ -2,6 +2,23 @@ module;
 
 #include <sodium.h>
 
+/**
+ * @brief Injected service wrapping the libsodium primitives used by the crypto module.
+ *
+ * All operations are runtime instance methods so the application controls initialization and
+ * dependency lifetimes explicitly. `SodiumRuntime` is move-disabled and copy-disabled; share it by
+ * reference through the crypto services. libsodium operations used here are thread-safe after a
+ * successful `sodium_init()`.
+ *
+ * Conventions:
+ * - HMAC-SHA256 key length is 1..64 bytes; output is 32 bytes.
+ * - HKDF-SHA256 outputs 1..(255 * 32) bytes.
+ * - X25519 keys are 32 bytes; all-zero shared secrets and low-order failures are rejected.
+ * - Ed25519 secret arguments are 32-byte seeds; signatures are 64 bytes.
+ * - XChaCha20-Poly1305 AEAD uses 32-byte keys, 24-byte nonces, and 16-byte tags.
+ * - Decryption/verify helpers return `false` on authentication/signature failure and zeroize
+ *   any partial plaintext output.
+ */
 export module crypto:sodium_runtime;
 
 import std;
@@ -9,6 +26,7 @@ import error;
 
 export namespace crypto {
 
+/** @brief Non-copyable libsodium runtime and primitive service. */
 class SodiumRuntime
 {
 public:
@@ -25,6 +43,10 @@ public:
     SodiumRuntime(const SodiumRuntime&) = delete;
     SodiumRuntime& operator=(const SodiumRuntime&) = delete;
 
+    /**
+     * @brief Fills `out` with cryptographically secure random bytes.
+     * @param out destination buffer; empty span is a no-op.
+     */
     void random_bytes(std::span<std::byte> out) const
     {
         if (out.empty()) {
@@ -33,6 +55,10 @@ public:
         randombytes_buf(out.data(), out.size());
     }
 
+    /**
+     * @brief Overwrites `out` with zeros using `sodium_memzero`.
+     * @param out buffer to erase; empty span is a no-op.
+     */
     void zeroize(std::span<std::byte> out) const noexcept
     {
         if (!out.empty()) {
@@ -40,6 +66,13 @@ public:
         }
     }
 
+    /**
+     * @brief Computes HMAC-SHA256.
+     * @param key non-empty key up to 64 bytes; crypto chain keys are 32 bytes.
+     * @param data arbitrary message bytes.
+     * @param out destination for the 32-byte MAC.
+     * @throws CryptoError on invalid sizes or libsodium failure.
+     */
     void hmac_sha256(
         std::span<const std::byte> key,
         std::span<const std::byte> data,
@@ -81,6 +114,14 @@ public:
         sodium_memzero(&state, sizeof(state));
     }
 
+    /**
+     * @brief Runs HKDF-SHA256 extract and expand.
+     * @param salt extract salt; empty salt uses libsodium's zero-salt behavior.
+     * @param input_key input keying material.
+     * @param info expand context bytes.
+     * @param out output buffer; length must be 1..(255 * 32).
+     * @throws CryptoError on invalid output size or libsodium failure.
+     */
     void hkdf_sha256(
         std::span<const std::byte> salt,
         std::span<const std::byte> input_key,
@@ -136,6 +177,12 @@ public:
         sodium_memzero(prk, sizeof(prk));
     }
 
+    /**
+     * @brief Derives an X25519 public key from a 32-byte secret scalar.
+     * @param secret 32-byte scalar.
+     * @param public_out 32-byte destination.
+     * @throws CryptoError on invalid size or libsodium failure.
+     */
     void x25519_base(
         std::span<const std::byte> secret,
         std::span<std::byte> public_out
@@ -159,6 +206,17 @@ public:
         }
     }
 
+    /**
+     * @brief Computes an X25519 shared secret.
+     *
+     * Rejects libsodium failures and all-zero outputs so low-order peer public keys cannot produce
+     * a predictable shared secret.
+     *
+     * @param secret 32-byte local scalar.
+     * @param public_key 32-byte peer public key.
+     * @param out 32-byte shared-secret destination.
+     * @throws CryptoError with `InvalidKey` on invalid peer key/all-zero result.
+     */
     void x25519(
         std::span<const std::byte> secret,
         std::span<const std::byte> public_key,
@@ -198,6 +256,12 @@ public:
         }
     }
 
+    /**
+     * @brief Derives the Ed25519 public key from a 32-byte Ed25519 seed.
+     * @param secret 32-byte seed.
+     * @param public_out 32-byte public-key destination.
+     * @throws CryptoError on invalid size or derivation failure.
+     */
     void ed25519_public_from_secret(
         std::span<const std::byte> secret,
         std::span<std::byte> public_out
@@ -231,6 +295,17 @@ public:
         sodium_memzero(secret_key, sizeof(secret_key));
     }
 
+    /**
+     * @brief Signs a message with Ed25519 detached signature.
+     *
+     * The seed is expanded into a temporary libsodium keypair inside this call; the temporary
+     * secret expansion is zeroized before returning.
+     *
+     * @param secret 32-byte Ed25519 seed.
+     * @param message message bytes to sign.
+     * @param signature_out 64-byte signature destination.
+     * @throws CryptoError on invalid size or signing failure.
+     */
     void ed25519_sign(
         std::span<const std::byte> secret,
         std::span<const std::byte> message,
@@ -278,6 +353,13 @@ public:
         }
     }
 
+    /**
+     * @brief Verifies an Ed25519 detached signature.
+     * @param public_key 32-byte Ed25519 public key.
+     * @param message original message bytes.
+     * @param signature 64-byte signature.
+     * @return `true` iff the signature is valid; malformed sizes return `false`.
+     */
     [[nodiscard]] bool ed25519_verify(
         std::span<const std::byte> public_key,
         std::span<const std::byte> message,
@@ -299,6 +381,12 @@ public:
             == 0;
     }
 
+    /**
+     * @brief Converts an Ed25519 public key to its X25519 public key.
+     * @param ed_public 32-byte Ed25519 public key.
+     * @param x_public_out 32-byte X25519 destination.
+     * @throws CryptoError with `InvalidKey` if the point cannot be converted.
+     */
     void ed25519_public_to_x25519(
         std::span<const std::byte> ed_public,
         std::span<std::byte> x_public_out
@@ -323,6 +411,12 @@ public:
         }
     }
 
+    /**
+     * @brief Converts a 32-byte Ed25519 seed to its X25519 secret scalar.
+     * @param ed_secret 32-byte Ed25519 seed.
+     * @param x_secret_out 32-byte X25519 destination.
+     * @throws CryptoError on conversion failure.
+     */
     void ed25519_secret_to_x25519(
         std::span<const std::byte> ed_secret,
         std::span<std::byte> x_secret_out
@@ -364,6 +458,15 @@ public:
         sodium_memzero(public_key, sizeof(public_key));
     }
 
+    /**
+     * @brief Encrypts and authenticates with XChaCha20-Poly1305 IETF.
+     * @param key 32-byte message key.
+     * @param nonce 24-byte unique nonce.
+     * @param associated_data authenticated-but-unencrypted data.
+     * @param plaintext plaintext bytes; may be empty.
+     * @param ciphertext_out destination of exactly `plaintext.size() + 16` bytes (tag appended).
+     * @throws CryptoError on invalid sizes or libsodium failure.
+     */
     void aead_encrypt(
         std::span<const std::byte> key,
         std::span<const std::byte> nonce,
@@ -407,6 +510,18 @@ public:
         }
     }
 
+    /**
+     * @brief Verifies and decrypts an XChaCha20-Poly1305 IETF ciphertext.
+     *
+     * Authentication failure clears any partially written plaintext buffer.
+     *
+     * @param key 32-byte message key.
+     * @param nonce 24-byte nonce from the message.
+     * @param associated_data authenticated data matching encryption input.
+     * @param ciphertext ciphertext with trailing 16-byte tag.
+     * @param plaintext_out destination of exactly `ciphertext.size() - 16` bytes.
+     * @return `true` on successful authentication/decryption, `false` otherwise.
+     */
     [[nodiscard]] bool aead_decrypt(
         std::span<const std::byte> key,
         std::span<const std::byte> nonce,
@@ -449,6 +564,12 @@ public:
         return true;
     }
 
+    /**
+     * @brief Compares two byte spans without data-dependent early exit.
+     * @param left first span.
+     * @param right second span.
+     * @return `true` when sizes match and bytes are equal.
+     */
     [[nodiscard]] bool constant_time_equal(
         std::span<const std::byte> left,
         std::span<const std::byte> right

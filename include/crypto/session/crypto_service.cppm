@@ -1,3 +1,21 @@
+/**
+ * @brief High-level orchestration service for creating and using crypto sessions.
+ *
+ * Outbound flow (`create_outbound_session`):
+ * 1. Runs `KeyExchange::initiate` against the remote prekey bundle.
+ * 2. Uses the resulting shared secret and identity associated data to initialize the initiator
+ *    `DoubleRatchet` (remote signed-prekey public key is the first remote ratchet key).
+ * 3. Stores the session in `SessionStore` under the peer id and returns its `SessionId` plus the
+ *    public initiation payload to send to the peer.
+ *
+ * Inbound flow (`accept_inbound_session`):
+ * 1. Resolves the selected signed prekey from the local `KeyStore`.
+ * 2. Runs `KeyExchange::respond`, which consumes one-time prekey material if present.
+ * 3. Initializes the responder `DoubleRatchet` with the local signed-prekey key pair and stores it.
+ *
+ * `encrypt`/`decrypt`/`reset_session` delegate to `SessionStore`; all ratchet/session state stays
+ * inside the injected stores. The runtime, key store, and session store must outlive this service.
+ */
 export module crypto:crypto_service;
 
 import std;
@@ -18,9 +36,18 @@ import :sodium_runtime;
 
 export namespace crypto {
 
+/** @brief High-level service wiring key exchange, key store, and session store. */
 class CryptoService
 {
 public:
+    /**
+     * @brief Binds the service to injected dependencies and validates ratchet config.
+     * @param runtime injected crypto runtime.
+     * @param keys local identity/prekey store.
+     * @param sessions session registry.
+     * @param config ratchet limits copied into new sessions.
+     * @throws CryptoError with `InvalidArgument` if config validation fails.
+     */
     CryptoService(
         SodiumRuntime& runtime,
         KeyStore& keys,
@@ -39,6 +66,13 @@ public:
     CryptoService(const CryptoService&) = delete;
     CryptoService& operator=(const CryptoService&) = delete;
 
+    /**
+     * @brief Creates and stores an outbound initiator session for a remote prekey bundle.
+     * @param peer remote peer identifier; replaces any existing session for this peer.
+     * @param remote_bundle remote public bundle (signature verified during key exchange).
+     * @return Local session id and initiation payload for the responder.
+     * @throws CryptoError on key exchange, config, or session-store failures.
+     */
     [[nodiscard]] OutboundSession create_outbound_session(
         const PeerId& peer,
         const PreKeyBundle& remote_bundle
@@ -62,6 +96,14 @@ public:
         return OutboundSession{session_id, output.initiation()};
     }
 
+    /**
+     * @brief Accepts an inbound initiation and stores a responder session.
+     * @param peer initiator peer identifier.
+     * @param initiation public initiation payload received from the initiator.
+     * @return Newly stored local session id.
+     * @throws CryptoError with `KeyNotFound` if signed/one-time prekey is missing, plus key-exchange
+     *         or session-store failures.
+     */
     [[nodiscard]] SessionId accept_inbound_session(
         const PeerId& peer,
         const KeyExchangeInitiation& initiation
@@ -92,6 +134,7 @@ public:
         );
     }
 
+    /** @brief Encrypts a message on a stored session (delegates to `SessionStore`). */
     [[nodiscard]] RatchetMessage encrypt(
         SessionId id,
         std::span<const std::byte> plaintext,
@@ -101,6 +144,7 @@ public:
         return m_sessions.get().encrypt(id, plaintext, associated_data);
     }
 
+    /** @brief Decrypts a message on a stored session (delegates to `SessionStore`). */
     [[nodiscard]] std::vector<std::byte> decrypt(
         SessionId id,
         const RatchetMessage& message,
@@ -110,6 +154,7 @@ public:
         return m_sessions.get().decrypt(id, message, associated_data);
     }
 
+    /** @brief Removes a session and zeroizes its ratchet state. */
     void reset_session(SessionId id) noexcept
     {
         m_sessions.get().remove(id);

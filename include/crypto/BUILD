@@ -1,3 +1,4 @@
+# libsodium-backed key storage, key exchange, Double Ratchet, and session services.
 load("//third_party/toolchain:build_defs.bzl", "congelado_module_library")
 
 congelado_module_library(

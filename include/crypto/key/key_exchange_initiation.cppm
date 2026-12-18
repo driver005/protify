@@ -1,3 +1,17 @@
+/**
+ * @brief Wire-format initiation message sent from key-exchange initiator to responder.
+ *
+ * Binary layout (all multi-byte integers big-endian):
+ * - byte 0: protocol version (`1`)
+ * - bytes 1..32: initiator Ed25519 identity signing public key
+ * - bytes 33..64: initiator ephemeral X25519 public key
+ * - bytes 65..68: responder signed-prekey id
+ * - byte 69: one-time-prekey-present flag (`0` or `1`)
+ * - bytes 70..73: optional one-time-prekey id when flag is `1`
+ *
+ * Encoded size is 70 bytes without a one-time prekey and 74 bytes with one. `parse()` rejects
+ * unknown versions, invalid flags, wrong lengths, and malformed public-key sizes.
+ */
 export module crypto:key_exchange_initiation;
 
 import std;
@@ -6,9 +20,11 @@ import error;
 
 export namespace crypto {
 
+/** @brief Copyable public initiation payload exchanged before ratchet messages. */
 class KeyExchangeInitiation
 {
 public:
+    /** @brief Wraps initiation public keys and selected responder prekey ids. */
     KeyExchangeInitiation(
         PublicKey initiator_identity_signing_key,
         PublicKey initiator_ephemeral_key,
@@ -22,26 +38,34 @@ public:
     {
     }
 
+    /** @brief Initiator long-term Ed25519 signing public key. */
     [[nodiscard]] const PublicKey& initiator_identity_signing_key() const noexcept
     {
         return m_initiator_identity_signing_key;
     }
 
+    /** @brief Fresh initiator ephemeral X25519 public key for this handshake. */
     [[nodiscard]] const PublicKey& initiator_ephemeral_key() const noexcept
     {
         return m_initiator_ephemeral_key;
     }
 
+    /** @brief Responder signed-prekey id selected from the bundle. */
     [[nodiscard]] std::uint32_t signed_pre_key_id() const noexcept
     {
         return m_signed_pre_key_id;
     }
 
+    /** @brief Optional responder one-time-prekey id selected from the bundle. */
     [[nodiscard]] std::optional<std::uint32_t> one_time_pre_key_id() const noexcept
     {
         return m_one_time_pre_key_id;
     }
 
+    /**
+     * @brief Encodes this initiation into the fixed binary wire format.
+     * @return 70-byte payload without OPK, 74-byte payload with OPK.
+     */
     [[nodiscard]] std::vector<std::byte> serialize() const
     {
         const bool has_one_time = m_one_time_pre_key_id.has_value();
@@ -70,6 +94,13 @@ public:
         return out;
     }
 
+    /**
+     * @brief Parses and validates a serialized initiation payload.
+     * @param bytes encoded payload.
+     * @return Parsed initiation object.
+     * @throws CryptoError with `InvalidMessage` on version/length/flag errors or `InvalidKey` for
+     *         malformed key slices.
+     */
     [[nodiscard]] static KeyExchangeInitiation parse(std::span<const std::byte> bytes)
     {
         if (bytes.size() < 70 || std::to_integer<unsigned>(bytes[0]) != 1U) {

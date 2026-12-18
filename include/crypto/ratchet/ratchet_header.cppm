@@ -1,3 +1,13 @@
+/**
+ * @brief Ratchet message header carrying DH ratchet key and chain counters.
+ *
+ * Wire layout (40 bytes, big-endian integers):
+ * - bytes 0..31: sender's current X25519 ratchet public key
+ * - bytes 32..35: previous sending-chain length (`PN`)
+ * - bytes 36..39: message number in current sending chain (`N`)
+ *
+ * The header is authenticated as AEAD associated data; it is not encrypted.
+ */
 export module crypto:ratchet_header;
 
 import std;
@@ -6,9 +16,11 @@ import error;
 
 export namespace crypto {
 
+/** @brief Value type for ratchet DH public key, previous chain length, and message number. */
 class RatchetHeader
 {
 public:
+    /** @brief Wraps header fields. */
     RatchetHeader(
         PublicKey ratchet_key,
         std::uint32_t previous_chain_length,
@@ -20,21 +32,28 @@ public:
     {
     }
 
+    /** @brief Sender's current X25519 ratchet public key. */
     [[nodiscard]] const PublicKey& ratchet_key() const noexcept
     {
         return m_ratchet_key;
     }
 
+    /** @brief Number of messages in the sender's previous sending chain. */
     [[nodiscard]] std::uint32_t previous_chain_length() const noexcept
     {
         return m_previous_chain_length;
     }
 
+    /** @brief Message number within the current sending chain. */
     [[nodiscard]] std::uint32_t message_number() const noexcept
     {
         return m_message_number;
     }
 
+    /**
+     * @brief Serializes header into 40 bytes.
+     * @return Big-endian fixed-size header encoding.
+     */
     [[nodiscard]] std::array<std::byte, 40> to_bytes() const noexcept
     {
         std::array<std::byte, 40> out{};
@@ -51,6 +70,12 @@ public:
         return out;
     }
 
+    /**
+     * @brief Parses exactly 40 header bytes.
+     * @param bytes encoded header slice.
+     * @return Decoded header.
+     * @throws CryptoError with `InvalidHeader` if length is not 40.
+     */
     [[nodiscard]] static RatchetHeader from_bytes(std::span<const std::byte> bytes)
     {
         if (bytes.size() != 40) {

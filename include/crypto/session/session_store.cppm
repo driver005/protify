@@ -1,3 +1,15 @@
+/**
+ * @brief Thread-safe session registry with one active session per peer.
+ *
+ * - `insert()` replaces any previous session for the same peer and enforces `max_sessions`.
+ * - Session ids are allocated monotonically; `0` is reserved for exhaustion and checked.
+ * - `encrypt()`/`decrypt()` look up by session id and serialize operations under one mutex.
+ * - `remove()`/`clear()` erase sessions, zeroizing ratchet state through destructors.
+ * - `find_for_peer()` returns the active session id for a peer, if any.
+ *
+ * The store keeps references to the injected `SodiumRuntime` and `RatchetConfig`; the runtime must
+ * outlive the store.
+ */
 export module crypto:session_store;
 
 import std;
@@ -12,9 +24,17 @@ import :sodium_runtime;
 
 export namespace crypto {
 
+/** @brief Mutex-protected peer/session registry. */
 class SessionStore
 {
 public:
+    /**
+     * @brief Creates an empty session store.
+     * @param runtime injected crypto runtime.
+     * @param ratchet_config per-session ratchet configuration (validated on construction).
+     * @param max_sessions maximum concurrently stored sessions.
+     * @throws CryptoError with `InvalidArgument` if config validation fails.
+     */
     SessionStore(
         SodiumRuntime& runtime,
         RatchetConfig ratchet_config,
@@ -30,6 +50,14 @@ public:
     SessionStore(const SessionStore&) = delete;
     SessionStore& operator=(const SessionStore&) = delete;
 
+    /**
+     * @brief Inserts a session, replacing any existing session for the same peer.
+     * @param peer peer identifier.
+     * @param ratchet initialized ratchet state moved into the store.
+     * @return Newly allocated session id.
+     * @throws CryptoError with `SessionLimitReached` if capacity is reached for a new peer, or
+     *         `SessionIdOverflow` if the id space is exhausted.
+     */
     [[nodiscard]] SessionId insert(PeerId peer, DoubleRatchet ratchet)
     {
         std::lock_guard lock{m_mutex};
@@ -61,6 +89,10 @@ public:
         return id;
     }
 
+    /**
+     * @brief Encrypts a message on an existing session.
+     * @throws CryptoError with `SessionNotFound` if id is unknown.
+     */
     [[nodiscard]] RatchetMessage encrypt(
         SessionId id,
         std::span<const std::byte> plaintext,
@@ -78,6 +110,10 @@ public:
         return it->second.encrypt(plaintext, associated_data);
     }
 
+    /**
+     * @brief Decrypts a message on an existing session.
+     * @throws CryptoError with `SessionNotFound` if id is unknown or ratchet errors.
+     */
     [[nodiscard]] std::vector<std::byte> decrypt(
         SessionId id,
         const RatchetMessage& message,
@@ -95,6 +131,7 @@ public:
         return it->second.decrypt(message, associated_data);
     }
 
+    /** @brief Finds the active session id for a peer, if present. */
     [[nodiscard]] std::optional<SessionId> find_for_peer(const PeerId& peer) const
     {
         std::lock_guard lock{m_mutex};
@@ -105,6 +142,7 @@ public:
         return it->second;
     }
 
+    /** @brief Removes a session and any peer index entry pointing to it, zeroizing state. */
     void remove(SessionId id) noexcept
     {
         std::lock_guard lock{m_mutex};
@@ -118,6 +156,7 @@ public:
         }
     }
 
+    /** @brief Removes all sessions, resets session id allocation, and zeroizes state. */
     void clear() noexcept
     {
         std::lock_guard lock{m_mutex};
@@ -126,6 +165,7 @@ public:
         m_next_session_id = 1;
     }
 
+    /** @brief Current number of stored sessions. */
     [[nodiscard]] std::size_t size() const noexcept
     {
         std::lock_guard lock{m_mutex};
