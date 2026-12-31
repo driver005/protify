@@ -19,13 +19,13 @@ public:
      * @brief Builds a receiver with no read callback, starting closed.
      * @param worker worker whose fd it reads.
      */
-    Receiver(Worker& worker, telemetry::TelemetryRef telemetry = {}) :
+    Receiver(Worker& worker, telemetry::Telemetry& telemetry) :
         m_worker{worker},
         m_on_read{nullptr},
         m_on_error{nullptr},
         m_stalled{false},
         m_closed{true},
-        m_telemetry{telemetry}
+        m_telemetry{&telemetry}
     {
     }
 
@@ -37,14 +37,14 @@ public:
     Receiver(
         Worker& worker,
         shared::ErrorCallback on_error,
-        telemetry::TelemetryRef telemetry = {}
+        telemetry::Telemetry& telemetry
     ) :
         m_worker{worker},
         m_on_read{nullptr},
         m_on_error{std::move(on_error)},
         m_stalled{false},
         m_closed{false},
-        m_telemetry{telemetry}
+        m_telemetry{&telemetry}
     {
     }
 
@@ -58,14 +58,14 @@ public:
         Worker& worker,
         shared::ReadCallback on_read,
         shared::ErrorCallback on_error,
-        telemetry::TelemetryRef telemetry = {}
+        telemetry::Telemetry& telemetry
     ) :
         m_worker{worker},
         m_on_read{std::move(on_read)},
         m_on_error{std::move(on_error)},
         m_stalled{false},
         m_closed{false},
-        m_telemetry{telemetry}
+        m_telemetry{&telemetry}
     {
         build();
     }
@@ -141,7 +141,7 @@ public:
             } else {
                 // Closed — reschedule would spin forever competing for a scheduler slot with a
                 // dead connection, so release() this contract instead and free the slot.
-                m_telemetry.debug("io/recv", "fd {} releasing", FILE_DESCRIPTOR);
+                m_telemetry->debug("io/recv", "fd {} releasing", FILE_DESCRIPTOR);
                 shared::this_handler::release();
             }
         };
@@ -174,14 +174,14 @@ public:
             try {
                 std::rethrow_exception(eptr);
             } catch (const std::system_error& e) {
-                m_telemetry.warning(
+                m_telemetry->warning(
                     "io/recv",
                     "fd {} sys error: {} ({})",
                     m_worker.get().get_fd(),
                     e.what(),
                     e.code().value()
                 );
-                m_telemetry.event(
+                m_telemetry->event(
                     "io.recv.sys_error",
                     {{"fd", std::to_string(m_worker.get().get_fd())},
                      {"error", e.what()},
@@ -189,20 +189,20 @@ public:
                 );
                 m_on_error(m_worker.get().get_fd(), e.code().value());
             } catch (const std::exception& e) {
-                m_telemetry.warning(
+                m_telemetry->warning(
                     "io/recv",
                     "fd {} exception: {}",
                     m_worker.get().get_fd(),
                     e.what()
                 );
-                m_telemetry.event(
+                m_telemetry->event(
                     "io.recv.exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}, {"error", e.what()}}
                 );
                 m_on_error(m_worker.get().get_fd(), -1);
             } catch (...) {
-                m_telemetry.warning("io/recv", "fd {} unknown exception", m_worker.get().get_fd());
-                m_telemetry.event(
+                m_telemetry->warning("io/recv", "fd {} unknown exception", m_worker.get().get_fd());
+                m_telemetry->event(
                     "io.recv.unknown_exception",
                     {{"fd", std::to_string(m_worker.get().get_fd())}}
                 );
@@ -261,8 +261,8 @@ private:
         const auto FILE_DESCRIPTOR = m_worker.get().get_fd();
         // Guard against reading on an already-closed receiver.
         if (m_closed) {
-            m_telemetry.warning("io/recv", "fd {} read on closed", FILE_DESCRIPTOR);
-            m_telemetry.event(
+            m_telemetry->warning("io/recv", "fd {} read on closed", FILE_DESCRIPTOR);
+            m_telemetry->event(
                 "io.recv.read_on_closed",
                 {{"fd", std::to_string(FILE_DESCRIPTOR)}}
             );
@@ -313,7 +313,7 @@ private:
                 {
                     const auto BYTES = static_cast<std::size_t>(result);
 
-                    m_telemetry.debug("io/recv", "fd {} rx {} bytes", FILE_DESCRIPTOR, BYTES);
+                    m_telemetry->debug("io/recv", "fd {} rx {} bytes", FILE_DESCRIPTOR, BYTES);
 
                     // notify_read() drops the slot reference; disarm the guard so it doesn't
                     // double-release.
@@ -331,14 +331,14 @@ private:
             case socket::VALUES::CLEANLY_DISCONNECTED:
             case socket::VALUES::TIMED_OUT:
                 {
-                    m_telemetry.warning(
+                    m_telemetry->warning(
                         "io/recv",
                         "fd {} read error: {} ({})",
                         FILE_DESCRIPTOR,
                         status.get_error_code(),
                         utils::ErrnoTranslator::describe_errno(status.get_error_code())
                     );
-                    m_telemetry.event(
+                    m_telemetry->event(
                         "io.recv.read_error",
                         {{"fd", std::to_string(FILE_DESCRIPTOR)},
                          {"error_code", std::to_string(status.get_error_code())},
@@ -361,7 +361,7 @@ private:
     shared::ErrorCallback m_on_error;
     bool m_stalled;
     bool m_closed;
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
 };
 
 static_assert(

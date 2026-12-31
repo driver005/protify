@@ -9,7 +9,6 @@ import shared;
 import interfaces;
 import router;
 import contract;
-import config;
 import telemetry;
 import io_base_engine;
 import io_base_leverage;
@@ -102,7 +101,7 @@ public:
             );
 
             m_flow.emplace(
-                io::base::socket::Endpoint{m_host, m_port},
+                io::base::socket::Endpoint{m_host, m_port, m_telemetry},
                 *leverager,
                 *group,
                 m_telemetry

@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+import telemetry;
 import router;
 
 // enqueue()/on_execute() need a real interfaces::io::IRequest/IResponse pair — the only concrete
@@ -8,7 +9,8 @@ import router;
 
 TEST(RouterExecutor, StartsIdleWithNoPendingWork)
 {
-    router::RouteHandler<> route_handler{};
+    telemetry::Telemetry telemetry;
+    router::RouteHandler<> route_handler{telemetry};
     router::RouterExecutor executor{&route_handler};
 
     EXPECT_TRUE(executor.is_idle());
@@ -16,7 +18,8 @@ TEST(RouterExecutor, StartsIdleWithNoPendingWork)
 
 TEST(RouterExecutor, GetNameIdentifiesHandler)
 {
-    router::RouteHandler<> route_handler{};
+    telemetry::Telemetry telemetry;
+    router::RouteHandler<> route_handler{telemetry};
     router::RouterExecutor executor{&route_handler};
 
     EXPECT_EQ(executor.get_name(), "router_executor");
@@ -24,7 +27,8 @@ TEST(RouterExecutor, GetNameIdentifiesHandler)
 
 TEST(RouterExecutor, SetWakeAcceptsCallbackWithoutDisturbingIdleState)
 {
-    router::RouteHandler<> route_handler{};
+    telemetry::Telemetry telemetry;
+    router::RouteHandler<> route_handler{telemetry};
     router::RouterExecutor executor{&route_handler};
 
     executor.set_wake([] {});

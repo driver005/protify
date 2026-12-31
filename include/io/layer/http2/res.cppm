@@ -544,15 +544,14 @@ public:
         if (m_res.get().get_body().empty()) {
             std::uint8_t data_flags = m_flags | types::Flags::END_STREAM;
 
-            auto frame = FrameBuilder<types::FrameRole::SENDER>{}
-                             .add_type(types::FrameType::DATA)
-                             .add_flags(data_flags)
-                             .add_stream_id(STREAM_ID)
-                             .build();
-
             output.append_range(
                 std::views::empty<std::byte> |
-                WriteFrameBuilderAdaptor{std::move(frame), m_max_frame_size}
+                WriteFrameClosureAdapter{
+                    STREAM_ID,
+                    types::FrameType::DATA,
+                    data_flags,
+                    m_max_frame_size
+                }
             );
         } else {
             // Real body — hand off to WriteFrameClosureAdapter for chunking + END_STREAM on

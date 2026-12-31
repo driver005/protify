@@ -7,6 +7,7 @@ import io_buffering;
 import shared;
 import error;
 import interfaces;
+import telemetry;
 import io_base_compressions;
 
 namespace io::layer::http2::tests {
@@ -14,7 +15,8 @@ namespace io::layer::http2::tests {
 
 TEST(Settings_defaults, starts_at_RFC_9113_spec_defaults)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
 
         EXPECT_TRUE((settings.get_header_table_size() == DEFAULT_HEADER_TABLE_SIZE));
         EXPECT_TRUE((settings.get_enable_push()));
@@ -30,7 +32,8 @@ TEST(Settings_defaults, starts_at_RFC_9113_spec_defaults)
 
 TEST(Settings_apply, applies_every_recognized_setting_id_to_its_matching_field)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
 
         settings.apply(0x1, 8'192);
         settings.apply(0x2, 0);
@@ -50,7 +53,8 @@ TEST(Settings_apply, applies_every_recognized_setting_id_to_its_matching_field)
 
 TEST(Settings_apply, rejects_ENABLE_PUSH_values_other_than_0_or_1)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         EXPECT_THROW(([&]
                 {
                     settings.apply(0x2, 2);
@@ -60,7 +64,8 @@ TEST(Settings_apply, rejects_ENABLE_PUSH_values_other_than_0_or_1)
 
 TEST(Settings_apply, rejects_INITIAL_WINDOW_SIZE_past_2_31_1)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         EXPECT_THROW(([&]
                 {
                     settings.apply(0x4, MAX_INITIAL_WINDOW_SIZE + 1);
@@ -74,7 +79,8 @@ TEST(Settings_apply, rejects_INITIAL_WINDOW_SIZE_past_2_31_1)
 
 TEST(Settings_apply, rejects_MAX_FRAME_SIZE_outside_16384_2_24_1)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         EXPECT_THROW(([&]
                 {
                     settings.apply(0x5, MIN_FRAME_SIZE - 1);
@@ -92,7 +98,8 @@ TEST(Settings_apply, rejects_MAX_FRAME_SIZE_outside_16384_2_24_1)
 
 TEST(Settings_apply, records_unknown_setting_ids_as_vendor_settings_instead_of_rejecting)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         settings.apply(0x8, 1);
 
         EXPECT_TRUE((settings.get_vendor_settings().size() == 1U));
@@ -103,12 +110,13 @@ TEST(Settings_apply, records_unknown_setting_ids_as_vendor_settings_instead_of_r
 
 TEST(Settings_apply_all, copies_the_six_negotiable_fields_and_vendor_settings_leaving_lifecycle_state_untouched)
 {
-        Settings source;
+        telemetry::Telemetry telemetry;
+        Settings source{telemetry};
         source.apply(0x1, 8'192);
         source.apply(0x3, 10);
         source.apply(0x9, 42);
 
-        Settings target;
+        Settings target{telemetry};
         target.set_last_stream_id(7);
         target.set_state(SettingsState::ACKNOWLEDGED);
         target.set_delta_window_on_settings(5);
@@ -129,7 +137,8 @@ TEST(Settings_apply_all, copies_the_six_negotiable_fields_and_vendor_settings_le
 
 TEST(Settings_local_overrides_lifecycle, add_local_setting_override_records_a_vendor_id_value_pair)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         settings.add_local_setting_override(0x8, 1);
 
         EXPECT_TRUE((settings.get_vendor_settings().size() == 1U));
@@ -139,7 +148,8 @@ TEST(Settings_local_overrides_lifecycle, add_local_setting_override_records_a_ve
 
 TEST(Settings_local_overrides_lifecycle, set_last_stream_id_get_last_stream_id_round_trip)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         settings.set_last_stream_id(99);
         EXPECT_TRUE((settings.get_last_stream_id() == 99U));
     
@@ -147,7 +157,8 @@ TEST(Settings_local_overrides_lifecycle, set_last_stream_id_get_last_stream_id_r
 
 TEST(Settings_local_overrides_lifecycle, set_delta_window_on_settings_get_delta_window_on_settings_round_trip)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         settings.set_delta_window_on_settings(-500);
         EXPECT_TRUE((settings.get_delta_window_on_settings() == -500));
     
@@ -155,7 +166,8 @@ TEST(Settings_local_overrides_lifecycle, set_delta_window_on_settings_get_delta_
 
 TEST(Settings_local_overrides_lifecycle, set_state_drives_is_finished_is_acknowledged)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         EXPECT_TRUE((not settings.is_finished()));
         EXPECT_TRUE((not settings.is_acknowledged()));
 
@@ -170,7 +182,8 @@ TEST(Settings_local_overrides_lifecycle, set_state_drives_is_finished_is_acknowl
 
 TEST(Settings_local_overrides_lifecycle, next_stream_id_bumps_by_2_and_stays_odd_parity)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         settings.set_last_stream_id(1);
 
         EXPECT_TRUE((settings.next_stream_id() == 3U));
@@ -181,7 +194,8 @@ TEST(Settings_local_overrides_lifecycle, next_stream_id_bumps_by_2_and_stays_odd
 
 TEST(Settings_generate_ack, builds_a_bare_SETTINGS_ACK_frame_with_no_payload)
 {
-        auto ack = Settings::generate_ack();
+        telemetry::Telemetry telemetry;
+        auto ack = Settings::generate_ack(telemetry);
 
         EXPECT_TRUE((ack.get_type() == types::FrameType::SETTINGS));
         EXPECT_TRUE((ack.get_flags() == types::Flags::ACK));
@@ -192,6 +206,7 @@ TEST(Settings_generate_ack, builds_a_bare_SETTINGS_ACK_frame_with_no_payload)
 
 TEST(SettingsState_formatter, formats_every_known_state_by_name_unknown_as_UNKNOWN)
 {
+        telemetry::Telemetry telemetry;
         EXPECT_TRUE((std::format("{}", SettingsState::UNACKNOWLEDGED) == "UNACKNOWLEDGED"));
         EXPECT_TRUE((std::format("{}", SettingsState::ACKNOWLEDGED) == "ACKNOWLEDGED"));
         EXPECT_TRUE((std::format("{}", SettingsState::IMPLEMENTED) == "IMPLEMENTED"));
@@ -203,6 +218,7 @@ TEST(SettingsState_formatter, formats_every_known_state_by_name_unknown_as_UNKNO
 
 TEST(ReadSettingsAdaptor_WriteSettingsAdaptor, decodes_6_byte_id_value_pairs_dropping_a_trailing_partial_chunk)
 {
+        telemetry::Telemetry telemetry;
         std::vector<std::byte> bytes;
 
         auto append_pair = [&](std::uint16_t setting_id, std::uint32_t value)
@@ -219,7 +235,7 @@ TEST(ReadSettingsAdaptor_WriteSettingsAdaptor, decodes_6_byte_id_value_pairs_dro
         // Trailing partial chunk (3 bytes) — dropped, not decoded.
         bytes.insert(bytes.end(), 3, std::byte{0});
 
-        auto decoded = bytes | ReadSettingsAdaptor{};
+        auto decoded = bytes | ReadSettingsAdaptor{telemetry};
 
         EXPECT_TRUE((decoded.get_header_table_size() == 8'192U));
         EXPECT_TRUE((decoded.get_max_concurrent_streams() == 10U));
@@ -228,7 +244,8 @@ TEST(ReadSettingsAdaptor_WriteSettingsAdaptor, decodes_6_byte_id_value_pairs_dro
 
 TEST(ReadSettingsAdaptor_WriteSettingsAdaptor, encodes_only_settings_that_diverge_from_spec_defaults_round_tripping_through_Read)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
 
         auto bytes = std::views::empty<std::byte> | WriteSettingsAdaptor{settings} |
                      std::ranges::to<std::vector<std::byte>>();
@@ -238,7 +255,7 @@ TEST(ReadSettingsAdaptor_WriteSettingsAdaptor, encodes_only_settings_that_diverg
         // 6-byte entries even for an otherwise-default Settings.
         EXPECT_TRUE((bytes.size() == 12U));
 
-        auto decoded = bytes | ReadSettingsAdaptor{};
+        auto decoded = bytes | ReadSettingsAdaptor{telemetry};
         EXPECT_TRUE((decoded.get_max_concurrent_streams() == settings.get_max_concurrent_streams()));
         EXPECT_TRUE((decoded.get_max_frame_size() == settings.get_max_frame_size()));
     
@@ -246,14 +263,15 @@ TEST(ReadSettingsAdaptor_WriteSettingsAdaptor, encodes_only_settings_that_diverg
 
 TEST(ReadSettingsAdaptor_WriteSettingsAdaptor, emits_a_changed_HEADER_TABLE_SIZE_and_disabled_ENABLE_PUSH)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         settings.apply(0x1, 8'192);
         settings.apply(0x2, 0);
 
         auto bytes = std::views::empty<std::byte> | WriteSettingsAdaptor{settings} |
                      std::ranges::to<std::vector<std::byte>>();
 
-        auto decoded = bytes | ReadSettingsAdaptor{};
+        auto decoded = bytes | ReadSettingsAdaptor{telemetry};
         EXPECT_TRUE((decoded.get_header_table_size() == 8'192U));
         EXPECT_TRUE((not decoded.get_enable_push()));
     
@@ -261,13 +279,14 @@ TEST(ReadSettingsAdaptor_WriteSettingsAdaptor, emits_a_changed_HEADER_TABLE_SIZE
 
 TEST(ReadSettingsAdaptor_WriteSettingsAdaptor, vendor_extension_overrides_are_appended_after_the_six_spec_fields)
 {
-        Settings settings;
+        telemetry::Telemetry telemetry;
+        Settings settings{telemetry};
         settings.add_local_setting_override(0x8, 1);
 
         auto bytes = std::views::empty<std::byte> | WriteSettingsAdaptor{settings} |
                      std::ranges::to<std::vector<std::byte>>();
 
-        auto decoded = bytes | ReadSettingsAdaptor{};
+        auto decoded = bytes | ReadSettingsAdaptor{telemetry};
         EXPECT_TRUE((decoded.get_vendor_settings().size() == 1U));
         EXPECT_TRUE((decoded.get_vendor_settings()[0] == std::pair<std::uint16_t, std::uint32_t>{0x8, 1}));
     

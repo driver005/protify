@@ -7,6 +7,7 @@ congelado_cc_test(
     srcs = ["consts_test.cc"],
     deps = [
         "//include/router:router",
+        "//include/telemetry:telemetry",
         "@googletest//:gtest_main",
     ],
 )
@@ -16,6 +17,7 @@ congelado_cc_test(
     srcs = ["types_test.cc"],
     deps = [
         "//include/router:router",
+        "//include/telemetry:telemetry",
         "@googletest//:gtest_main",
     ],
 )
@@ -25,6 +27,7 @@ congelado_cc_test(
     srcs = ["redirect_test.cc"],
     deps = [
         "//include/router:router",
+        "//include/telemetry:telemetry",
         "@googletest//:gtest_main",
     ],
 )
@@ -34,6 +37,7 @@ congelado_cc_test(
     srcs = ["route_config_test.cc"],
     deps = [
         "//include/router:router",
+        "//include/telemetry:telemetry",
         "@googletest//:gtest_main",
     ],
 )
@@ -43,6 +47,7 @@ congelado_cc_test(
     srcs = ["executor_test.cc"],
     deps = [
         "//include/router:router",
+        "//include/telemetry:telemetry",
         "@googletest//:gtest_main",
     ],
 )
@@ -53,6 +58,7 @@ congelado_cc_test(
     deps = [
         "//include/interfaces:interfaces",
         "//include/router:router",
+        "//include/telemetry:telemetry",
         "@googletest//:gtest_main",
     ],
 )
@@ -63,6 +69,7 @@ congelado_cc_test(
     deps = [
         "//include/interfaces:interfaces",
         "//include/router:router",
+        "//include/telemetry:telemetry",
         "@googletest//:gtest_main",
     ],
 )
@@ -73,6 +80,7 @@ congelado_cc_test(
     deps = [
         "//include/interfaces:interfaces",
         "//include/router:router",
+        "//include/telemetry:telemetry",
         "@googletest//:gtest_main",
     ],
 )

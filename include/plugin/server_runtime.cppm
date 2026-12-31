@@ -7,21 +7,18 @@ export module plugin_server_runtime;
 
 import std;
 import interfaces;
-import config;
 import telemetry;
 import router;
 import contract;
 import io_base_leverage;
 import plugin_host_services;
 import plugin_runtime;
-import serde_runtime;
 
 export namespace plugin {
 
 class ServerRuntimeOptions
 {
 public:
-    std::filesystem::path config_path{"deploy/config/congelado.toml"};
     std::filesystem::path plugin_directory{"plugins"};
     bool recursive_plugins{false};
     std::size_t threads{0};
@@ -33,18 +30,16 @@ class ServerRuntime
 public:
     explicit ServerRuntime(ServerRuntimeOptions options = {}) :
         m_options{std::move(options)},
-        m_config{load_config(m_options.config_path, m_telemetry)},
         m_router{m_telemetry},
         m_contract_group{m_telemetry},
         m_host{},
-        m_serde_runtime{},
-        m_plugins{std::make_unique<PluginRuntime>(m_host, m_config, m_serde_runtime)}
+        m_plugins{std::make_unique<PluginRuntime>(m_host)}
     {
         const std::size_t THREADS =
             m_options.threads != 0
                 ? m_options.threads
-                : m_config.get_threads().value_or(std::thread::hardware_concurrency());
-        m_thread_pool.emplace(m_contract_group, THREADS, m_telemetry);
+                : std::thread::hardware_concurrency();
+        m_thread_pool.emplace(m_contract_group, m_telemetry, THREADS);
 
         m_host.set_log(
             [this](std::int32_t level, std::string_view message)
@@ -70,7 +65,6 @@ public:
         m_host.bind_handle(CONGELADO_SERVICE_CONTRACT_GROUP, &m_contract_group);
         m_host.bind_handle(CONGELADO_SERVICE_CONTRACT_REGISTRY, &m_contract_registry);
         m_host.bind_handle(CONGELADO_SERVICE_LEVERAGER, &m_leverager);
-        m_host.bind_handle(CONGELADO_SERVICE_CONFIG, &m_config);
 
         install_health_route();
     }
@@ -116,9 +110,7 @@ public:
         }
         m_stopped = true;
         m_plugins->shutdown();
-        m_serde_runtime.clear();
         m_thread_pool.reset();
-        m_telemetry.registry().clear_log_records();
     }
 
     void request_shutdown() noexcept
@@ -158,25 +150,6 @@ private:
 #endif
     }
 
-    /** @brief Loads config from `path`; logs and falls back to defaults on any failure. */
-    static config::Config
-    load_config(const std::filesystem::path& path, telemetry::TelemetryRef telemetry_service = {})
-    {
-        std::error_code error;
-        if (path.empty() || !std::filesystem::exists(path, error)) {
-            telemetry_service
-                .warning("server", "config '{}' not found; using defaults", path.string());
-            return {};
-        }
-        auto loaded = config::ConfigLoader::load(path, telemetry_service);
-        if (!loaded) {
-            telemetry_service.error("server", "config error: {}", loaded.error());
-            return {};
-        }
-        telemetry_service.important("server", "loaded config '{}'", path.string());
-        return std::move(*loaded);
-    }
-
     /** @brief Registers the always-on `/health` route with a static OK body. */
     void install_health_route()
     {
@@ -200,14 +173,12 @@ private:
 
     ServerRuntimeOptions m_options;
     telemetry::Telemetry m_telemetry;
-    config::Config m_config;
     router::RouterContext<> m_router;
     contract::ContractRegistry m_contract_registry;
     contract::ContractGroup<> m_contract_group;
     io::base::leverage::Leverager<io::base::leverage::Context> m_leverager;
     std::optional<contract::ContractThreadPool<>> m_thread_pool;
     plugin::HostServices m_host;
-    serde::SerdeRuntime m_serde_runtime;
     std::unique_ptr<plugin::PluginRuntime> m_plugins;
     bool m_stopped{false};
 };

@@ -5,24 +5,6 @@ import interfaces;
 
 using namespace interfaces;
 
-TEST(IOtelProvider, TracerProviderDefaultsToNull)
-{
-    IOtelProvider provider;
-    EXPECT_EQ(provider.get_tracer_provider(), nullptr);
-}
-
-TEST(IOtelProvider, MeterProviderDefaultsToNull)
-{
-    IOtelProvider provider;
-    EXPECT_EQ(provider.get_meter_provider(), nullptr);
-}
-
-TEST(IOtelProvider, LogProviderDefaultsToNull)
-{
-    IOtelProvider provider;
-    EXPECT_EQ(provider.get_log_provider(), nullptr);
-}
-
 TEST(SpanContext, DefaultIsAllZeroIdsAndSampled)
 {
     SpanContext ctx;

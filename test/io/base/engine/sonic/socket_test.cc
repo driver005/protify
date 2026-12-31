@@ -12,6 +12,7 @@ import io_base_leverage;
 import io_buffering;
 import shared;
 import interfaces;
+import telemetry;
 import error;
 
 namespace io::base::socket::tests {
@@ -65,7 +66,8 @@ TEST(AddressInfo, set_data_and_set_size_update_independently)
 
 TEST(Endpoint, address_port_ctor_stores_both_verbatim)
 {
-        Endpoint endpoint{"example.com", 8'080};
+        telemetry::Telemetry telemetry;
+        Endpoint endpoint{"example.com", 8'080, telemetry};
 
         EXPECT_TRUE((endpoint.get_address() == "example.com"));
         EXPECT_TRUE((endpoint.get_port() == 8'080));
@@ -74,7 +76,8 @@ TEST(Endpoint, address_port_ctor_stores_both_verbatim)
 
 TEST(Endpoint, default_ctor_is_empty_address_port_0)
 {
-        Endpoint endpoint;
+        telemetry::Telemetry telemetry;
+        Endpoint endpoint{telemetry};
 
         EXPECT_TRUE((endpoint.get_address().empty()));
         EXPECT_TRUE((endpoint.get_port() == 0));
@@ -83,7 +86,8 @@ TEST(Endpoint, default_ctor_is_empty_address_port_0)
 
 TEST(Endpoint, host_port_string_ctor_splits_on_the_last_colon)
 {
-        Endpoint endpoint{"example.com:443"};
+        telemetry::Telemetry telemetry;
+        Endpoint endpoint{"example.com:443", telemetry};
 
         EXPECT_TRUE((endpoint.get_address() == "example.com"));
         EXPECT_TRUE((endpoint.get_port() == 443));
@@ -92,7 +96,8 @@ TEST(Endpoint, host_port_string_ctor_splits_on_the_last_colon)
 
 TEST(Endpoint, to_string_re_joins_address_and_port)
 {
-        Endpoint endpoint{"127.0.0.1", 9'000};
+        telemetry::Telemetry telemetry;
+        Endpoint endpoint{"127.0.0.1", 9'000, telemetry};
 
         EXPECT_TRUE((endpoint.to_string() == "127.0.0.1:9000"));
     
@@ -105,7 +110,8 @@ TEST(Endpoint, sockaddr_in_ctor_decodes_an_IPv4_address_and_port)
         addr.sin_port = htons(4'242);
         addr.sin_addr.s_addr = htonl(0x7F'00'00'01); // 127.0.0.1
 
-        Endpoint endpoint{reinterpret_cast<const sockaddr*>(&addr)};
+        telemetry::Telemetry telemetry;
+        Endpoint endpoint{reinterpret_cast<const sockaddr*>(&addr), telemetry};
 
         EXPECT_TRUE((endpoint.get_address() == "127.0.0.1"));
         EXPECT_TRUE((endpoint.get_port() == 4'242));
@@ -119,7 +125,8 @@ TEST(Endpoint, sockaddr_in6_ctor_decodes_an_IPv6_address_and_port)
         addr.sin6_port = htons(9'999);
         addr.sin6_addr.s6_addr[15] = 1; // ::1
 
-        Endpoint endpoint{reinterpret_cast<const sockaddr*>(&addr)};
+        telemetry::Telemetry telemetry;
+        Endpoint endpoint{reinterpret_cast<const sockaddr*>(&addr), telemetry};
 
         EXPECT_TRUE((endpoint.get_address() == "::1"));
         EXPECT_TRUE((endpoint.get_port() == 9'999));

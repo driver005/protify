@@ -256,6 +256,7 @@ congelado_cc_test(
     srcs = ["base/engine/sonic/socket_test.cc"],
     deps = [
         "//include/io/base/engine:io_base_engine",
+        "//include/telemetry:telemetry",
         "//include/io/base/leverage:io_base_leverage",
         "//include/io/buffering:io_buffering",
         "//include/shared:shared",
@@ -386,6 +387,7 @@ congelado_cc_test(
     srcs = ["layer/http2/handshake_test.cc"],
     deps = [
         "//include/io/layer/http2:io_layer_http2",
+        "//include/telemetry:telemetry",
         "//include/io/types:io_types",
         "//include/io/buffering:io_buffering",
         "//include/shared:shared",
@@ -437,6 +439,7 @@ congelado_cc_test(
     srcs = ["layer/http2/settings_test.cc"],
     deps = [
         "//include/io/layer/http2:io_layer_http2",
+        "//include/telemetry:telemetry",
         "//include/io/types:io_types",
         "//include/io/buffering:io_buffering",
         "//include/shared:shared",

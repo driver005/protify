@@ -31,8 +31,8 @@ public:
      * @brief Sets up an empty context, with slots 0 and 1 reserved for root and fallback.
      * @note Routes live on the heap: an inline array would be ~7.4 MiB, blowing the stack.
      */
-    RouterContext(telemetry::TelemetryRef telemetry_service = {}) :
-        m_telemetry{telemetry_service}
+    RouterContext(telemetry::Telemetry& telemetry_service) :
+        m_telemetry{&telemetry_service}
     {
         // Reserve both sentinel slots up front — RouteBuilder::build() assigns into them.
         m_routes.resize(2);
@@ -113,7 +113,7 @@ public:
         tree.build(inputs);
         const auto flat = tree.flatten();
 
-        RouteHandler<> handler{m_telemetry};
+        RouteHandler<> handler{*m_telemetry};
         for (const auto& entry: flat) {
             handler.add_route(
                 entry.kind,
@@ -125,7 +125,7 @@ public:
             );
         }
 
-        m_telemetry.debug(
+        m_telemetry->debug(
             "core/router",
             "finished building: {} registrations -> {} nodes ({} duplicates merged)",
             m_router_size,
@@ -329,7 +329,7 @@ private:
 
     // Middleware<MaxMiddlewareSize> m_middlewares;
     std::vector<Route<MaxHandlerSize, MaxMiddlewareSize>> m_routes{};
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
     std::size_t m_router_size{2};
     // Shared across every RouterContext<RouterSize, MaxHandlerSize, MaxMiddlewareSize> instance
     // in the process — see get_highest_router_number()'s own doc comment for why this can't be

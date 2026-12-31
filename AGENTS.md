@@ -24,16 +24,13 @@
 
 ## Telemetry
 
-- Root `include/telemetry/registry.cppm` owns the one shared `Registry` for
-  loggers, tracer providers, meter providers, and log-record providers.
-- Do not split into separate Logger/Tracer/Meter/LogRecord registries.
+- `include/telemetry/telemetry.cppm` is the single telemetry module.
+- Traces, metrics, and logs use the official `opentelemetry-cpp` API/global
+  providers directly instead of custom implementations.
+- Do not add custom providers, metric caches, trace-id generators, or span
+  stacks.
 - No stderr fallback logger. The application must register a logger first.
 - If no logger is registered, messages are dropped; `FATAL` still aborts.
-- Caches live in `include/telemetry/cache/`.
-- Trace/span id generation lives in `include/telemetry/generator/ids.cppm`.
-- Span types live in `include/telemetry/span/`.
-- Do not create generic `types/` buckets for these domain types; use the
-  domain folder (`cache/`, `generator/`, `span/`).
 
 ## Serde
 

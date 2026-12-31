@@ -6,6 +6,7 @@ import io_base_leverage;
 import io_buffering;
 import shared;
 import interfaces;
+import telemetry;
 import error;
 
 namespace io::base::flow::async::receiver_async_tests {
@@ -100,8 +101,9 @@ using TestReceiver = Receiver<MockAsyncWorker, socket::SocketStatus>;
 
 TEST(Receiver_async_construction_build, the_no_callback_ctor_doesn_t_attach_and_reports_the_fixed_name)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
-        TestReceiver receiver{worker};
+        TestReceiver receiver{worker, telemetry};
 
         EXPECT_TRUE((receiver.get_name() == "Receiver - Async"));
         EXPECT_TRUE((worker.m_attach_count == 0));
@@ -111,8 +113,9 @@ TEST(Receiver_async_construction_build, the_no_callback_ctor_doesn_t_attach_and_
 
 TEST(Receiver_async_construction_build, the_fully_wired_ctor_attaches_immediately)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
-        TestReceiver receiver{worker, [](::io::buffering::BufferReader&) {}, [](int, int) {}};
+        TestReceiver receiver{worker, [](::io::buffering::BufferReader&) {}, [](int, int) {}, telemetry};
 
         EXPECT_TRUE((worker.m_attach_count == 1));
     
@@ -120,8 +123,9 @@ TEST(Receiver_async_construction_build, the_fully_wired_ctor_attaches_immediatel
 
 TEST(Receiver_async_construction_build, build_throws_when_neither_callback_is_set)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
-        TestReceiver receiver{worker};
+        TestReceiver receiver{worker, telemetry};
 
         EXPECT_THROW(([&]
                 {
@@ -132,8 +136,9 @@ TEST(Receiver_async_construction_build, build_throws_when_neither_callback_is_se
 
 TEST(Receiver_async_construction_build, build_throws_when_only_on_read_is_set)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
-        TestReceiver receiver{worker};
+        TestReceiver receiver{worker, telemetry};
         receiver.add_on_read([](::io::buffering::BufferReader&) {});
 
         EXPECT_THROW(([&]
@@ -145,8 +150,9 @@ TEST(Receiver_async_construction_build, build_throws_when_only_on_read_is_set)
 
 TEST(Receiver_async_construction_build, build_succeeds_and_attaches_once_both_callbacks_are_set)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
-        TestReceiver receiver{worker};
+        TestReceiver receiver{worker, telemetry};
         receiver.add_on_read([](::io::buffering::BufferReader&) {});
         receiver.add_on_error([](int, int) {});
 
@@ -160,8 +166,9 @@ TEST(Receiver_async_construction_build, build_succeeds_and_attaches_once_both_ca
 
 TEST(Receiver_async_resume_arm_read, resume_arms_an_async_read_and_stays_alive)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
-        TestReceiver receiver{worker, [](::io::buffering::BufferReader&) {}, [](int, int) {}};
+        TestReceiver receiver{worker, [](::io::buffering::BufferReader&) {}, [](int, int) {}, telemetry};
 
         EXPECT_TRUE((receiver.resume()));
         EXPECT_TRUE((worker.m_async_read_count == 1));
@@ -171,6 +178,7 @@ TEST(Receiver_async_resume_arm_read, resume_arms_an_async_read_and_stays_alive)
 
 TEST(Receiver_async_resume_arm_read, a_successful_read_completion_forwards_the_view_to_on_read)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
         int read_calls = 0;
         std::size_t last_size = 0;
@@ -182,6 +190,7 @@ TEST(Receiver_async_resume_arm_read, a_successful_read_completion_forwards_the_v
                 last_size = view.size();
             },
             [](int, int) {}
+        , telemetry
         };
 
         receiver.resume();
@@ -196,6 +205,7 @@ TEST(Receiver_async_resume_arm_read, a_successful_read_completion_forwards_the_v
 
 TEST(Receiver_async_resume_arm_read, a_failed_read_completion_0_marks_fatal_and_routes_to_on_error)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
         int error_fd = -1;
         int error_code = 0;
@@ -207,6 +217,7 @@ TEST(Receiver_async_resume_arm_read, a_failed_read_completion_0_marks_fatal_and_
                 error_fd = fd;
                 error_code = code;
             }
+        , telemetry
         };
 
         receiver.resume();
@@ -224,12 +235,13 @@ TEST(Receiver_async_resume_arm_read, a_failed_read_completion_0_marks_fatal_and_
 
 TEST(Receiver_async_on_execute_on_released, on_execute_reschedules_while_alive)
 {
+        telemetry::Telemetry telemetry;
         MockHandlerInterface mock;
         shared::this_handler::current = &mock;
         shared::this_handler::current_id = 3;
 
         MockAsyncWorker worker;
-        TestReceiver receiver{worker, [](::io::buffering::BufferReader&) {}, [](int, int) {}};
+        TestReceiver receiver{worker, [](::io::buffering::BufferReader&) {}, [](int, int) {}, telemetry};
 
         auto work = receiver.on_execute();
         work();
@@ -243,12 +255,13 @@ TEST(Receiver_async_on_execute_on_released, on_execute_reschedules_while_alive)
 
 TEST(Receiver_async_on_execute_on_released, on_execute_releases_once_fatally_stalled)
 {
+        telemetry::Telemetry telemetry;
         MockHandlerInterface mock;
         shared::this_handler::current = &mock;
         shared::this_handler::current_id = 3;
 
         MockAsyncWorker worker;
-        TestReceiver receiver{worker, [](::io::buffering::BufferReader&) {}, [](int, int) {}};
+        TestReceiver receiver{worker, [](::io::buffering::BufferReader&) {}, [](int, int) {}, telemetry};
 
         receiver.resume();
         worker.m_read_callback(-1); // fatal
@@ -264,8 +277,9 @@ TEST(Receiver_async_on_execute_on_released, on_execute_releases_once_fatally_sta
 
 TEST(Receiver_async_on_execute_on_released, on_released_detaches_and_closes_the_worker)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
-        TestReceiver receiver{worker, [](::io::buffering::BufferReader&) {}, [](int, int) {}};
+        TestReceiver receiver{worker, [](::io::buffering::BufferReader&) {}, [](int, int) {}, telemetry};
 
         auto released = receiver.on_released();
         released();
@@ -277,6 +291,7 @@ TEST(Receiver_async_on_execute_on_released, on_released_detaches_and_closes_the_
 
 TEST(Receiver_async_on_error, a_null_exception_ptr_is_a_no_op)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
         int error_calls = 0;
         TestReceiver receiver{
@@ -286,6 +301,7 @@ TEST(Receiver_async_on_error, a_null_exception_ptr_is_a_no_op)
             {
                 ++error_calls;
             }
+        , telemetry
         };
 
         auto handler = receiver.on_error();
@@ -301,6 +317,7 @@ TEST(Receiver_async_on_error, a_null_exception_ptr_is_a_no_op)
 // std::system_error&) clause and route its real error code, not the -1 generic fallback.
 TEST(Receiver_async_on_error, a_std_system_error_routes_its_real_error_code)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
         int error_code = 0;
         TestReceiver receiver{
@@ -310,6 +327,7 @@ TEST(Receiver_async_on_error, a_std_system_error_routes_its_real_error_code)
             {
                 error_code = code;
             }
+        , telemetry
         };
 
         auto handler = receiver.on_error();
@@ -324,6 +342,7 @@ TEST(Receiver_async_on_error, a_std_system_error_routes_its_real_error_code)
 
 TEST(Receiver_async_on_error, a_plain_std_exception_routes_as_1)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
         int error_code = 0;
         TestReceiver receiver{
@@ -333,6 +352,7 @@ TEST(Receiver_async_on_error, a_plain_std_exception_routes_as_1)
             {
                 error_code = code;
             }
+        , telemetry
         };
 
         auto handler = receiver.on_error();
@@ -344,6 +364,7 @@ TEST(Receiver_async_on_error, a_plain_std_exception_routes_as_1)
 
 TEST(Receiver_async_on_error, a_non_std_exception_also_routes_as_1)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
         int error_code = 0;
         TestReceiver receiver{
@@ -353,6 +374,7 @@ TEST(Receiver_async_on_error, a_non_std_exception_also_routes_as_1)
             {
                 error_code = code;
             }
+        , telemetry
         };
 
         auto handler = receiver.on_error();
@@ -364,8 +386,9 @@ TEST(Receiver_async_on_error, a_non_std_exception_also_routes_as_1)
 
 TEST(Receiver_async_attach_detach, attach_detach_forward_straight_to_the_worker)
 {
+        telemetry::Telemetry telemetry;
         MockAsyncWorker worker;
-        TestReceiver receiver{worker};
+        TestReceiver receiver{worker, telemetry};
 
         receiver.attach();
         receiver.detach();

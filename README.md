@@ -16,20 +16,12 @@ bazel build //...
 bazel test //...
 ```
 
-Run the demo:
-
-```sh
-bazel run //include/sdk:hello_server -- 127.0.0.1 8443
-```
-
 ## What it does
 
 - Protocol + TLS, HPACK/QPACK, flow control
 - Router + middleware
 - Runtime plugin ABI
-- JSON serde format
-- Postgres backend
-- Server and client SDK
+- Glaze-backed serde module
 
 ## Architecture
 
@@ -60,13 +52,12 @@ Transport lives in `include/io`. Routing in `include/router`. Contracts in
 include/io/                 sockets, protocol, HPACK/QPACK, QUIC
 include/router/             route tree, middleware, dispatch
 include/interfaces/         request, response, serde, database
-include/serde/              metadata and serializers
-include/sdk/                server and client SDK
+include/serde/              Glaze-backed serde module
 include/plugin/             plugin ABI and runtime
-plugin/                     protocol, serde, and database plugins
+plugin/                     protocol and database plugins
 test/                       unit and e2e tests
 ```
 
 ## Status
 
-Working core. Protocol and serde are the most complete. Postgres is early.
+Working core.

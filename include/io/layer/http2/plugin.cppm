@@ -3,7 +3,6 @@ export module io_layer_http2:plugin;
 import std;
 import shared;
 import interfaces;
-import config;
 import router;
 import telemetry;
 import contract;
@@ -25,9 +24,9 @@ public:
      */
     explicit Client(
         interfaces::io::ReceiveDispatchFn&& dispatch,
-        telemetry::TelemetryRef telemetry = {}
+        telemetry::Telemetry& telemetry
     ) :
-        m_telemetry{telemetry},
+        m_telemetry{&telemetry},
         m_flow{nullptr},
         m_dispatch{std::move(dispatch)}
     {
@@ -80,8 +79,8 @@ public:
             std::move(send),
             std::move(close),
             m_extension_registry,
-            m_dispatch,
-            m_telemetry
+            *m_telemetry,
+            m_dispatch
         );
 
         // on_connect() hands back a callback that itself runs the handshake and returns the
@@ -102,8 +101,8 @@ public:
     std::uint32_t send(interfaces::io::IRequest& req) override
     {
         if (!m_flow) {
-            m_telemetry.error("http2", "send() called before the connection was established");
-            m_telemetry.event("http2.send.not_connected");
+            m_telemetry->error("http2", "send() called before the connection was established");
+            m_telemetry->event("http2.send.not_connected");
             return 0;
         }
         try {
@@ -114,8 +113,8 @@ public:
         } catch (const std::bad_cast& e) {
             // Wrong IRequest type got routed here, no cap — log it and drop the request instead
             // of propagating the exception up to the caller.
-            m_telemetry.error("http2", "Failed to cast IRequest to HttpRequest: {}", e.what());
-            m_telemetry.event("http2.request.cast_failed", {{"error", e.what()}});
+            m_telemetry->error("http2", "Failed to cast IRequest to HttpRequest: {}", e.what());
+            m_telemetry->event("http2.request.cast_failed", {{"error", e.what()}});
             return 0;
         }
     }
@@ -153,7 +152,7 @@ public:
             return std::unexpected("client already running");
         }
         m_socket_flow
-            .emplace(std::move(endpoint), leverager, contract_group, verify_peer, m_telemetry);
+            .emplace(std::move(endpoint), leverager, contract_group, *m_telemetry, verify_peer);
         m_socket_flow->add_on_accept(
             [this, on_connected = std::move(on_connected)](
                 ::shared::SendCallback send,
@@ -183,7 +182,7 @@ public:
     }
 
 private:
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
     std::unique_ptr<ClientFlow> m_flow;
     interfaces::io::ReceiveDispatchFn m_dispatch;
     HttpExtensionRegistry m_extension_registry;
@@ -198,8 +197,8 @@ public:
     /**
      * @brief Builds an empty server: no routes, no flows, empty extension registry.
      */
-    Server(telemetry::TelemetryRef telemetry = {}) :
-        m_telemetry{telemetry}
+    Server(telemetry::Telemetry& telemetry) :
+        m_telemetry{&telemetry}
     {
     }
 
@@ -305,8 +304,8 @@ public:
                     std::move(send),
                     std::move(close),
                     m_extension_registry,
-                    m_dispatch,
-                    m_telemetry
+                    *m_telemetry,
+                    m_dispatch
                 )
             )
             ->on_read();
@@ -333,13 +332,13 @@ public:
                         ++live_flows;
                     }
                 }
-                m_telemetry.warning(
+                m_telemetry->warning(
                     "http2/server",
                     "close() timed out: {} flow(s) still live, executor idle={}",
                     live_flows,
                     m_executor.has_value() && m_executor->is_idle()
                 );
-                m_telemetry.event(
+                m_telemetry->event(
                     "http2.server.close_timeout",
                     {{"live_flows", std::to_string(live_flows)}}
                 );
@@ -360,8 +359,8 @@ public:
                 flow->close();
             } catch (...) { // NOLINT(bugprone-empty-catch) — one bad session's teardown must
                             // not stop the rest from closing, or crash the shutdown path.
-                m_telemetry.error("http2/server", "session close failed during shutdown");
-                m_telemetry.event("http2.server.session_close_failed");
+                m_telemetry->error("http2/server", "session close failed during shutdown");
+                m_telemetry->event("http2.server.session_close_failed");
             }
         }
     }
@@ -384,7 +383,7 @@ public:
     }
 
 private:
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
     HttpExtensionRegistry m_extension_registry;
     std::vector<std::unique_ptr<ServerFlow>> m_flows;
     interfaces::io::ReceiveDispatchFn m_dispatch;
@@ -399,54 +398,26 @@ class Http2Protocol final : public interfaces::IProtocol<Server>
 {
 public:
     /**
-     * @brief Reads host/cert/key/port from `cfg`; every one of them is mandatory.
-     * @warning The `= nullptr` default is a trap: passing it throws immediately.
-     * @param cfg the plugin config to read `host`/`cert`/`key`/`port` from.
-     * @throws std::runtime_error if `cfg` is null or any required field is missing/empty.
+     * @brief Builds a protocol bound to explicit host/port/TLS settings.
+     * @param host the bind host.
+     * @param port the bind port.
+     * @param cert the TLS certificate path.
+     * @param key the TLS private key path.
+     * @param telemetry optional telemetry service.
      */
     explicit Http2Protocol(
-        const config::PluginConfig* cfg = nullptr,
-        telemetry::TelemetryRef telemetry = {}
+        std::string host,
+        std::uint16_t port,
+        std::string cert,
+        std::string key,
+        telemetry::Telemetry& telemetry
     ) :
-        m_telemetry{telemetry}
+        m_host{std::move(host)},
+        m_port{port},
+        m_cert{std::move(cert)},
+        m_key{std::move(key)},
+        m_telemetry{&telemetry}
     {
-        // Guard — the "optional-looking" default param is a trap, nullptr always throws.
-        if (cfg == nullptr) {
-            throw std::runtime_error("config is required");
-        }
-
-        // Small local lookup helper — empty string_view stands in for "field not present".
-        auto field = [&](std::string_view key) -> std::string_view
-        {
-            auto it = cfg->get_fields().find(std::string{key});
-            return it != cfg->get_fields().end() ? std::string_view{it->second}
-                                                 : std::string_view{};
-        };
-
-        // Every one of these five fields is mandatory — bail the moment one's missing, no
-        // fallback defaults.
-        auto host = field("host");
-        if (host.empty()) {
-            throw std::runtime_error("host is required");
-        }
-        auto cert = field("cert");
-        if (cert.empty()) {
-            throw std::runtime_error("cert is required");
-        }
-        auto key = field("key");
-        if (key.empty()) {
-            throw std::runtime_error("key is required");
-        }
-        auto port = field("port");
-        if (port.empty()) {
-            throw std::runtime_error("port is required");
-        }
-
-        // All fields validated non-empty — safe to store/parse into the real member types now.
-        m_host = std::string{host};
-        m_cert = std::string{cert};
-        m_key = std::string{key};
-        std::from_chars(port.data(), port.data() + port.size(), m_port);
     }
 
     /**
@@ -460,7 +431,7 @@ public:
 
     /**
      * @brief The configured bind host.
-     * @return the bind host, parsed from config in the ctor.
+     * @return the bind host.
      */
     [[nodiscard]] std::string_view get_bind_host() const noexcept override
     {
@@ -469,7 +440,7 @@ public:
 
     /**
      * @brief The configured bind port.
-     * @return the bind port, parsed from config in the ctor.
+     * @return the bind port.
      */
     [[nodiscard]] std::uint16_t get_bind_port() const noexcept override
     {
@@ -478,7 +449,7 @@ public:
 
     /**
      * @brief The configured TLS cert path.
-     * @return the TLS cert path, read from config in the ctor.
+     * @return the TLS cert path.
      */
     [[nodiscard]] std::string_view get_tls_cert() const noexcept override
     {
@@ -487,7 +458,7 @@ public:
 
     /**
      * @brief The configured TLS key path.
-     * @return the TLS key path, read from config in the ctor.
+     * @return the TLS key path.
      */
     [[nodiscard]] std::string_view get_tls_key() const noexcept override
     {
@@ -500,7 +471,7 @@ public:
      */
     [[nodiscard]] std::unique_ptr<Server> get_server() override
     {
-        return std::make_unique<Server>(m_telemetry);
+        return std::make_unique<Server>(*m_telemetry);
     }
 
     /**
@@ -513,7 +484,7 @@ public:
     [[nodiscard]] std::unique_ptr<interfaces::IClient>
     get_client(interfaces::io::ReceiveDispatchFn&& dispatch) override
     {
-        return std::make_unique<Client>(std::move(dispatch), m_telemetry);
+        return std::make_unique<Client>(std::move(dispatch), *m_telemetry);
     }
 
 private:
@@ -521,7 +492,7 @@ private:
     std::uint16_t m_port = 8'080;
     std::string m_cert = "server.crt";
     std::string m_key = "server.key";
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
 };
 
 } // namespace io::layer::http2

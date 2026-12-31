@@ -14,91 +14,39 @@ public:
         return "fake";
     }
 
-    void write(interfaces::LogLevel, std::string_view) noexcept override {}
-
-    void error(std::string_view) noexcept override {}
-};
-
-class RegistryFakeTracerProvider : public interfaces::ITracerProvider
-{
-public:
-    [[nodiscard]] std::shared_ptr<interfaces::ISpan> start_span(
-        std::string_view,
-        interfaces::SpanKind,
-        const interfaces::SpanContext&,
-        std::span<const interfaces::Attribute>
-    ) override
+    void write(interfaces::LogLevel, std::string_view message) noexcept override
     {
-        return nullptr;
-    }
-};
-
-class RegistryFakeMeterProvider : public interfaces::IMeterProvider
-{
-public:
-    [[nodiscard]] std::shared_ptr<interfaces::ICounter>
-    create_counter(std::string_view, std::string_view, std::string_view) override
-    {
-        return nullptr;
+        m_last = std::string{message};
     }
 
-    [[nodiscard]] std::shared_ptr<interfaces::IHistogram>
-    create_histogram(std::string_view, std::string_view, std::string_view) override
+    void error(std::string_view message) noexcept override
     {
-        return nullptr;
+        m_last = std::string{message};
     }
+
+    std::string m_last{};
 };
 
-class RegistryFakeLogRecordProvider : public interfaces::ILogRecordProvider
+TEST(TelemetryLoggers, AddLoggerReceivesMessages)
 {
-public:
-    void emit(const interfaces::LogRecord&) noexcept override {}
-};
-
-TEST(Registry, StartsEmpty)
-{
-    Registry registry;
-    EXPECT_TRUE(registry.loggers().empty());
-    EXPECT_TRUE(registry.tracer_providers().empty());
-    EXPECT_TRUE(registry.meter_providers().empty());
-    EXPECT_TRUE(registry.log_record_providers().empty());
-}
-
-TEST(Registry, RegistersAllSinkKinds)
-{
-    Registry registry;
+    Telemetry telemetry;
     auto logger = std::make_shared<RegistryFakeLogger>();
-    registry.add_logger(logger);
-    registry.add_logger(nullptr);
-    auto tracer = std::make_shared<RegistryFakeTracerProvider>();
-    auto meter = std::make_shared<RegistryFakeMeterProvider>();
-    auto logs = std::make_shared<RegistryFakeLogRecordProvider>();
-    registry.add_tracer_provider(tracer);
-    registry.add_meter_provider(meter);
-    registry.add_log_record_provider(logs);
+    telemetry.add_logger(logger);
+    telemetry.add_logger(nullptr);
 
-    EXPECT_EQ(registry.loggers().size(), 1U);
-    EXPECT_EQ(registry.loggers()[0], logger);
-    EXPECT_EQ(registry.tracer_providers().size(), 1U);
-    EXPECT_EQ(registry.tracer_providers()[0], tracer);
-    EXPECT_EQ(registry.meter_providers().size(), 1U);
-    EXPECT_EQ(registry.meter_providers()[0], meter);
-    EXPECT_EQ(registry.log_record_providers().size(), 1U);
-    EXPECT_EQ(registry.log_record_providers()[0], logs);
+    telemetry.info("test", "hello");
+
+    EXPECT_EQ(logger->m_last, "|test| hello");
 }
 
-TEST(Registry, ClearDropsEverything)
+TEST(TelemetryLoggers, ClearDropsLoggers)
 {
-    Registry registry;
-    registry.add_logger(std::make_shared<RegistryFakeLogger>());
-    registry.add_tracer_provider(std::make_shared<RegistryFakeTracerProvider>());
-    registry.add_meter_provider(std::make_shared<RegistryFakeMeterProvider>());
-    registry.add_log_record_provider(std::make_shared<RegistryFakeLogRecordProvider>());
+    Telemetry telemetry;
+    auto logger = std::make_shared<RegistryFakeLogger>();
+    telemetry.add_logger(logger);
+    telemetry.clear_loggers();
 
-    registry.clear();
+    telemetry.info("test", "dropped");
 
-    EXPECT_TRUE(registry.loggers().empty());
-    EXPECT_TRUE(registry.tracer_providers().empty());
-    EXPECT_TRUE(registry.meter_providers().empty());
-    EXPECT_TRUE(registry.log_record_providers().empty());
+    EXPECT_TRUE(logger->m_last.empty());
 }

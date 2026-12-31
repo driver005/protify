@@ -9,9 +9,6 @@ import std;
 import plugin_loader;
 import plugin_host_services;
 import plugin_register;
-import interfaces;
-import serde_runtime;
-import config;
 
 export namespace plugin {
 
@@ -29,10 +26,8 @@ public:
 class PluginRuntime
 {
 public:
-    PluginRuntime(HostServices& host, config::Config config, serde::SerdeRuntime& serde_runtime) :
-        m_host{&host},
-        m_config{std::move(config)},
-        m_serde_runtime{serde_runtime}
+    explicit PluginRuntime(HostServices& host) :
+        m_host{&host}
     {
     }
 
@@ -120,35 +115,12 @@ public:
             if (vtable == nullptr) {
                 continue;
             }
-            auto config = make_config(m_plugins[i]);
-            loaded.instance =
-                vtable->create(m_host->vtable(), config.has_value() ? &*config : nullptr);
+            loaded.instance = vtable->create(m_host->vtable(), nullptr);
             if (loaded.instance == nullptr) {
                 std::println(stderr, "[plugin] create failed for '{}'", m_plugins[i].stem);
                 continue;
             }
             register_loaded(m_plugins[i], loaded);
-        }
-
-        for (std::size_t i = 0; i < m_loaded.size(); ++i) {
-            if ((m_plugins[i].capabilities & CONGELADO_CAP_SERDE) == 0) {
-                continue;
-            }
-
-            auto* handle = interface_handle(*m_loaded[i]);
-            if (handle == nullptr) {
-                continue;
-            }
-
-            auto* format = static_cast<interfaces::ISerdeFormat*>(handle);
-            if (!m_serde_runtime.add(*format, format->type_mapping(), nullptr)) {
-                std::println(
-                    stderr,
-                    "[plugin] duplicate serde content-type '{}'",
-                    format->content_type()
-                );
-                return false;
-            }
         }
 
         if (auto* database = handle(CAP_DATABASE); database != nullptr) {
@@ -191,7 +163,6 @@ public:
             }
         }
         m_host->bind_handle(SERVICE_DATABASE, nullptr);
-        m_serde_runtime.clear();
 
         for (std::size_t i = m_loaded.size(); i-- > 0;) {
             auto& loaded = *m_loaded[i];
@@ -317,53 +288,9 @@ private:
         return extension == ".so" || extension == ".dylib" || extension == ".dll";
     }
 
-    /**
-     * @brief Maps a plugin's configured fields into the ABI's string array.
-     * @warning Returned pointers alias the mutable scratch buffers, valid until the next call.
-     * @param info the plugin whose config section is looked up.
-     * @return the populated config, or `nullopt` when the plugin has no configured fields.
-     */
-    [[nodiscard]] std::optional<CongeladoConfig> make_config(const PluginInfo& info) const
-    {
-        const auto& plugins = m_config.get_plugins();
-        auto found = plugins.find(info.name);
-        if (found == plugins.end()) {
-            found = plugins.find(info.stem);
-        }
-        if (found == plugins.end() || found->second.get_fields().empty()) {
-            return std::nullopt;
-        }
-
-        const auto& fields = found->second.get_fields();
-        m_config_keys.clear();
-        m_config_values.clear();
-        m_config_entries.clear();
-        m_config_keys.reserve(fields.size());
-        m_config_values.reserve(fields.size());
-        m_config_entries.reserve(fields.size() * 2);
-        for (const auto& [key, value]: fields) {
-            m_config_keys.push_back(key);
-            m_config_values.push_back(value);
-        }
-        for (std::size_t i = 0; i < m_config_keys.size(); ++i) {
-            m_config_entries.push_back(
-                CongeladoStr{m_config_keys[i].data(), m_config_keys[i].size()}
-            );
-            m_config_entries.push_back(
-                CongeladoStr{m_config_values[i].data(), m_config_values[i].size()}
-            );
-        }
-        return CongeladoConfig{m_config_entries.data(), m_config_entries.size()};
-    }
-
     HostServices* m_host{nullptr};
-    config::Config m_config{};
     std::vector<std::unique_ptr<Loaded>> m_loaded{};
     std::vector<PluginInfo> m_plugins{};
-    mutable std::vector<std::string> m_config_keys{};
-    mutable std::vector<std::string> m_config_values{};
-    mutable std::vector<CongeladoStr> m_config_entries{};
-    serde::SerdeRuntime& m_serde_runtime;
     bool m_started{false};
     bool m_shutdown_done{false};
 };

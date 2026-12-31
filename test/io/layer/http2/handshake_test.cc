@@ -7,6 +7,7 @@ import io_buffering;
 import shared;
 import error;
 import interfaces;
+import telemetry;
 import io_base_compressions;
 
 namespace io::layer::http2::handshake_tests {
@@ -28,7 +29,8 @@ make_reader(const std::vector<std::byte>& bytes)
 
 TEST(Handshake_true_server, process_sends_the_local_SETTINGS_exactly_once_even_across_repeated_AWAITING_PREFACE_calls)
 {
-        Settings local;
+        telemetry::Telemetry telemetry;
+        Settings local{telemetry};
         int send_calls = 0;
         std::vector<std::byte> last_bytes;
         shared::SendCallback submiter = [&](::io::buffering::BufferNode&& node)
@@ -36,7 +38,7 @@ TEST(Handshake_true_server, process_sends_the_local_SETTINGS_exactly_once_even_a
             ++send_calls;
             last_bytes.assign(node.get_data(), node.get_data() + node.get_written());
         };
-        Handshake<true> handshake{local, std::move(submiter)};
+        Handshake<true> handshake{local, std::move(submiter), telemetry};
         HttpExtensionRegistry registry;
 
         std::vector<std::byte> partial(10, std::byte{0});
@@ -58,9 +60,10 @@ TEST(Handshake_true_server, process_sends_the_local_SETTINGS_exactly_once_even_a
 
 TEST(Handshake_true_server, process_with_a_full_valid_preface_returns_COMPLETED_and_consumes_exactly_the_preface_bytes)
 {
-        Settings local;
+        telemetry::Telemetry telemetry;
+        Settings local{telemetry};
         shared::SendCallback submiter = [](::io::buffering::BufferNode&& /*node*/) {};
-        Handshake<true> handshake{local, std::move(submiter)};
+        Handshake<true> handshake{local, std::move(submiter), telemetry};
         HttpExtensionRegistry registry;
 
         std::vector<std::byte> bytes(
@@ -78,9 +81,10 @@ TEST(Handshake_true_server, process_with_a_full_valid_preface_returns_COMPLETED_
 
 TEST(Handshake_true_server, process_with_a_mismatched_preface_returns_PREFACE_ERROR)
 {
-        Settings local;
+        telemetry::Telemetry telemetry;
+        Settings local{telemetry};
         shared::SendCallback submiter = [](::io::buffering::BufferNode&& /*node*/) {};
-        Handshake<true> handshake{local, std::move(submiter)};
+        Handshake<true> handshake{local, std::move(submiter), telemetry};
         HttpExtensionRegistry registry;
 
         std::vector<std::byte> bytes(24, std::byte{0x00});
@@ -93,7 +97,8 @@ TEST(Handshake_true_server, process_with_a_mismatched_preface_returns_PREFACE_ER
 
 TEST(Handshake_false_client, process_always_returns_COMPLETED_and_sends_preface_SETTINGS_exactly_once)
 {
-        Settings local;
+        telemetry::Telemetry telemetry;
+        Settings local{telemetry};
         int send_calls = 0;
         std::vector<std::byte> last_bytes;
         shared::SendCallback submiter = [&](::io::buffering::BufferNode&& node)
@@ -101,7 +106,7 @@ TEST(Handshake_false_client, process_always_returns_COMPLETED_and_sends_preface_
             ++send_calls;
             last_bytes.assign(node.get_data(), node.get_data() + node.get_written());
         };
-        Handshake<false> handshake{local, std::move(submiter)};
+        Handshake<false> handshake{local, std::move(submiter), telemetry};
         HttpExtensionRegistry registry;
 
         auto state1 = handshake.process(registry);

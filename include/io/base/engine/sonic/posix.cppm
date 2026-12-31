@@ -44,7 +44,7 @@ inline int get_error_code()
 inline void set_non_blocking_impl(
     SOCKET socket,
     bool non_blocking,
-    telemetry::TelemetryRef telemetry_service = {}
+    telemetry::Telemetry& telemetry_service
 )
 {
     // grab the current flag word first, bet — can't toggle O_NONBLOCK without it. -1 means the

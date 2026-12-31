@@ -94,8 +94,8 @@ public:
      * @brief Builds an empty group and registers it as this thread's handler.
      * @note Signal tree and worker, releaser, and error arrays all start empty.
      */
-    ContractGroup(telemetry::TelemetryRef telemetry_service = {}) :
-        m_telemetry{telemetry_service}
+    ContractGroup(telemetry::Telemetry& telemetry_service) :
+        m_telemetry{&telemetry_service}
     {
         init();
     }
@@ -144,8 +144,8 @@ public:
                 break;
             case ContractState::EXECUTING:
                 // Not a valid state to hand in at creation time — log it instead of scheduling.
-                m_telemetry.error("core/contract", "add_contract in EXECUTING state");
-                m_telemetry.event(
+                m_telemetry->error("core/contract", "add_contract in EXECUTING state");
+                m_telemetry->event(
                     "contract.worker.invalid_state",
                     {{"contract_id", std::to_string(CONTRACT_ID)}}
                 );
@@ -169,11 +169,11 @@ public:
         // Guard clause — scheduling an already-scheduled worker's an L, a logic error upstream.
         if (m_workers[contract_id].is_scheduled()) { // FIXME(clang-tidy): unchecked operator[],
                                                      // consider .at(); non-constant array index
-            m_telemetry.event(
+            m_telemetry->event(
                 "contract.worker.fatal",
                 {{"contract_id", std::to_string(contract_id)}, {"reason", "already_scheduled"}}
             );
-            m_telemetry.fatal("core/contract", "worker {} already scheduled", contract_id);
+            m_telemetry->fatal("core/contract", "worker {} already scheduled", contract_id);
             return;
         }
 
@@ -208,11 +208,11 @@ public:
         }
 
         // Not scheduled to begin with — nothing to pull off, log loud instead of no-op'ing.
-        m_telemetry.event(
+        m_telemetry->event(
             "contract.worker.fatal",
             {{"contract_id", std::to_string(contract_id)}, {"reason", "not_found_on_deschedule"}}
         );
-        m_telemetry.fatal("core/contract", "worker {} not found on deschedule", contract_id);
+        m_telemetry->fatal("core/contract", "worker {} not found on deschedule", contract_id);
     }
 
     /**
@@ -276,7 +276,7 @@ public:
 
             // Released contracts get torn down via the releaser instead of re-running worker().
             if (worker.is_released()) {
-                m_telemetry.debug("core/contract", "cycle: worker {} released", *ready_id);
+                m_telemetry->debug("core/contract", "cycle: worker {} released", *ready_id);
                 AutoEraseContract erase_guard{*ready_id, worker, releaser, error, m_signal_tree};
                 try {
                     if (releaser) {
@@ -287,8 +287,8 @@ public:
                         m_release_done[*ready_id]->store(true, std::memory_order_release);
                     }
                 } catch (...) {
-                    m_telemetry.warning("core/contract", "released worker {} error", *ready_id);
-                    m_telemetry.event(
+                    m_telemetry->warning("core/contract", "released worker {} error", *ready_id);
+                    m_telemetry->event(
                         "contract.worker.execution_failed",
                         {{"contract_id", std::to_string(*ready_id)}, {"phase", "released"}}
                     );
@@ -302,12 +302,12 @@ public:
                 }
             } else {
                 // Normal scheduled run — call the worker itself.
-                AutoClearExecuteFlag clear_guard{worker, *ready_id, m_signal_tree, m_telemetry};
+                AutoClearExecuteFlag clear_guard{worker, *ready_id, m_signal_tree, *m_telemetry};
                 try {
                     worker();
                 } catch (...) {
-                    m_telemetry.warning("core/contract", "scheduled worker {} error", *ready_id);
-                    m_telemetry.event(
+                    m_telemetry->warning("core/contract", "scheduled worker {} error", *ready_id);
+                    m_telemetry->event(
                         "contract.worker.execution_failed",
                         {{"contract_id", std::to_string(*ready_id)}, {"phase", "executing"}}
                     );
@@ -401,12 +401,12 @@ private:
             Worker& worker,
             std::uint32_t contract_id,
             SignalTree<MaxCapacity>& signal_tree,
-            telemetry::TelemetryRef telemetry_service = {}
+            telemetry::Telemetry& telemetry_service
         ) noexcept :
             m_worker{worker},
             m_id{contract_id},
             m_signal_tree{signal_tree},
-            m_telemetry{telemetry_service}
+            m_telemetry{&telemetry_service}
         {
         }
 
@@ -432,11 +432,11 @@ private:
                 }
             } catch (...) {
                 // Never let an exception escape a destructor — log it loud instead.
-                m_telemetry.event(
+                m_telemetry->event(
                     "contract.autoclear.fatal",
                     {{"contract_id", std::to_string(m_id)}}
                 );
-                m_telemetry.fatal("core/contract", "exception in ~AutoClearExecuteFlag");
+                m_telemetry->fatal("core/contract", "exception in ~AutoClearExecuteFlag");
             }
         }
 
@@ -444,10 +444,10 @@ private:
         std::reference_wrapper<Worker> m_worker;
         std::uint32_t m_id;
         std::reference_wrapper<SignalTree<MaxCapacity>> m_signal_tree;
-        telemetry::TelemetryRef m_telemetry;
+        telemetry::Telemetry* m_telemetry{nullptr};
     };
 
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
     SignalTree<MaxCapacity> m_signal_tree{};
     std::array<Worker, MaxCapacity> m_workers{};
     std::array<shared::ReleaseFunction, MaxCapacity> m_releasers{};
@@ -468,15 +468,15 @@ public:
      */
     explicit ContractThreadPool(
         ContractGroup<MaxCapacity>& group,
-        std::size_t thread_count = std::thread::hardware_concurrency(),
-        telemetry::TelemetryRef telemetry_service = {}
+        telemetry::Telemetry& telemetry_service,
+        std::size_t thread_count = std::thread::hardware_concurrency()
     ) :
         m_group{group},
         m_running{true},
-        m_telemetry{telemetry_service}
+        m_telemetry{&telemetry_service}
     {
-        m_telemetry.important("core/thread_pool", "starting {} threads", thread_count);
-        m_telemetry.event(
+        m_telemetry->important("core/thread_pool", "starting {} threads", thread_count);
+        m_telemetry->event(
             "contract.thread_pool.started",
             {{"thread_count", std::to_string(thread_count)}}
         );
@@ -499,7 +499,7 @@ public:
         // ...then join each thread, waiting for them to actually wrap up.
         for (auto& worker_thread: m_workers) {
             if (worker_thread.joinable()) {
-                m_telemetry.debug("core/thread_pool", "joining thread {}", worker_thread.get_id());
+                m_telemetry->debug("core/thread_pool", "joining thread {}", worker_thread.get_id());
                 worker_thread.join();
             }
         }
@@ -525,7 +525,7 @@ private:
     std::reference_wrapper<ContractGroup<MaxCapacity>> m_group;
     std::vector<std::thread> m_workers;
     std::atomic<bool> m_running;
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
 };
 
 /**

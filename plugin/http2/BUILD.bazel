@@ -10,7 +10,6 @@ cc_library(
     copts = congelado_cxx26_copts() + ["-Iinclude/plugin/include"],
     deps = [
         "//include/plugin:plugin_cpp",
-        "//include/config:config",
         "//include/contract:contract",
         "//include/telemetry:telemetry",
         "//include/router:router",

@@ -2,6 +2,7 @@
 
 import std;
 import interfaces;
+import telemetry;
 import router;
 
 // RouteHandler::match() needs a live interfaces::io::IRequest/IResponse pair (the only concrete
@@ -144,7 +145,8 @@ TEST(RouterNode, FindChildMultipleChildrenNoLiteralMatchFallsBackToWildcard)
 
 TEST(RouteHandler, AddRouteStoresNodeWithoutThrowing)
 {
-    router::RouteHandler<> handler{};
+    telemetry::Telemetry telemetry;
+    router::RouteHandler<> handler{telemetry};
 
     EXPECT_NO_THROW(handler.add_route(
         router::EdgeKind::PATH,
@@ -158,7 +160,8 @@ TEST(RouteHandler, AddRouteStoresNodeWithoutThrowing)
 
 TEST(RouteHandler, AddGlobalMiddlewareDoesNotThrow)
 {
-    router::RouteHandler<> handler{};
+    telemetry::Telemetry telemetry;
+    router::RouteHandler<> handler{telemetry};
 
     EXPECT_NO_THROW(handler.add_global_middleware(noop_middleware()));
 }

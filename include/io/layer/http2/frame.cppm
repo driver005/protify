@@ -59,7 +59,7 @@ public:
      */
     FrameHeader&& add_length(std::uint32_t len) && noexcept
     {
-        m_telemetry.debug("FrameHeader", "len={}", len);
+        m_telemetry->debug("FrameHeader", "len={}", len);
 
         m_length = len;
         return std::move(*this);
@@ -72,7 +72,7 @@ public:
      */
     FrameHeader&& add_type(types::FrameType type) && noexcept
     {
-        m_telemetry.debug("FrameHeader", "type={}", type);
+        m_telemetry->debug("FrameHeader", "type={}", type);
 
         m_type = type;
         return std::move(*this);
@@ -85,7 +85,7 @@ public:
      */
     FrameHeader&& add_flags(std::uint8_t flags) && noexcept
     {
-        m_telemetry.debug("FrameHeader", "flags={}", flags);
+        m_telemetry->debug("FrameHeader", "flags={}", flags);
 
         m_flags = flags;
         return std::move(*this);
@@ -98,7 +98,7 @@ public:
      */
     FrameHeader&& add_stream_id(std::uint32_t stream_id) && noexcept
     {
-        m_telemetry.debug("FrameHeader", "stream_id={}", stream_id);
+        m_telemetry->debug("FrameHeader", "stream_id={}", stream_id);
 
         set_stream_id(stream_id);
         return std::move(*this);
@@ -111,7 +111,7 @@ public:
      */
     void validate() const
     {
-        m_telemetry.debug("FrameBuilder", "validate type={} stream={}", m_type, m_stream_id);
+        m_telemetry->debug("FrameBuilder", "validate type={} stream={}", m_type, m_stream_id);
 
         // Cross-cutting check that lives outside the per-type switch below — server push over
         // an odd stream id is illegal regardless of which validate_* would otherwise run.
@@ -637,7 +637,7 @@ private:
         }
     }
 
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
     std::uint32_t m_length;
     types::FrameType m_type;
     std::uint8_t m_flags;
@@ -694,7 +694,7 @@ public:
                     );
                     ++n;
                 }
-                m_telemetry.warning(
+                m_telemetry->warning(
                     "WIREDUMP",
                     "read-throw len={} max={} bytes[{}]: {}",
                     len,
@@ -727,7 +727,7 @@ public:
     }
 
 private:
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
     std::uint32_t m_max_frame_size;
 };
 
@@ -962,8 +962,8 @@ public:
     /**
      * @brief Zeroed builder: type DATA, no payload. Not a frame yet.
      */
-    FrameBuilder(telemetry::TelemetryRef telemetry = {}) :
-        m_telemetry{telemetry}
+    FrameBuilder(telemetry::Telemetry& telemetry) :
+        m_telemetry{&telemetry}
     {
     }
 
@@ -974,7 +974,7 @@ public:
      */
     FrameBuilder&& add_type(types::FrameType type) && noexcept
     {
-        m_telemetry.debug("FrameBuilder", "type={}", type);
+        m_telemetry->debug("FrameBuilder", "type={}", type);
 
         m_type = type;
         return std::move(*this);
@@ -987,7 +987,7 @@ public:
      */
     FrameBuilder&& add_flags(std::uint8_t flags) && noexcept
     {
-        m_telemetry.debug("FrameBuilder", "flags={}", flags);
+        m_telemetry->debug("FrameBuilder", "flags={}", flags);
 
         m_flags = flags;
         return std::move(*this);
@@ -1000,7 +1000,7 @@ public:
      */
     FrameBuilder&& add_stream_id(std::uint32_t stream_id) && noexcept
     {
-        m_telemetry.debug("FrameBuilder", "stream_id={}", stream_id);
+        m_telemetry->debug("FrameBuilder", "stream_id={}", stream_id);
 
         m_stream_id = stream_id & 0x7F'FF'FF'FF;
         return std::move(*this);
@@ -1021,7 +1021,7 @@ public:
     FrameBuilder&& add_payload(R&& payload) && noexcept
     {
         m_payload.append_range(std::forward<R>(payload));
-        m_telemetry.debug("FrameBuilder", "payload size={}", m_payload.size());
+        m_telemetry->debug("FrameBuilder", "payload size={}", m_payload.size());
         return std::move(*this);
     }
 
@@ -1031,7 +1031,7 @@ public:
      */
     FrameBuilder&& build() &&
     {
-        m_telemetry.debug("FrameBuilder", "build");
+        m_telemetry->debug("FrameBuilder", "build");
         return std::move(*this);
     }
 
@@ -1046,7 +1046,7 @@ public:
     void expand_payload(R&& payload) noexcept
     {
         m_payload.append_range(std::forward<R>(payload));
-        m_telemetry.debug("FrameBuilder", "payload total={}", m_payload.size());
+        m_telemetry->debug("FrameBuilder", "payload total={}", m_payload.size());
     }
 
     /**
@@ -1104,7 +1104,7 @@ public:
     }
 
 private:
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
     types::FrameType m_type{types::FrameType::DATA};
     std::uint8_t m_flags{0};
     std::uint32_t m_stream_id{0};

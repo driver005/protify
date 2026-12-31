@@ -18,12 +18,12 @@ public:
      * @brief Builds a receiver with no callbacks wired yet.
      * @param worker worker whose fd it reads.
      */
-    Receiver(Worker& worker, telemetry::TelemetryRef telemetry = {}) :
+    Receiver(Worker& worker, telemetry::Telemetry& telemetry) :
         m_worker{worker},
         m_on_read{nullptr},
         m_on_error{nullptr},
         m_fatal{false},
-        m_telemetry{telemetry}
+        m_telemetry{&telemetry}
     {
     }
 
@@ -37,13 +37,13 @@ public:
         Worker& worker,
         shared::ReadCallback on_read,
         shared::ErrorCallback on_error,
-        telemetry::TelemetryRef telemetry = {}
+        telemetry::Telemetry& telemetry
     ) :
         m_worker{worker},
         m_on_read{std::move(on_read)},
         m_on_error{std::move(on_error)},
         m_fatal{false},
-        m_telemetry{telemetry}
+        m_telemetry{&telemetry}
     {
         attach();
     }
@@ -115,11 +115,11 @@ public:
             const auto DESCRIPTOR = m_worker.get().get_fd();
             // Still alive — arm another read and stay in the scheduler's rotation.
             if (resume()) {
-                m_telemetry.debug("io/recv", "fd {} rescheduled", DESCRIPTOR);
+                m_telemetry->debug("io/recv", "fd {} rescheduled", DESCRIPTOR);
                 shared::this_handler::shedule();
             } else {
                 // Fatal error already hit — nothing left to do but release this handler.
-                m_telemetry.debug("io/recv", "fd {} releasing", DESCRIPTOR);
+                m_telemetry->debug("io/recv", "fd {} releasing", DESCRIPTOR);
                 shared::this_handler::release();
             }
         };
@@ -157,14 +157,14 @@ public:
             try {
                 std::rethrow_exception(eptr);
             } catch (const std::system_error& e) {
-                m_telemetry.warning(
+                m_telemetry->warning(
                     "io/recv",
                     "fd {} sys error: {} (code: {})",
                     DESCRIPTOR,
                     e.what(),
                     e.code().value()
                 );
-                m_telemetry.event(
+                m_telemetry->event(
                     "io.recv.sys_error",
                     {{"fd", std::to_string(DESCRIPTOR)},
                      {"error", e.what()},
@@ -172,15 +172,15 @@ public:
                 );
                 m_on_error(DESCRIPTOR, e.code().value());
             } catch (const std::exception& e) {
-                m_telemetry.warning("io/recv", "fd {} exception: {}", DESCRIPTOR, e.what());
-                m_telemetry.event(
+                m_telemetry->warning("io/recv", "fd {} exception: {}", DESCRIPTOR, e.what());
+                m_telemetry->event(
                     "io.recv.exception",
                     {{"fd", std::to_string(DESCRIPTOR)}, {"error", e.what()}}
                 );
                 m_on_error(DESCRIPTOR, -1);
             } catch (...) {
-                m_telemetry.warning("io/recv", "fd {} unknown exception", DESCRIPTOR);
-                m_telemetry.event(
+                m_telemetry->warning("io/recv", "fd {} unknown exception", DESCRIPTOR);
+                m_telemetry->event(
                     "io.recv.unknown_exception",
                     {{"fd", std::to_string(DESCRIPTOR)}}
                 );
@@ -259,8 +259,8 @@ private:
         const auto DESCRIPTOR = m_worker.get().get_fd();
         // `result <= 0` means the read failed — flip fatal for good and report it, no retrying.
         if (result <= 0) {
-            m_telemetry.warning("io/recv", "fd {} read error: {}", DESCRIPTOR, result);
-            m_telemetry.event(
+            m_telemetry->warning("io/recv", "fd {} read error: {}", DESCRIPTOR, result);
+            m_telemetry->event(
                 "io.recv.read_error",
                 {{"fd", std::to_string(DESCRIPTOR)}, {"result", std::to_string(result)}}
             );
@@ -273,7 +273,7 @@ private:
         // to whoever's consuming reads.
         const auto BYTES = static_cast<std::size_t>(result);
 
-        m_telemetry.debug("io/recv", "fd {} rx {} bytes", DESCRIPTOR, BYTES);
+        m_telemetry->debug("io/recv", "fd {} rx {} bytes", DESCRIPTOR, BYTES);
 
         m_pool.notify_read(node, BYTES);
         m_on_read(m_pool.get_view());
@@ -284,7 +284,7 @@ private:
     shared::ReadCallback m_on_read;
     shared::ErrorCallback m_on_error;
     bool m_fatal;
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
 };
 
 static_assert(

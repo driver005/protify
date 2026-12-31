@@ -37,7 +37,7 @@ TEST(LoggerFacade, InfoRoutesThroughWriteWithNamePrefix)
 {
     Telemetry telemetry;
     auto logger = std::make_shared<LoggerFacadeFakeLogger>();
-    telemetry.registry().add_logger(logger);
+    telemetry.add_logger(logger);
 
     telemetry.info("engine", "started with {} workers", 3);
 
@@ -51,7 +51,7 @@ TEST(LoggerFacade, ErrorRoutesThroughErrorNotWrite)
 {
     Telemetry telemetry;
     auto logger = std::make_shared<LoggerFacadeFakeLogger>();
-    telemetry.registry().add_logger(logger);
+    telemetry.add_logger(logger);
 
     telemetry.error("engine", "boom");
 
@@ -65,8 +65,8 @@ TEST(LoggerFacade, EveryRegisteredLoggerReceivesMessage)
     Telemetry telemetry;
     auto first = std::make_shared<LoggerFacadeFakeLogger>();
     auto second = std::make_shared<LoggerFacadeFakeLogger>();
-    telemetry.registry().add_logger(first);
-    telemetry.registry().add_logger(second);
+    telemetry.add_logger(first);
+    telemetry.add_logger(second);
 
     telemetry.warning("engine", "careful");
 
@@ -85,7 +85,7 @@ TEST(LoggerFacade, UnnamedInfoSkipsNamePrefix)
 {
     Telemetry telemetry;
     auto logger = std::make_shared<LoggerFacadeFakeLogger>();
-    telemetry.registry().add_logger(logger);
+    telemetry.add_logger(logger);
 
     telemetry.log(interfaces::LogLevel::INFO, "plain message");
 

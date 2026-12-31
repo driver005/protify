@@ -77,11 +77,11 @@ public:
      * @brief Builds a settings set at RFC 9113 defaults: 4096 table, push on, 100 streams.
      * @note Max header list size starts unlimited (`uint32` max), not a spec default.
      */
-    explicit Settings(telemetry::TelemetryRef telemetry = {}) :
-        m_telemetry{telemetry},
+    explicit Settings(telemetry::Telemetry& telemetry) :
+        m_telemetry{&telemetry},
         m_max_header_list_size{std::numeric_limits<std::uint32_t>::max()}
     {
-        m_telemetry.debug("http2/settings", "init state={}", m_state);
+        m_telemetry->debug("http2/settings", "init state={}", m_state);
     }
 
     /**
@@ -99,7 +99,7 @@ public:
         switch (setting_id) {
             case 0x1:
                 {
-                    m_telemetry.debug("http2/settings", "HEADER_TABLE_SIZE={}", value);
+                    m_telemetry->debug("http2/settings", "HEADER_TABLE_SIZE={}", value);
                     m_header_table_size = value;
                     return;
                 }
@@ -112,13 +112,13 @@ public:
                             "SETTINGS_ENABLE_PUSH must be 0 or 1"
                         };
                     }
-                    m_telemetry.debug("http2/settings", "ENABLE_PUSH={}", value);
+                    m_telemetry->debug("http2/settings", "ENABLE_PUSH={}", value);
                     m_enable_push = (value == 1);
                     return;
                 }
             case 0x3:
                 {
-                    m_telemetry.debug("http2/settings", "MAX_CONCURRENT_STREAMS={}", value);
+                    m_telemetry->debug("http2/settings", "MAX_CONCURRENT_STREAMS={}", value);
                     m_max_concurrent_streams = value;
                     return;
                 }
@@ -132,7 +132,7 @@ public:
                             "SETTINGS_INITIAL_WINDOW_SIZE exceeds 2^31-1"
                         };
                     }
-                    m_telemetry.debug("http2/settings", "INITIAL_WINDOW_SIZE={}", value);
+                    m_telemetry->debug("http2/settings", "INITIAL_WINDOW_SIZE={}", value);
                     m_initial_window_size = value;
                     return;
                 }
@@ -145,18 +145,18 @@ public:
                             "SETTINGS_MAX_FRAME_SIZE must be in [16384, 2^24-1]"
                         };
                     }
-                    m_telemetry.debug("http2/settings", "MAX_FRAME_SIZE={}", value);
+                    m_telemetry->debug("http2/settings", "MAX_FRAME_SIZE={}", value);
                     m_max_frame_size = value;
                     return;
                 }
             case 0x6:
                 {
-                    m_telemetry.debug("http2/settings", "MAX_HEADER_LIST_SIZE={}", value);
+                    m_telemetry->debug("http2/settings", "MAX_HEADER_LIST_SIZE={}", value);
                     m_max_header_list_size = value;
                     return;
                 }
             default:
-                m_telemetry.debug(
+                m_telemetry->debug(
                     "http2/settings",
                     "unrecognized setting id={} value={}",
                     setting_id,
@@ -174,7 +174,7 @@ public:
      */
     void apply_all(const Settings& other)
     {
-        m_telemetry.debug("http2/settings", "apply_all from decoded settings");
+        m_telemetry->debug("http2/settings", "apply_all from decoded settings");
 
         m_header_table_size = other.m_header_table_size;
         m_enable_push = other.m_enable_push;
@@ -194,7 +194,7 @@ public:
      */
     void add_local_setting_override(std::uint16_t setting_id, std::uint32_t value)
     {
-        m_telemetry.debug("http2/settings", "vendor setting id={} value={}", setting_id, value);
+        m_telemetry->debug("http2/settings", "vendor setting id={} value={}", setting_id, value);
 
         m_vendor_settings.emplace_back(setting_id, value);
     }
@@ -214,7 +214,7 @@ public:
      * @return a ready-to-send SETTINGS ACK frame.
      */
     static FrameBuilder<types::FrameRole::SENDER> generate_ack(
-        telemetry::TelemetryRef telemetry = {}
+        telemetry::Telemetry& telemetry
     )
     {
         telemetry.debug("http2/settings", "ACK frame");
@@ -231,7 +231,7 @@ public:
      */
     void set_last_stream_id(const std::uint32_t& stream_id) noexcept
     {
-        m_telemetry.debug("http2/settings", "last_stream_id={}", stream_id);
+        m_telemetry->debug("http2/settings", "last_stream_id={}", stream_id);
 
         m_last_stream_id = stream_id;
     }
@@ -243,7 +243,7 @@ public:
      */
     void set_delta_window_on_settings(const std::int32_t& delta) noexcept
     {
-        m_telemetry.debug("http2/settings", "delta_window={}", delta);
+        m_telemetry->debug("http2/settings", "delta_window={}", delta);
 
         m_delta_window_on_settings = delta;
     }
@@ -254,7 +254,7 @@ public:
      */
     void set_state(const SettingsState& state) noexcept
     {
-        m_telemetry.debug("http2/settings", "state={}", state);
+        m_telemetry->debug("http2/settings", "state={}", state);
 
         m_state = state;
     }
@@ -266,7 +266,7 @@ public:
      */
     std::uint32_t next_stream_id() noexcept
     {
-        m_telemetry.debug("http2/settings", "next stream id={}", m_last_stream_id + 2);
+        m_telemetry->debug("http2/settings", "next stream id={}", m_last_stream_id + 2);
 
         return m_last_stream_id += 2;
     }
@@ -371,7 +371,7 @@ public:
     }
 
 private:
-    telemetry::TelemetryRef m_telemetry;
+    telemetry::Telemetry* m_telemetry{nullptr};
     // SETTINGS_HEADER_TABLE_SIZE (0x1)
     // Maximum size of the HPACK dynamic table the sender is willing to use.
     // Default: 4096.  No upper bound specified by the RFC.
@@ -423,9 +423,13 @@ class ReadSettingsAdaptor : public std::ranges::range_adaptor_closure<ReadSettin
 {
 public:
     /**
-     * @brief Defaulted and stateless; nothing to configure for reading settings off the wire.
+     * @brief Binds the telemetry service used by the freshly decoded settings.
+     * @param telemetry service instance for the decoded settings.
      */
-    explicit constexpr ReadSettingsAdaptor() = default;
+    explicit constexpr ReadSettingsAdaptor(telemetry::Telemetry& telemetry) :
+        m_telemetry{&telemetry}
+    {
+    }
 
     /**
      * @brief Decodes a SETTINGS payload into a fresh `Settings`, one 6-byte pair at a time.
@@ -459,7 +463,7 @@ public:
                         };
                     }
                 ),
-            Settings{},
+            Settings{*m_telemetry},
             [](Settings acc, auto&& pair)
             {
                 acc.apply(pair.first, pair.second);
@@ -467,6 +471,9 @@ public:
             }
         );
     }
+
+private:
+    telemetry::Telemetry* m_telemetry{nullptr};
 };
 
 class WriteSettingsAdaptor : public std::ranges::range_adaptor_closure<WriteSettingsAdaptor>

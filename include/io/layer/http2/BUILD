@@ -29,7 +29,6 @@ congelado_module_library(
         "//include/interfaces:interfaces",
         "//include/contract:contract",
         "//include/error:error",
-        "//include/config:config",
         "//include/router:router",
         "//include/io/base/engine:io_base_engine",
         "//include/io/base/leverage:io_base_leverage",
