@@ -1,0 +1,16 @@
+{
+    "keepSettings": {
+        "type": 1,
+        "amount": 30
+    },
+    "auditFilename": "audit.json",
+    "hashType": "md5",
+    "extension": ".log",
+    "files": [
+        {
+            "date": 1797367927936,
+            "name": "/home/default/.tabby-client/agent/logs/20261215.0.log",
+            "hash": "e69c41d20c251fe34f2712be99fcd9f0"
+        }
+    ]
+}
